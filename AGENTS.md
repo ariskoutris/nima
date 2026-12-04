@@ -82,6 +82,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   split is fixed.
 - model: what the agent calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
+- tool: a function a model may call during a request to see more before it answers (`Tool`,
+  `tools.ask`). The agent has none; its actions are the closed set.
 - context: what the model acts on each turn besides the current frame: the task, knowledge,
   RAM-derived game state and short-term memory (`agent.Context`).
 - RAM-derived game state: the limited facts read from RAM that the model gets with a frame

@@ -11,6 +11,7 @@ from nima.actions import name
 from nima.model import (
     ChatSettings,
     api_key,
+    conversation,
     decode,
     describe,
     image,
@@ -134,8 +135,9 @@ class ChatReviewer:
         self.last_responses = []
         if not turns:
             raise ValueError("no turns to review")
-        response = post(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                        _content(task, turns, final), REVIEW_SCHEMA)
+        response = post(self._settings, self._api_key,
+                        conversation(REVIEW_INSTRUCTIONS, _content(task, turns, final)),
+                        REVIEW_SCHEMA)
         self.last_responses.append(response)
         answer = decode(response, self._settings.name)
         model = self._settings.name

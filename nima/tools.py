@@ -1,0 +1,136 @@
+"""A chat request in which the model may call tools to see more before it answers."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from nima.model import ChatSettings, conversation, decode, image, post
+
+if TYPE_CHECKING:
+    from emulator import Frame
+
+# Responses with tool calls before the model must answer, so a request makes at most
+# MAX_TOOL_ROUNDS + 1 responses.
+MAX_TOOL_ROUNDS = 3
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """What a tool call returns: text for the model, and labelled frames for it to see."""
+
+    text: str
+    images: tuple[tuple[str, Frame], ...] = ()
+
+
+@dataclass(frozen=True)
+class Tool:
+    """A function the model may call. ``parameters`` only describes the arguments to the model:
+    ``run`` checks the arguments it gets and raises ValueError when they are invalid."""
+
+    name: str
+    description: str
+    parameters: dict  # JSON schema of the arguments
+    run: Callable[[dict], ToolResult]
+
+
+@dataclass(frozen=True)
+class ToolAnswer:
+    """The model's answer, decoded but not checked for meaning, and the tool calls it made."""
+
+    answer: object
+    calls: tuple[tuple[str, dict], ...]  # each call's tool name and arguments, in order
+
+
+def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict],
+        schema: dict, tools: Sequence[Tool], responses: list[dict]) -> ToolAnswer:
+    """Send a request in which the model may call ``tools`` before it answers in ``schema``.
+
+    ``system`` or ``content`` must say how to answer: without that, glm-5.3-flash kept calling
+    tools until it had to answer (measured on 2026-12-04, 2 of 2 requests on Crusoe).
+
+    Each raw response is appended to ``responses`` as it arrives, so the rounds before a
+    failure are kept. After MAX_TOOL_ROUNDS responses with tool calls, the model must answer.
+
+    Raises:
+        ValueError: when two tools share a name, a response is malformed or a tool rejects
+            its arguments.
+    """
+    by_name = {tool.name: tool for tool in tools}
+    if len(by_name) < len(tools):
+        raise ValueError(f"tools share a name: {[tool.name for tool in tools]}")
+    definitions = [{"type": "function", "function": {
+        "name": tool.name, "description": tool.description, "parameters": tool.parameters}}
+        for tool in tools]
+    messages = conversation(system, content)
+    calls: list[tuple[str, dict]] = []
+    for round_ in range(MAX_TOOL_ROUNDS + 1):
+        choice = "auto" if round_ < MAX_TOOL_ROUNDS else "none"
+        response = post(settings, key, messages, schema, definitions, choice)
+        responses.append(response)
+        message, requested = _read(response, by_name, settings.name)
+        if not requested:
+            return ToolAnswer(decode(response, settings.name), tuple(calls))
+        if choice == "none":
+            raise ValueError(f"{settings.name} called a tool after tools were turned off")
+        # The assistant message goes back unmodified, so a reasoning model continues from it.
+        messages.append(message)
+        shown: list[dict] = []
+        for call_id, name, arguments in requested:
+            result = by_name[name].run(arguments)
+            calls.append((name, arguments))
+            messages.append({"role": "tool", "tool_call_id": call_id, "content": result.text})
+            for label, frame in result.images:
+                shown += [{"type": "text", "text": label}, image(frame)]
+        if shown:  # tool messages carry text only; images may appear only in user messages
+            messages.append({"role": "user", "content": shown})
+    raise AssertionError("unreachable: the last round sends tool_choice none")
+
+
+def _read(response: dict, tools: Mapping[str, Tool],
+          model: str) -> tuple[dict, list[tuple[str, str, dict]]]:
+    """A response's message and its tool calls as (id, name, arguments), every call checked
+    before any runs.
+
+    Raises:
+        ValueError: when the response has no message, was cut off or refused, or a tool call
+            is malformed.
+    """
+    choices = response.get("choices")
+    message = choices[0].get("message") if choices else None
+    if not isinstance(message, dict):
+        raise ValueError(f"{model} returned no choices: {response.get('error')!r}")
+    finish_reason = choices[0].get("finish_reason")
+    if finish_reason == "length":
+        raise ValueError(f"{model} exhausted max_tokens before answering")
+    if message.get("refusal"):
+        raise ValueError(f"{model} refused: {message['refusal']}")
+    raw = message.get("tool_calls") or []
+    if not isinstance(raw, list):
+        raise ValueError(f"{model} returned malformed tool calls: {raw!r}")
+    if finish_reason == "tool_calls" and not raw:
+        raise ValueError(f"{model} finished for tool calls but made none")
+    calls: list[tuple[str, str, dict]] = []
+    for call in raw:
+        if not isinstance(call, dict):
+            raise ValueError(f"{model} returned a malformed tool call: {call!r}")
+        call_id = call.get("id")
+        if not call_id or call_id in (known for known, _, _ in calls):
+            raise ValueError(f"{model} made a tool call without a unique id: {call!r}")
+        function = call.get("function") or {}
+        name = function.get("name")
+        if name not in tools:
+            raise ValueError(f"{model} called an unknown tool {name!r}")
+        text = function.get("arguments")
+        try:
+            # An empty string is how some endpoints send a call without arguments.
+            arguments = {} if text == "" else json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            arguments = None
+        if not isinstance(arguments, dict):
+            raise ValueError(f"{model} called {name} with invalid arguments: "
+                             f"{function.get('arguments')!r}")
+        calls.append((call_id, name, arguments))
+    return message, calls

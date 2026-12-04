@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -86,8 +87,9 @@ class ChatModel:
 
     def call(self, context: Context, frame: Frame) -> Reply:
         self.last_response = None
-        self.last_response = post(self._settings, self._api_key, INSTRUCTIONS,
-                                  _content(context, frame), ANSWER_SCHEMA)
+        self.last_response = post(self._settings, self._api_key,
+                                  conversation(INSTRUCTIONS, _content(context, frame)),
+                                  ANSWER_SCHEMA)
         answer = decode(self.last_response, self.name)
         if not isinstance(answer, dict) or answer.keys() != ANSWER_SCHEMA["properties"].keys():
             raise ValueError(f"{self.name} returned an invalid answer: {answer!r}")
@@ -115,19 +117,29 @@ def api_key(settings: ChatSettings) -> str | None:
     return key
 
 
-def post(settings: ChatSettings, key: str | None, system: str, content: list[dict],
-         schema: dict) -> dict:
+def conversation(system: str, content: list[dict]) -> list[dict]:
+    """The messages that open a request: the instructions, then the first user message."""
+    return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+
+
+def post(settings: ChatSettings, key: str | None, messages: list[dict], schema: dict,
+         tools: Sequence[dict] = (), tool_choice: str = "auto") -> dict:
     """Send one chat request whose answer must match a strict JSON schema; return the raw
-    response."""
+    response.
+
+    With ``tools`` (function definitions), the model may call them instead of answering, as
+    ``tool_choice`` allows.
+    """
     payload = {
         **settings.request,
         "model": settings.name,
-        "messages": [{"role": "system", "content": system},
-                     {"role": "user", "content": content}],
+        "messages": messages,
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "answer", "strict": True, "schema": schema}},
         "max_tokens": settings.max_tokens,
     }
+    if tools:
+        payload |= {"tools": list(tools), "tool_choice": tool_choice}
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"

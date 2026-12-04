@@ -63,6 +63,8 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
     assert sent[0].full_url == "http://endpoint/v1/chat/completions"
     assert sent[0].get_header("Authorization") == "Bearer secret"
     payload = json.loads(sent[0].data)
+    # The agent's request offers no tools.
+    assert set(payload) == {"reasoning", "model", "messages", "response_format", "max_tokens"}
     assert payload["model"] == "vendor/model" and payload["max_tokens"] == 512
     assert payload["reasoning"]["effort"] == "low"  # the settings' request extras
     system, user = payload["messages"]
