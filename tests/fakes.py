@@ -87,7 +87,8 @@ class ScriptedReviewer:
             raise ValueError("no turns to review")
         if self.error is not None:
             raise self.error
-        return Review("Scripted summary.", self.verdict, "Scripted evidence.", self.findings)
+        return Review("Scripted summary.", self.verdict, "Scripted evidence.", self.findings,
+                      tuple(range(1, len(turns) + 1)))
 
 
 def votes(*answers: bool) -> Callable[[], bool]:

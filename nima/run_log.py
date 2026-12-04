@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 23  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 24  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 Ending = Literal["stop", "limit", "model_error"]  # how an attempt ended
@@ -123,7 +123,8 @@ class RunLog:
         match result:
             case ReviewError(message):
                 self._write("review", {"task": task, "error": message, "summary": None,
-                                       "verdict": None, "evidence": None, "findings": None})
+                                       "verdict": None, "evidence": None, "findings": None,
+                                       "shown_turns": None})
             case Review():
                 self._write("review", {"task": task, "error": None,
                                        **dataclasses.asdict(result)})

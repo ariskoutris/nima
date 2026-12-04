@@ -8,6 +8,7 @@ from fakes import ScriptedModel, rows, start, votes
 
 from nima.actions import Press
 from nima.agent import Agent
+from nima.review import Finding, Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
 
 
@@ -142,3 +143,15 @@ def test_a_review_row_needs_a_review_or_its_error(tmp_path):
     with pytest.raises(TypeError, match="not a review"):
         log.record_review("Find exit", [])
     assert turns(tmp_path) == []
+
+
+def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    log.record_review("Find exit", Review("Left the room.", "complete", "Turn 3 shows the door.",
+                                          (Finding("location", "The door is north."),), (1, 3)))
+    log.record_review("Find exit", ReviewError("TimeoutError: timed out"))
+    reviewed, failed = turns(tmp_path)
+    assert {"summary": "Left the room.", "verdict": "complete", "shown_turns": [1, 3],
+            "error": None}.items() <= reviewed.items()
+    assert {"error": "TimeoutError: timed out", "shown_turns": None,
+            "findings": None}.items() <= failed.items()

@@ -63,10 +63,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   Wrong (a belief proved false) or Found (where something still needed is). The current state
   and next steps belong in the reasoning. Notes are never changed or removed; a repeat of an
   earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes.
-- review: the model call after a task stops that reads its turns as text (game state, reasoning,
-  actions and notes) with screenshots of key turns (the first, those with a note, the last) and
-  the final screen. It returns a summary, a verdict and findings (`Reviewer`, `ChatReviewer`).
-  The text on screen reaches it through the agent's reasoning and notes.
+- review: the model request after a task stops that reads its turns as text (game state,
+  reasoning, actions and notes) with screenshots of key turns (the first, those with a note, the
+  last) and the final screen, and may load the screenshots of other turns with a tool. It
+  returns a summary, a verdict and findings (`Reviewer`, `ChatReviewer`).
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
   evidence from the turns shows every part done; the agent's claim is not evidence.
 - finding: a standalone fact about the game recorded by the review of a task's turns, with a
@@ -82,8 +82,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   split is fixed.
 - model: what the agent calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
-- tool: a function a model may call during a request to see more before it answers (`Tool`,
-  `tools.ask`). The agent has none; its actions are the closed set.
+- tool: a function a model may call during a request to see more before it answers, such as
+  the review's screenshots (`Tool`, `tools.ask`). The agent has none; its actions are the closed
+  set.
 - context: what the model acts on each turn besides the current frame: the task, knowledge,
   RAM-derived game state and short-term memory (`agent.Context`).
 - RAM-derived game state: the limited facts read from RAM that the model gets with a frame

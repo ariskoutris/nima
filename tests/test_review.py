@@ -7,11 +7,14 @@ import json
 import pytest
 from fakes import FRAME, ScriptedReviewer
 
+from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
 from nima.agent import Context, Turn
-from nima.model import ChatSettings
+from nima.model import ChatSettings, image
 from nima.review import (
+    MAX_SCREENSHOTS_PER_CALL,
+    MAX_SCREENSHOTS_PER_REVIEW,
     REVIEW_INSTRUCTIONS,
     REVIEW_MAX_TOKENS,
     ChatReviewer,
@@ -32,9 +35,19 @@ ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
           "findings": [{"kind": "dialogue", "text": " Lombre: 'Hello\n there.' "}]}
 
 
-def turn(reasoning="Lombre is below.", action=PRESS_A, note=None) -> Turn:
-    observation = Observation(FRAME, "frames/000001.png", STATE)
+def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
+    observation = Observation(frame, "frames/000001.png", STATE)
     return Turn(observation, Context("Talk to Lombre", "", (), STATE), action, reasoning, note)
+
+
+def frame(number: int) -> Frame:
+    """A frame of one shade, so each turn's screenshot can be told apart."""
+    return Frame(16, 16, bytes([number]) * 16 * 16 * 4)
+
+
+def numbered_turns(count: int) -> list[Turn]:
+    """Turns without notes, each with its own frame: only the first and last are key turns."""
+    return [turn(frame=frame(number)) for number in range(1, count + 1)]
 
 
 def answering(monkeypatch, answer):
@@ -51,15 +64,48 @@ def answering(monkeypatch, answer):
     return sent
 
 
+def responding(monkeypatch, *responses):
+    """Answer requests with ``responses`` in order; return the requests sent."""
+    sent = []
+    replies = iter(responses)
+
+    def fake_urlopen(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(json.dumps(next(replies)).encode())
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    monkeypatch.setattr(model, "urlopen", fake_urlopen)
+    return sent
+
+
+def answered(answer=ANSWER):
+    return {"choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": json.dumps(answer)}}]}
+
+
+def loading(*calls):
+    """A response calling screenshots once per argument object in ``calls``."""
+    return {"choices": [{"finish_reason": "tool_calls", "message": {
+        "role": "assistant", "content": None, "tool_calls": [
+            {"id": f"call-{index}", "type": "function", "function": {
+                "name": "screenshots", "arguments": json.dumps(arguments)}}
+            for index, arguments in enumerate(calls)]}}]}
+
+
 def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    turns = [turn(), turn(), turn(note="Done: Lombre answered."), turn(),
-             turn("Done.", Stop("complete"))]
+    turns = [turn(frame=frame(1)), turn(frame=frame(2)),
+             turn(note="Done: Lombre answered.", frame=frame(3)), turn(frame=frame(4)),
+             turn("Done.", Stop("complete"), frame=frame(5))]
     result = ChatReviewer(SETTINGS).review("Talk to Lombre", turns, FINAL)
     assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
-                            (Finding("dialogue", "Lombre: 'Hello there.'"),))
+                            (Finding("dialogue", "Lombre: 'Hello there.'"),), (1, 3, 5))
     [payload] = sent
     assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
+    [tool] = payload["tools"]
+    assert tool["function"]["name"] == "screenshots"
+    assert "turns 1 to 5" in tool["function"]["description"]
+    assert tool["function"]["parameters"]["properties"]["turns"]["items"]["maximum"] == 5
     assert payload["max_tokens"] == REVIEW_MAX_TOKENS
     schema = payload["response_format"]["json_schema"]["schema"]
     assert schema["required"] == ["summary", "evidence", "verdict", "findings"]
@@ -72,6 +118,8 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
                if part["type"] == "image_url"]
     # The first turn, the turn with a note, the last turn and the final screen.
     assert screens == ["## Turn 1", "## Turn 3", "## Turn 5", "# Final screen"]
+    assert [part for part in content if part["type"] == "image_url"] == [
+        image(frame(1)), image(frame(3)), image(frame(5)), image(FINAL.frame)]
     texts = [part["text"] for part in content if part["type"] == "text"]
     assert ("Game state: player position (100, 100) pixels, facing down\n"
             "Characters on screen, offset from you in pixels:\n"
@@ -121,3 +169,78 @@ def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):
         reviewer.review("Talk to Lombre", [turn()], FINAL)
     [failed] = reviewer.last_responses  # only the latest review's, kept when it fails
     assert json.loads(failed["choices"][0]["message"]["content"])["verdict"] == "done"
+
+
+def test_the_review_loads_screenshots_of_other_turns(monkeypatch):
+    sent = responding(monkeypatch, loading({"turns": [4, 2]}), answered())
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    assert result.shown_turns == (1, 2, 4, 6)
+    *_, tool, shown = sent[1]["messages"]
+    assert tool == {"role": "tool", "tool_call_id": "call-0",
+                    "content": "The screenshots of turns 2, 4 follow."}
+    assert shown == {"role": "user", "content": [
+        {"type": "text", "text": "## Turn 2"}, image(frame(2)),
+        {"type": "text", "text": "## Turn 4"}, image(frame(4))]}
+
+
+def test_turns_already_shown_are_not_sent_again(monkeypatch):
+    sent = responding(monkeypatch, loading({"turns": [1, 2]}), loading({"turns": [2, 3]}),
+                      answered())
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    assert result.shown_turns == (1, 2, 3, 6)
+    first, second = ([message["content"] for message in payload["messages"]
+                      if message["role"] == "tool"][-1] for payload in sent[1:])
+    assert first == "The screenshots of turn 2 follow. Already shown, so not sent again: turn 1."
+    assert second == "The screenshots of turn 3 follow. Already shown, so not sent again: turn 2."
+    assert sent[2]["messages"][-1] == {"role": "user", "content": [
+        {"type": "text", "text": "## Turn 3"}, image(frame(3))]}
+
+
+def test_loading_only_shown_turns_sends_no_screenshots(monkeypatch):
+    sent = responding(monkeypatch, loading({"turns": [6]}), answered())
+    ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    assert sent[1]["messages"][-1] == {"role": "tool", "tool_call_id": "call-0",
+                                       "content": "Already shown, so not sent again: turn 6."}
+
+
+@pytest.mark.parametrize("arguments", [
+    {}, {"turns": [2], "why": "dialogue"}, {"turns": []}, {"turns": "2"}, {"turns": [True]},
+    {"turns": [2.0]}, {"turns": [0]}, {"turns": [7]}])
+def test_invalid_screenshot_arguments_raise(monkeypatch, arguments):
+    first = loading(arguments)
+    responding(monkeypatch, first)
+    reviewer = ChatReviewer(SETTINGS)
+    with pytest.raises(ValueError, match="screenshots"):
+        reviewer.review("Talk to Lombre", numbered_turns(6), FINAL)
+    assert reviewer.last_responses == [first]
+
+
+def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):
+    count = MAX_SCREENSHOTS_PER_CALL + 3
+    allowed = list(range(2, MAX_SCREENSHOTS_PER_CALL + 2))
+    responding(monkeypatch, loading({"turns": [1, *allowed, count]}), answered())
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+    assert result.shown_turns == (1, *allowed, count)  # turns 1 and the last were shown
+    responding(monkeypatch, loading({"turns": [*allowed, count - 1]}))
+    with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_CALL} new"):
+        ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+
+
+def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatch):
+    count = MAX_SCREENSHOTS_PER_REVIEW + 5
+    batches = [list(range(start, start + MAX_SCREENSHOTS_PER_CALL))
+               for start in range(2, MAX_SCREENSHOTS_PER_REVIEW + 2, MAX_SCREENSHOTS_PER_CALL)]
+    calls = [{"turns": batch} for batch in batches]
+    responding(monkeypatch, loading(*calls), answered())
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+    assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
+    responding(monkeypatch, loading(calls[0]), loading(calls[1]),
+               loading(calls[2], {"turns": [count - 1]}))
+    with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_REVIEW} in all"):
+        ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+
+
+def test_no_tool_is_offered_when_every_turn_was_shown(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), turn()], FINAL)
+    assert "tools" not in sent[0] and result.shown_turns == (1, 2)
