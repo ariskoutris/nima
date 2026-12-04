@@ -17,5 +17,6 @@ max_tokens = 4096
 [model.request]
 reasoning = { effort = "low" }
 # Providers measured on 2026-11-02 and 2026-11-03 to preserve schema key order, finish within
-# max_tokens and keep reasoning in English. Key order puts reasoning before the action.
-provider = { only = ["DeepInfra", "Mistral", "Parasail", "BaseTen", "Crusoe"], require_parameters = true }
+# max_tokens and keep reasoning in English, and on 2026-12-04 to call tools while the answer
+# schema is enforced. Key order puts reasoning before the action.
+provider = { only = ["Mistral", "Parasail", "BaseTen", "Crusoe"], require_parameters = true }
