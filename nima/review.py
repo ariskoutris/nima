@@ -127,12 +127,16 @@ class ChatReviewer:
     def __init__(self, settings: ChatSettings) -> None:
         self._settings = replace(settings, max_tokens=REVIEW_MAX_TOKENS)
         self._api_key = api_key(settings)
+        # The raw responses of the latest review, kept when it fails, for runners to measure.
+        self.last_responses: list[dict] = []
 
     def review(self, task: str, turns: Sequence[Turn], final: Observation) -> Review:
+        self.last_responses = []
         if not turns:
             raise ValueError("no turns to review")
         response = post(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
                         _content(task, turns, final), REVIEW_SCHEMA)
+        self.last_responses.append(response)
         answer = decode(response, self._settings.name)
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():

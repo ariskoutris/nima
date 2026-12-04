@@ -108,3 +108,16 @@ def test_a_failed_review_becomes_a_review_error():
     assert review(reviewer, "Talk to Lombre", [turn()], FINAL) == ReviewError(
         "TimeoutError: timed out")
     assert reviewer.reviews == [("Talk to Lombre", (turn(),), FINAL)]
+
+
+def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):
+    answering(monkeypatch, ANSWER)
+    reviewer = ChatReviewer(SETTINGS)
+    reviewer.review("Talk to Lombre", [turn()], FINAL)
+    [response] = reviewer.last_responses
+    assert json.loads(response["choices"][0]["message"]["content"]) == ANSWER
+    answering(monkeypatch, {**ANSWER, "verdict": "done"})
+    with pytest.raises(ValueError, match="invalid verdict"):
+        reviewer.review("Talk to Lombre", [turn()], FINAL)
+    [failed] = reviewer.last_responses  # only the latest review's, kept when it fails
+    assert json.loads(failed["choices"][0]["message"]["content"])["verdict"] == "done"
