@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from nima.model import ChatSettings, conversation, decode, image, post
+from nima.model import ChatSettings, conversation, decode, first_choice, image, post
 
 if TYPE_CHECKING:
     from emulator import Frame
@@ -98,11 +98,11 @@ def _read(response: dict, tools: Mapping[str, Tool],
         ValueError: when the response has no message, was cut off or refused, or a tool call
             is malformed.
     """
-    choices = response.get("choices")
-    message = choices[0].get("message") if choices else None
+    choice = first_choice(response, model)
+    message = choice.get("message")
     if not isinstance(message, dict):
-        raise ValueError(f"{model} returned no choices: {response.get('error')!r}")
-    finish_reason = choices[0].get("finish_reason")
+        raise ValueError(f"{model} returned a choice without a message: {choice!r}")
+    finish_reason = choice.get("finish_reason")
     if finish_reason == "length":
         raise ValueError(f"{model} exhausted max_tokens before answering")
     if message.get("refusal"):

@@ -162,6 +162,7 @@ VALID = raw_call("call-a", "lookup", '{"query": "the exit"}')
     (raw_response(VALID, finish_reason="length"), "exhausted max_tokens"),
     (raw_response(refusal="I can't help with that."), "refused"),
     ({"error": {"message": "No endpoints found."}}, "returned no choices"),
+    ({"choices": [{"finish_reason": "stop"}]}, "a choice without a message"),
 ])
 def test_malformed_responses_raise_before_any_tool_runs(monkeypatch, response, error):
     endpoint(monkeypatch, response)

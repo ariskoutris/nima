@@ -148,16 +148,29 @@ def post(settings: ChatSettings, key: str | None, messages: list[dict], schema: 
         return json.load(response)
 
 
+def first_choice(response: dict, model: str) -> dict:
+    """Return a chat response's first choice.
+
+    Raises:
+        ValueError: when it has none, as with an endpoint error, which the message quotes.
+    """
+    choices = response.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError(f"{model} returned no choices: {response.get('error')!r}")
+    return choices[0]
+
+
 def decode(response: dict, model: str) -> object:
     """Return a chat response's answer as decoded JSON.
 
     Raises:
-        ValueError: when the answer was cut off or isn't JSON.
+        ValueError: when there is no answer, or it was cut off or isn't JSON.
     """
-    if response["choices"][0].get("finish_reason") == "length":
+    choice = first_choice(response, model)
+    if choice.get("finish_reason") == "length":
         raise ValueError(f"{model} exhausted max_tokens before answering")
     try:
-        return json.loads(response["choices"][0]["message"]["content"])
+        return json.loads(choice["message"]["content"])
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError(f"{model} returned an invalid answer") from exc
 

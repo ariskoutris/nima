@@ -139,6 +139,9 @@ def test_settings_come_from_the_model_table(tmp_path):
     (reply({"action": "A"}), "invalid answer"),
     (reply({"button": "A"}), "invalid answer"),
     (reply({}, finish_reason="length"), "max_tokens"),
+    ({"error": {"message": "No endpoints found.", "code": 404}},
+     "returned no choices: .*No endpoints found"),
+    ({"choices": []}, "returned no choices"),
 ])
 def test_invalid_answers_raise_and_keep_the_response(monkeypatch, response, message):
     answering(monkeypatch, response)
