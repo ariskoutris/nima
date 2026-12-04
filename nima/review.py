@@ -55,8 +55,9 @@ You review one attempt at a task in Pokémon Mystery Dungeon: Red Rescue Team. Y
 task and every turn as text: the game state read from the game (the names and positions of the \
 characters on screen are exact), the player's reasoning, which reports what it read on screen, \
 its action and any note it wrote. Screenshots come with a few key turns, and the final screen \
-shows the game after the last action. Call screenshots for any other turn whose screen you need, \
-such as text the reasoning only mentions or evidence for a part of the task. Then answer with:
+shows the game after the last action. Before answering, call screenshots for the other turns \
+whose screens you need, such as text the reasoning only mentions or evidence for a part of the \
+task. Then answer with a JSON object of these fields:
 - summary: what the player did, where it ended and, if the task isn't done, what stands in the \
 way.
 - evidence: for each part of the task, the turn or the final screen that shows it done, or that \
