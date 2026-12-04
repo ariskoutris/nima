@@ -135,3 +135,10 @@ def test_feed_ids_distinguish_stops_from_actions_at_the_same_observation(tmp_pat
     assert [row["event"] for row in recent] == ["action", "stop", "stop"]
     assert len({row["screenshot"] for row in recent}) == 1
     assert all("id" not in row for row in turns(tmp_path))
+
+
+def test_a_review_row_needs_a_review_or_its_error(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    with pytest.raises(TypeError, match="not a review"):
+        log.record_review("Find exit", [])
+    assert turns(tmp_path) == []

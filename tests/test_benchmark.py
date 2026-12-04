@@ -232,8 +232,9 @@ def test_dialogue_reach_and_stop_are_separate(town):
     case = next(case for case in CASES if case.id == "face_npc_talk")
 
     early = run_case(game, case, ScriptedModel(["A"], votes(True)),
-                     ScriptedReviewer(), seeds, output / "premature_stop")
+                     ScriptedReviewer(verdict="incomplete"), seeds, output / "premature_stop")
     assert early["claimed_unreached"] and not early["reached"]
+    assert early["verdict"] == "incomplete" and early["verdict_agrees"]  # the review caught it
     assert {"ended": "stop", "outcome": "complete"}.items() <= (
         rows(output / "premature_stop/turns.jsonl")[-2].items())
     finished = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
@@ -247,16 +248,32 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     reviewer = ScriptedReviewer([Finding("dialogue", "Lombre: 'Hello.'")])
     result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
                       output / "reviewed")
-    [(task, turns)] = reviewer.reviews
+    [(task, turns, final)] = reviewer.reviews
     assert task == case.task and len(turns) == result["turns"] == 2
+    log = rows(output / "reviewed/turns.jsonl")
+    assert final.screenshot == log[-2]["screenshot"]  # the game as the attempt ended
     assert result["review_error"] is None
-    assert {"event": "review", "error": None,
+    assert result["verdict"] == "complete" and result["verdict_agrees"]
+    assert {"event": "review", "error": None, "verdict": "complete",
             "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'"}]}.items() <= (
-        rows(output / "reviewed/turns.jsonl")[-1].items())
+        log[-1].items())
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
                       output / "review_failed")
     assert failed["claimed_reached"] and failed["review_error"] == "TimeoutError: timed out"
+    assert failed["verdict"] is None and failed["verdict_agrees"] is None
+
+
+def test_a_model_error_before_any_turn_leaves_nothing_to_review(town):
+    game, seeds, output = town
+    case = next(case for case in CASES if case.id == "face_npc_talk")
+    reviewer = ScriptedReviewer()
+    result = run_case(game, case, ScriptedModel(error=RuntimeError("model down")), reviewer,
+                      seeds, output / "no_turns")
+    assert result["ended"] == "model_error" and result["turns"] == 0
+    assert reviewer.reviews == []
+    assert result["verdict"] is None and result["review_error"] is None
+    assert "review" not in [row["event"] for row in rows(output / "no_turns/turns.jsonl")]
 
 
 @pytest.mark.parametrize("outcome", ["stuck", "invalid"])

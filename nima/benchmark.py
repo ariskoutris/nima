@@ -17,7 +17,7 @@ from nima.agent import MEMORY_TURNS, Agent, ModelError, Turn
 from nima.model import ChatModel, Model, read_settings
 from nima.prompts import INSTRUCTIONS
 from nima.ram_state import GameRam, check_rom
-from nima.review import ChatReviewer, Reviewer, ReviewError, review
+from nima.review import ChatReviewer, Review, Reviewer, ReviewError, review
 from nima.run_log import FORMAT_VERSION, RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -174,8 +174,8 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "") -> dict:
-    """Run one case until its limit, Stop or a model error, review its turns, and return its
-    graded result."""
+    """Run one case until its limit, Stop or a model error, review its turns against the game as
+    it ended, and return its graded result."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_case", "case": case.id, "start": case.start,
@@ -233,18 +233,22 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     log.record_run_stop(ended, outcome, session.action_count, case.limit,
                         session.last_observation.screenshot)
     seconds = round(time.monotonic() - started, 2)  # the attempt's, without its review
-    findings = review(reviewer, case.task, agent.turns)
-    log.record_review(case.task, findings)
+    reviewed = None  # a model error on the first turn leaves nothing to review
+    if agent.turns:
+        reviewed = review(reviewer, case.task, agent.turns, session.last_observation)
+        log.record_review(case.task, reviewed)
     reached = reached_at is not None
     claimed = outcome == "complete"  # a stuck or invalid Stop gives up instead
+    verdict = reviewed.verdict if isinstance(reviewed, Review) else None
     result = {"case": case.id, "task": case.task, "reached": reached,
               "claimed_reached": claimed and reached,
               "missed": reached and not claimed,
               "claimed_unreached": claimed and not reached,
               "reached_at": reached_at, "ended": ended, "outcome": outcome,
               "actions": session.action_count, "limit": case.limit, "turns": turns,
-              "seconds": seconds, "error": error,
-              "review_error": findings.message if isinstance(findings, ReviewError) else None}
+              "seconds": seconds, "error": error, "verdict": verdict,
+              "verdict_agrees": None if verdict is None else (verdict == "complete") == reached,
+              "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None}
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -253,13 +257,17 @@ def report(results: list[dict], output: Path) -> None:
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["# Game task benchmark", "",
              "| Case | Reached | Claimed reached | Missed | Claimed unreached | Outcome "
-             "| Actions | Seconds |",
-             "|---|:---:|:---:|:---:|:---:|---|---:|---:|"]
+             "| Verdict agrees | Actions | Seconds |",
+             "|---|:---:|:---:|:---:|:---:|---|:---:|---:|---:|"]
     for row in results:
+        agrees = "—" if row["verdict_agrees"] is None else row["verdict_agrees"]
         lines.append(f"| {row['case']} | {row['reached']} | {row['claimed_reached']} | "
                      f"{row['missed']} | {row['claimed_unreached']} | "
-                     f"{row['outcome'] or '—'} | {row['actions']} | {row['seconds']} |")
+                     f"{row['outcome'] or '—'} | {agrees} | {row['actions']} | "
+                     f"{row['seconds']} |")
     lines += ["", "The hidden grader measures reach independently from the model's stop.",
+              "The review's verdict agrees when it calls the case complete exactly when the "
+              "grader saw it reached.",
               f"Each turn is one request with up to {MEMORY_TURNS} earlier screenshots, so "
               "latency is not comparable with format 7 reports, which sent two screenshots and "
               "made a separate completion request.", ""]

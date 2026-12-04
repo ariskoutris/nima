@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, Mapping
 
 from nima.actions import GameAction, Stop, to_json
 from nima.model import internal_reasoning, token_usage
-from nima.review import Finding, ReviewError
+from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:
     from emulator import Frame
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 22  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 23  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 Ending = Literal["stop", "limit", "model_error"]  # how an attempt ended
@@ -118,15 +118,17 @@ class RunLog:
         self._write("run_stop", {"ended": ended, "outcome": outcome, "actions": actions,
                                  "limit": limit, "screenshot": screenshot})
 
-    def record_review(self, task: str, result: list[Finding] | ReviewError) -> None:
-        """Record the review of a task's turns: its findings, or why it failed."""
+    def record_review(self, task: str, result: Review | ReviewError) -> None:
+        """Record the review of a task's turns, or why it failed."""
         match result:
             case ReviewError(message):
-                self._write("review", {"task": task, "findings": None, "error": message})
-            case findings:
+                self._write("review", {"task": task, "error": message, "summary": None,
+                                       "verdict": None, "evidence": None, "findings": None})
+            case Review():
                 self._write("review", {"task": task, "error": None,
-                                       "findings": [dataclasses.asdict(finding)
-                                                    for finding in findings]})
+                                       **dataclasses.asdict(result)})
+            case _:
+                raise TypeError(f"not a review: {result!r}")
 
     def _remember(self, row: dict) -> None:
         self._recent_id += 1

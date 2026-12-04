@@ -20,7 +20,7 @@ from nima.actions import GAME_ACTIONS, GameAction, Stop
 from nima.agent import Agent, ModelError, Turn
 from nima.model import ChatModel, Model, read_settings
 from nima.ram_state import check_rom
-from nima.review import ChatReviewer, Finding, Reviewer, ReviewError, review
+from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError, review
 from nima.run_log import RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -28,6 +28,7 @@ from nima.session import (
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
+    Observation,
     RealtimeSession,
     read_checkpoint,
     read_ss0,
@@ -235,7 +236,7 @@ class LiveRun:
             result, transition = self._agent.act(realtime)
         finally:
             realtime.halt()  # Stop and model errors end the turn without an action
-        stopped = False
+        stop_notice = ""
         with self._condition:
             match result:
                 case ModelError(message=message):
@@ -246,19 +247,23 @@ class LiveRun:
                 case Turn(action=Stop(outcome)) if result.context.task == self._task:
                     self._log.record_turn(result, transition)
                     self._mode = "paused"
-                    self._notice = f"Stopped ({outcome}): {result.reasoning}"
-                    stopped = True
+                    self._notice = stop_notice = f"Stopped ({outcome}): {result.reasoning}"
                 case Turn():
                     self._log.record_turn(result, transition)
                     if self._mode == "one_turn":
                         self._mode = "paused"
+        # The game ran on while the model thought; review the screen it ended on.
+        final = session.observe() if stop_notice else None
         self._after_step(session)
-        if stopped:
-            self._review(task)
+        if final is not None:
+            self._review(task, final, stop_notice)
 
-    def _review(self, task: str) -> None:
-        """Review the stopped task's turns; operator input waits for the review."""
-        result = review(self._reviewer, task, self._agent.turns)
+    def _review(self, task: str, final: Observation, notice: str) -> None:
+        """Review the stopped task's turns; operator input waits for the review.
+
+        The verdict joins the Stop's notice unless operator input replaced it meanwhile.
+        """
+        result = review(self._reviewer, task, self._agent.turns, final)
         self._agent.clear_turns()  # running the same task again reviews only its new turns
         with self._condition:
             self._log.record_review(task, result)
@@ -266,8 +271,10 @@ class LiveRun:
                 case ReviewError(message):
                     self._error = f"Review failed: {message}"
                     self._findings = []
-                case findings:
-                    self._findings = findings
+                case Review(verdict=verdict, findings=findings):
+                    if self._notice == notice:
+                        self._notice = f"{notice} Review verdict: {verdict}."
+                    self._findings = list(findings)
 
     def _manual(self, session: GameplaySession, action: GameAction, task: str) -> None:
         self._agent.set_task(task)

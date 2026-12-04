@@ -63,8 +63,12 @@ One term per concept in code, prompts, log fields, flags and docs:
   Wrong (a belief proved false) or Found (where something still needed is). The current state
   and next steps belong in the reasoning. Notes are never changed or removed; a repeat of an
   earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes.
-- review: the model calls after a task stops that read its turns (screenshots, game state,
-  reasoning and actions) for findings (`Reviewer`, `ChatReviewer`).
+- review: the model call after a task stops that reads its turns as text (game state, reasoning,
+  actions and notes) with screenshots of key turns (the first, those with a note, the last) and
+  the final screen. It returns a summary, a verdict and findings (`Reviewer`, `ChatReviewer`).
+  The text on screen reaches it through the agent's reasoning and notes.
+- verdict: the review's judgement of the task, complete or incomplete. It is complete only when
+  evidence from the turns shows every part done; the agent's claim is not evidence.
 - finding: a standalone fact about the game recorded by the review of a task's turns, with a
   kind (dialogue, location, mechanic or other). Findings are for long-term memory and are never
   shown to the model during the task.

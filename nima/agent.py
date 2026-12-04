@@ -49,7 +49,7 @@ class Turn:
     context: Context
     action: Action
     reasoning: str
-    note: str | None
+    note: str | None  # the note this turn added: None for none, or a repeat of an earlier note
 
 
 @dataclass(frozen=True)
@@ -115,16 +115,19 @@ class Agent:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
             return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
-        turn = Turn(observation, context, reply.action, reply.reasoning, reply.note)
+        # The model repeats a note when it forgets it already wrote it, sometimes changing only
+        # the case or the final period (seen in the guided notes runs).
+        note = reply.note
+        if note and _same(note) in map(_same, self._notes):
+            note = None
+        turn = Turn(observation, context, reply.action, reply.reasoning, note)
         match reply.action:
             case Stop():
                 transition = None
             case action:
                 transition = self._apply(session, action, reply.reasoning)
-        # The model repeats a note when it forgets it already wrote it, sometimes changing only
-        # the case or the final period (seen in the guided notes runs).
-        if reply.note and _same(reply.note) not in map(_same, self._notes):
-            self._notes.append(reply.note)
+        if note:
+            self._notes.append(note)
         self._turns.append(turn)
         return turn, transition
 

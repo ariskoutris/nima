@@ -10,7 +10,7 @@ from typing import Callable, Sequence
 from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.model import Reply
-from nima.review import Finding
+from nima.review import Finding, Review, Verdict
 from nima.session import HOLD_TICKS, RELEASE_TICKS, GameplaySession, perform
 
 FRAME = Frame(16, 16, bytes(16 * 16 * 4))
@@ -65,18 +65,29 @@ class ScriptedModel:
 
 
 class ScriptedReviewer:
-    """Return fixed findings, or raise ``error``, and record each task and its turns."""
+    """Return a fixed review, or raise ``error``, and record each task, its turns and the final
+    observation. With a ``gate``, each review sets ``entered`` and then waits for the gate."""
 
-    def __init__(self, findings: Sequence[Finding] = (), error: Exception | None = None) -> None:
-        self.findings = list(findings)
+    def __init__(self, findings: Sequence[Finding] = (), verdict: Verdict = "complete",
+                 error: Exception | None = None, *,
+                 gate: threading.Event | None = None) -> None:
+        self.findings = tuple(findings)
+        self.verdict = verdict
         self.error = error
-        self.reviews: list[tuple[str, tuple]] = []
+        self.gate = gate
+        self.entered = threading.Event()
+        self.reviews: list[tuple] = []
 
-    def review(self, task, turns) -> list[Finding]:
-        self.reviews.append((task, tuple(turns)))
+    def review(self, task, turns, final) -> Review:
+        self.reviews.append((task, tuple(turns), final))
+        self.entered.set()
+        if self.gate is not None:
+            assert self.gate.wait(2), "test gate was never released"
+        if not turns:
+            raise ValueError("no turns to review")
         if self.error is not None:
             raise self.error
-        return list(self.findings)
+        return Review("Scripted summary.", self.verdict, "Scripted evidence.", self.findings)
 
 
 def votes(*answers: bool) -> Callable[[], bool]:

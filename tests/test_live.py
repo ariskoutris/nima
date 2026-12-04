@@ -201,10 +201,11 @@ def test_one_turn_runs_exactly_one_turn(start_run):
 
 def test_stop_pauses_with_its_outcome_without_pressing(start_run):
     run, game = start_run(ScriptedModel(stop=votes(True), outcome="stuck",
-                                        reasoning="A wall blocks the exit."))
+                                        reasoning="A wall blocks the exit."),
+                          ScriptedReviewer(verdict="incomplete"))
     run.control({"task": "Find exit", "command": "start"})
-    state = wait_until(run, lambda state: (
-        state["notice"] == "Stopped (stuck): A wall blocks the exit."))
+    state = wait_until(run, lambda state: state["notice"] == (
+        "Stopped (stuck): A wall blocks the exit. Review verdict: incomplete."))
     assert state["running"] is False
     [turn] = state["history"]
     assert turn["event"] == "stop" and turn["outcome"] == "stuck"
@@ -219,11 +220,26 @@ def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
     run.control({"task": "Find exit", "command": "start"})
     state = wait_until(run, lambda state: state["findings"] and idle(state))
     assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'"}]
-    [(task, turns)] = reviewer.reviews
+    [(task, turns, final)] = reviewer.reviews
     assert task == "Find exit" and [type(turn.action) for turn in turns] == [Press, Stop]
+    assert final.screenshot == f"frames/{len(list((run.output / 'frames').iterdir())) - 1:06d}.png"
     review_row = rows(run.output / "turns.jsonl")[-1]
-    assert review_row["event"] == "review" and review_row["error"] is None
+    assert {"event": "review", "error": None, "summary": "Scripted summary.",
+            "verdict": "complete", "evidence": "Scripted evidence."}.items() <= review_row.items()
     assert review_row["findings"] == state["findings"]
+    assert state["notice"].endswith("Review verdict: complete.")
+
+
+def test_a_verdict_does_not_join_the_notice_of_a_newer_run(start_run):
+    gate = threading.Event()
+    reviewer = ScriptedReviewer(gate=gate)
+    run, _ = start_run(ScriptedModel(stop=votes(True)), reviewer)
+    run.control({"task": "Find exit", "command": "start"})
+    assert reviewer.entered.wait(2)
+    run.control({"task": "Talk to Granbull", "command": "turn"})  # clears the Stop's notice
+    gate.set()
+    state = wait_until(run, lambda state: len(state["history"]) == 2 and idle(state))
+    assert state["notice"] == ""
 
 
 def test_running_the_same_task_again_reviews_only_its_new_turns(start_run):
@@ -232,7 +248,7 @@ def test_running_the_same_task_again_reviews_only_its_new_turns(start_run):
     for count in (1, 2):
         run.control({"task": "Find exit", "command": "start"})
         wait_until(run, lambda state, count=count: len(reviewer.reviews) == count and idle(state))
-    assert [len(turns) for _, turns in reviewer.reviews] == [2, 2]
+    assert [len(turns) for _, turns, _ in reviewer.reviews] == [2, 2]
 
 
 def test_a_failed_review_shows_its_error(start_run):

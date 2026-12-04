@@ -61,9 +61,10 @@ def test_a_note_written_again_is_kept_once(tmp_path):
     agent = agent_with(ScriptedModel(notes=["Done: talked to Kecleon.", "Done: talked to Kecleon",
                                             "done: Talked to Kecleon.", "Done: Kecleon talked."]))
     session = start(tmp_path)
-    for _ in range(4):
-        agent.act(session)
+    turns = [agent.act(session)[0] for _ in range(4)]
     assert agent.notes == ("Done: talked to Kecleon.", "Done: Kecleon talked.")
+    assert [turn.note for turn in turns] == ["Done: talked to Kecleon.", None, None,
+                                             "Done: Kecleon talked."]
 
 
 def test_a_new_task_or_cleared_memory_forgets_the_notes(tmp_path):
