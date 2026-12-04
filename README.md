@@ -34,7 +34,7 @@ The `[model]` section selects the vision model and its OpenAI-compatible endpoin
 uv run --env-file .env -m nima.live
 ```
 
-Open <http://127.0.0.1:8765> and enter a task. The browser shows the game, reasoning, actions and notes. You can pause the agent, press buttons yourself or load a save state. Sessions are saved under `runs/live/`.
+Open <http://127.0.0.1:4545> and enter a task. The browser shows the game, reasoning, actions and notes. You can pause the agent, press buttons yourself or load a save state. Sessions are saved under `runs/live/`.
 
 ## Benchmark
 

@@ -432,7 +432,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)
     parser.add_argument("--release-ticks", type=int, default=RELEASE_TICKS)
     args = parser.parse_args()
