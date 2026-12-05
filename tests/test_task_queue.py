@@ -1,6 +1,7 @@
 """A task is played in attempts with a review and a hand-off after each."""
 
 import itertools
+import json
 import time
 
 import pytest
@@ -10,8 +11,8 @@ from nima.agent import Agent
 from nima.attempt import Attempt
 from nima.review import Review
 from nima.run_log import RunLog
-from nima.session import GameplaySession
-from nima.task_queue import MAX_ATTEMPTS, next_step, play_task
+from nima.session import Checkpoint, GameplaySession
+from nima.task_queue import MAX_ATTEMPTS, next_step, play_queue, play_task, read_tasks
 
 
 def setup(tmp_path, model, game=None):
@@ -144,3 +145,64 @@ def test_each_attempt_saves_the_game_as_it_ended(tmp_path):
     play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(verdicts=["incomplete", "complete"]))
     states = sorted(path.name for path in (tmp_path / "run/states").iterdir())
     assert states == ["attempt-0001.state", "attempt-0002.state"]
+
+
+def queue(tmp_path, model, reviewer, tasks=("Find exit", "Talk to Granbull")):
+    return play_queue(Game(), tasks, model, reviewer, Checkpoint(b"state"), tmp_path / "run",
+                      limit=2)
+
+
+def test_read_tasks_takes_one_task_per_line_and_skips_blank_lines(tmp_path):
+    path = tmp_path / "tasks.txt"
+    path.write_text("Find exit\n\n  Talk to Granbull  \n")
+    assert read_tasks(path) == ("Find exit", "Talk to Granbull")
+    path.write_text("\n \n")
+    with pytest.raises(ValueError, match="no tasks"):
+        read_tasks(path)
+
+
+def test_tasks_chain_in_one_session_and_each_starts_with_fresh_memory(tmp_path):
+    model = ScriptedModel(["A"], votes(False, True), notes=["Found: the exit is north."])
+    results = queue(tmp_path, model, ScriptedReviewer())
+    assert [(result.task, result.status) for result in results] == [
+        ("Find exit", "done"), ("Talk to Granbull", "done")]
+    assert [hand_off.attempt.number for result in results for hand_off in result.hand_offs] == [
+        1, 2]
+    _, first_of_second_task, _ = model.calls[2]
+    assert first_of_second_task.memory == () and first_of_second_task.notes == ()
+    starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
+    assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
+
+
+def test_the_queue_ends_at_the_first_error(tmp_path):
+    results = queue(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(error=RuntimeError("x")))
+    assert [result.status for result in results] == ["error"]
+    assert "review error: RuntimeError: x" in (tmp_path / "run/report.md").read_text()
+
+
+def test_the_report_names_a_model_error_even_after_a_review(tmp_path):
+    model = ScriptedModel(["A"], votes(False, True))
+    original = model.call
+
+    def failing(context, frame):
+        if len(model.calls) == 1:  # the second turn of the first task
+            model.error = RuntimeError("down")
+        return original(context, frame)
+
+    model.call = failing
+    results = queue(tmp_path, model, ScriptedReviewer(), tasks=("Find exit | quickly",))
+    assert results[0].hand_offs[0].review is not None
+    assert "| Find exit / quickly | error | 1 | 1 | model error: RuntimeError: down |" in (
+        tmp_path / "run/report.md").read_text()
+
+
+def test_the_report_lists_each_task_and_its_attempts(tmp_path):
+    results = queue(tmp_path, ScriptedModel(["A"]),
+                    ScriptedReviewer(verdicts=["incomplete", "complete", "incomplete"]))
+    assert [result.status for result in results] == ["done", "capped"]
+    report = (tmp_path / "run/report.md").read_text()
+    assert "| Find exit | done | 2 | 4 |" in report
+    assert "| Talk to Granbull | capped | 3 | 6 |" in report
+    saved = json.loads((tmp_path / "run/results.json").read_text())
+    assert [len(task["hand_offs"]) for task in saved] == [2, 3]
+    assert saved[0]["hand_offs"][1]["review"]["verdict"] == "complete"

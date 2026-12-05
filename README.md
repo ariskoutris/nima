@@ -46,6 +46,14 @@ The benchmark tests various tasks covering movement, conversations and shop menu
 
 Results, frames, save states and model responses are saved under `runs/benchmarks/`. Each run records its settings and input hashes in `config.json`.
 
+## Task queue
+
+```sh
+uv run --env-file .env -m nima.task_queue --tasks tasks.txt
+```
+
+Plays the tasks in a text file, one per line, in order from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt decides whether it is done. A task that reached the limit is resumed, up to a few attempts. A model error or failed review stops the queue. Results, a report, save states and model responses are saved under `runs/queue/`.
+
 ## Development
 
 ```sh

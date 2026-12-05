@@ -57,7 +57,7 @@ class RunLog:
     saw and answered, linked to its turn row by ``turn``.
     """
 
-    def __init__(self, output: Path, model: Model, run: Mapping[str, str | int],
+    def __init__(self, output: Path, model: Model, run: Mapping[str, object],
                  knowledge: str = "") -> None:
         output.mkdir(parents=True, exist_ok=True)
         self._output = output
