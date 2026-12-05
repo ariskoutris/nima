@@ -51,7 +51,7 @@ REVIEW_SCHEMA = {
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
-You review one attempt at a task in Pokémon Mystery Dungeon: Red Rescue Team. You get the \
+You review a player's turns on a task in Pokémon Mystery Dungeon: Red Rescue Team. You get the \
 task and every turn as text: the game state read from the game (the names and positions of the \
 characters on screen are exact), the player's reasoning, which reports what it read on screen, \
 its action and any note it wrote. Screenshots come with a few key turns, and the final screen \

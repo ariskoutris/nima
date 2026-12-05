@@ -232,7 +232,7 @@ def test_dialogue_reach_and_stop_are_separate(town):
     case = next(case for case in CASES if case.id == "face_npc_talk")
 
     early = run_case(game, case, ScriptedModel(["A"], votes(True)),
-                     ScriptedReviewer(verdict="incomplete"), seeds, output / "premature_stop")
+                     ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "premature_stop")
     assert early["claimed_unreached"] and not early["reached"]
     assert early["verdict"] == "incomplete" and early["verdict_agrees"]  # the review caught it
     assert {"ended": "stop", "outcome": "complete"}.items() <= (

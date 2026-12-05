@@ -63,7 +63,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   Wrong (a belief proved false) or Found (where something still needed is). The current state
   and next steps belong in the reasoning. Notes are never changed or removed; a repeat of an
   earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes.
-- review: the model request after a task stops that reads its turns as text (game state,
+- review: the model request after a task stops, or after each attempt in
+  `task_queue.play_task`, that reads the task's turns as text (game state,
   reasoning, actions and notes) with screenshots of key turns (the first, those with a note, the
   last) and the final screen, and may load the screenshots of other turns with a tool. It
   returns a summary, a verdict and findings (`Reviewer`, `ChatReviewer`).
@@ -96,6 +97,11 @@ One term per concept in code, prompts, log fields, flags and docs:
   its run directory, which its log rows carry. limit: an attempt's action budget, a case's own in
   the benchmark. The runner records how an attempt ended (stop, limit or model error); the agent
   is never told its limit.
+- hand-off: an attempt in `task_queue.play_task` with the review of the task's turns after it
+  (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
+  Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory, notes
+  and turns until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review
+  ends the task as error.
 - case: one benchmark task, played as one attempt. variant: one probe configuration.
 - Don't use "goal" or "decision". "steering" is reserved for future mid-run operator guidance.
 

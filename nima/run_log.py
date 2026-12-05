@@ -21,8 +21,9 @@ if TYPE_CHECKING:
     from nima.agent import Context, ModelError, Turn
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
+    from nima.task_queue import TaskStatus
 
-FORMAT_VERSION = 25  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 26  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 Ending = Literal["stop", "limit", "model_error"]  # how an attempt ended
@@ -133,6 +134,10 @@ class RunLog:
         self._write("attempt_end", {"ended": ended, "outcome": outcome, "actions": actions,
                                     "limit": limit, "screenshot": screenshot})
         self._attempt = None
+
+    def record_task_end(self, task: str, status: TaskStatus) -> None:
+        """Record how a task played in attempts ended: done, stopped, capped or error."""
+        self._write("task_end", {"task": task, "status": status})
 
     def record_review(self, task: str, result: Review | ReviewError) -> None:
         """Record the review of a task's turns, or why it failed."""

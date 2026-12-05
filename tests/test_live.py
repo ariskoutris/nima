@@ -202,7 +202,7 @@ def test_one_turn_runs_exactly_one_turn(start_run):
 def test_stop_pauses_with_its_outcome_without_pressing(start_run):
     run, game = start_run(ScriptedModel(stop=votes(True), outcome="stuck",
                                         reasoning="A wall blocks the exit."),
-                          ScriptedReviewer(verdict="incomplete"))
+                          ScriptedReviewer(verdicts=["incomplete"]))
     run.control({"task": "Find exit", "command": "start"})
     state = wait_until(run, lambda state: state["notice"] == (
         "Stopped (stuck): A wall blocks the exit. Review verdict: incomplete."))

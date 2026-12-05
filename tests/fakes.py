@@ -65,14 +65,18 @@ class ScriptedModel:
 
 
 class ScriptedReviewer:
-    """Return a fixed review, or raise ``error``, and record each task, its turns and the final
-    observation. With a ``gate``, each review sets ``entered`` and then waits for the gate."""
+    """Return a review with the next of ``verdicts`` (the last repeats), or raise ``error``, and
+    record each task, its turns and the final observation. With a ``gate``, each review sets
+    ``entered`` and then waits for the gate."""
 
-    def __init__(self, findings: Sequence[Finding] = (), verdict: Verdict = "complete",
+    def __init__(self, findings: Sequence[Finding] = (),
+                 verdicts: Sequence[Verdict] = ("complete",),
                  error: Exception | None = None, *,
                  gate: threading.Event | None = None) -> None:
+        if not verdicts:
+            raise ValueError("give the scripted reviewer at least one verdict")
         self.findings = tuple(findings)
-        self.verdict = verdict
+        self.verdicts = tuple(verdicts)
         self.error = error
         self.gate = gate
         self.entered = threading.Event()
@@ -87,7 +91,8 @@ class ScriptedReviewer:
             raise ValueError("no turns to review")
         if self.error is not None:
             raise self.error
-        return Review("Scripted summary.", self.verdict, "Scripted evidence.", self.findings,
+        verdict = self.verdicts[min(len(self.reviews), len(self.verdicts)) - 1]
+        return Review("Scripted summary.", verdict, "Scripted evidence.", self.findings,
                       tuple(range(1, len(turns) + 1)))
 
 
