@@ -10,7 +10,7 @@ import pytest
 from fakes import ScriptedModel, ScriptedReviewer, press, rows, votes
 
 from emulator import GbaEmulator
-from nima import benchmark
+from nima import attempt, benchmark
 from nima.actions import Press
 from nima.benchmark import (
     CASES,
@@ -330,7 +330,7 @@ def test_slow_inference_still_acts_but_action_limit_stops_after_reach(town, monk
 
     case = Case("slow_one_action", "square", "Move one tile down", "down", 1)
     with monkeypatch.context() as patcher:
-        patcher.setattr(benchmark, "time", SimpleNamespace(monotonic=clock))  # not the pacer's
+        patcher.setattr(attempt, "time", SimpleNamespace(monotonic=clock))  # not the pacer's
         result = run_case(game, case, ScriptedModel(["DOWN"], slow_check),
                           ScriptedReviewer(), seeds, output / "late_turn")
     assert result["ended"] == "limit"

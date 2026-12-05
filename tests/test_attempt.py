@@ -1,0 +1,61 @@
+"""An attempt plays the agent's turns in real time until a Stop, its limit or a model error."""
+
+import time
+
+from fakes import Game, ScriptedModel, rows, votes
+
+from nima.agent import Agent
+from nima.attempt import Attempt, play_attempt
+from nima.run_log import RunLog
+from nima.session import GameplaySession
+
+
+def setup(tmp_path, model, game=None):
+    game = game or Game()
+    log = RunLog(tmp_path / "run", model, {"kind": "test"})
+    session = GameplaySession(game, tmp_path / "run")
+    return game, log, Agent(log.model), session
+
+
+def test_the_limit_counts_only_the_attempts_own_actions(tmp_path):
+    game, log, agent, session = setup(tmp_path, ScriptedModel(["A"]))
+    first = play_attempt(agent, session, log, number=1, task="Find exit", limit=2)
+    second = play_attempt(agent, session, log, number=2, task="Find exit", limit=3)
+    assert (first.ended, first.actions, first.turns) == ("limit", 2, 2)
+    assert (second.ended, second.actions) == ("limit", 3)
+    assert session.action_count == 5
+    assert len(agent.turns) == 5  # the same task keeps its turns across attempts
+
+
+def test_a_stop_ends_the_attempt_without_an_action(tmp_path):
+    _, log, agent, session = setup(
+        tmp_path, ScriptedModel(["A"], votes(False, True), outcome="stuck"))
+    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=5)
+    assert attempt == Attempt(1, "Find exit", "stop", "stuck", 1, 2, None, attempt.seconds)
+    assert session.action_count == 1
+
+
+def test_a_model_error_ends_the_attempt_with_its_message(tmp_path):
+    _, log, agent, session = setup(tmp_path, ScriptedModel(error=RuntimeError("down")))
+    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=5)
+    assert (attempt.ended, attempt.error, attempt.turns) == ("model_error", "RuntimeError: down",
+                                                           0)
+    assert [row["event"] for row in rows(tmp_path / "run/turns.jsonl")] == [
+        "model_error", "run_stop"]
+
+
+def test_between_turns_runs_before_each_turn_and_after_the_attempt_ends(tmp_path):
+    calls = []
+    model = ScriptedModel(["A"], votes(False, False, True))
+    _, log, agent, session = setup(tmp_path, model)
+    play_attempt(agent, session, log, number=1, task="Find exit", limit=5,
+                 between_turns=lambda: calls.append(len(model.calls)))
+    assert calls == [0, 1, 2, 3]  # before each of the three turns, then after the Stop
+
+
+def test_the_game_is_halted_when_the_attempt_returns(tmp_path):
+    game, log, agent, session = setup(tmp_path, ScriptedModel(["A"], votes(False, True)))
+    play_attempt(agent, session, log, number=1, task="Find exit", limit=5)
+    steps = len(game.steps)
+    time.sleep(0.05)
+    assert len(game.steps) == steps

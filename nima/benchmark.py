@@ -5,15 +5,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import time
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 from emulator import GbaEmulator
 from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
-from nima.actions import Stop
-from nima.agent import MEMORY_TURNS, Agent, ModelError, Turn
+from nima.agent import MEMORY_TURNS, Agent
+from nima.attempt import play_attempt
 from nima.model import ChatModel, Model, read_settings
 from nima.prompts import INSTRUCTIONS
 from nima.ram_state import GameRam, check_rom
@@ -25,7 +24,6 @@ from nima.session import (
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
-    RealtimeSession,
     read_ss0,
 )
 
@@ -183,70 +181,38 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
                  knowledge)
     agent = Agent(log.model, knowledge)
-    agent.set_task(case.task)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     grader = Grader(case, session.ram)
-    realtime = RealtimeSession(session)  # the game runs on while the model thinks, as live
-    started = time.monotonic()
-    ended = "limit"
-    error = None
-    outcome = None
-    turns = 0
-    reached_at = None
+    reached_at = None  # the turn the case was first reached at
 
-    def graded(reached_at: int | None) -> int | None:
-        """The turn the case was first reached at, given the game as it is now."""
+    def grade() -> None:
+        nonlocal reached_at
         success = grader.reached()
         if case.criterion in ("finish", "finish_lombre") and not success:
-            return None  # A reopened the conversation after it had ended.
-        return turns if success and reached_at is None else reached_at
+            reached_at = None  # A reopened the conversation after it had ended.
+        elif success and reached_at is None:
+            reached_at = len(agent.turns)
 
-    while True:
-        reached_at = graded(reached_at)
-        if session.action_count >= case.limit:
-            break
-        try:
-            result, transition = agent.act(realtime)
-        finally:
-            realtime.halt()  # Stop and model errors end the turn without an action
-        match result:
-            case ModelError(message=message):
-                log.record_model_error(result)
-                ended, error = "model_error", message
-                break
-            case Turn(action=Stop(outcome=claimed)):
-                log.record_turn(result, transition)
-                turns += 1
-                ended, outcome = "stop", claimed
-                break
-            case Turn():
-                log.record_turn(result, transition)
-                turns += 1
-    if ended != "limit":
-        # The game ran on while the model thought; grade and show the state it ended in.
-        session.observe()
-        reached_at = graded(reached_at)
+    attempt = play_attempt(agent, session, log, number=1, task=case.task, limit=case.limit,
+                           between_turns=grade)
     (output / "states").mkdir(exist_ok=True)
     (output / "states/final.state").write_bytes(game.save_state())
     (output / "states/final.sav").write_bytes(game.save_ram())
-    log.record_run_stop(ended, outcome, session.action_count, case.limit,
-                        session.last_observation.screenshot)
-    seconds = round(time.monotonic() - started, 2)  # the attempt's, without its review
     reviewed = None  # a model error on the first turn leaves nothing to review
     if agent.turns:
         reviewed = review(reviewer, case.task, agent.turns, session.last_observation)
         log.record_review(case.task, reviewed)
     reached = reached_at is not None
-    claimed = outcome == "complete"  # a stuck or invalid Stop gives up instead
+    claimed = attempt.outcome == "complete"  # a stuck or invalid Stop gives up instead
     verdict = reviewed.verdict if isinstance(reviewed, Review) else None
     result = {"case": case.id, "task": case.task, "reached": reached,
               "claimed_reached": claimed and reached,
               "missed": reached and not claimed,
               "claimed_unreached": claimed and not reached,
-              "reached_at": reached_at, "ended": ended, "outcome": outcome,
-              "actions": session.action_count, "limit": case.limit, "turns": turns,
-              "seconds": seconds, "error": error, "verdict": verdict,
+              "reached_at": reached_at, "ended": attempt.ended, "outcome": attempt.outcome,
+              "actions": attempt.actions, "limit": case.limit, "turns": attempt.turns,
+              "seconds": attempt.seconds, "error": attempt.error, "verdict": verdict,
               "verdict_agrees": None if verdict is None else (verdict == "complete") == reached,
               "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None}
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
