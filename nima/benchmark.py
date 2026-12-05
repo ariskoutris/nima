@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -26,6 +27,7 @@ from nima.session import (
     GameplaySession,
     read_ss0,
 )
+from nima.task_queue import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 
 CHARIZARD, GRANBULL, LOMBRE, WIGGLYTUFF = 6, 235, 296, 40  # species ids
 TYRANITAR, SHIFTRY = 273, 300
@@ -83,6 +85,28 @@ CASES = (
 
 CHECKPOINT_NAMES = tuple(dict.fromkeys(case.start for case in CASES))
 
+
+@dataclass(frozen=True)
+class Chain:
+    """Cases played in order as a task queue from one checkpoint; each case's start and limit
+    are unused."""
+
+    id: str
+    start: str
+    cases: tuple[Case, ...]
+
+
+_CASE = {case.id: case for case in CASES}
+CHAINS = (
+    # Talking to all five needs more than one attempt. Mew is not in the square, so that task
+    # ends stopped or capped; it comes after the north exit, which a search might take.
+    Chain("square", "square", (
+        _CASE["square_talk_granbull"], _CASE["dialogue_finish"], _CASE["square_talk_five"],
+        _CASE["square_north_exit"],
+        Case("square_talk_mew", "square", "Talk to Mew in Pokémon Square", "impossible", 0))),
+)
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -94,7 +118,9 @@ def sha256(path: Path) -> str:
 class Grader:
     """Judge one case's criterion from general game facts, independently of the agent."""
 
-    def __init__(self, case: Case, ram: GameRam):
+    def __init__(self, case: Case, ram: GameRam, heard: frozenset[int] = frozenset()):
+        """``heard`` holds the species heard before the case began, in a chain; only finishing
+        a conversation counts them, since the conversation may have closed before."""
         self.case = case
         self.ram = ram
         position = ram.player_position()
@@ -102,6 +128,7 @@ class Grader:
             raise ValueError(f"player position unavailable in {case.start} checkpoint")
         self.initial_x, self.initial_y = position
         self.spoke: set[int] = set()  # species seen speaking in a dialogue box so far
+        self.heard = heard
         self._listen()
 
     def talking(self, species: int) -> bool:
@@ -136,9 +163,9 @@ class Grader:
             case "lombre":
                 return self.talking(LOMBRE)
             case "finish":
-                return GRANBULL in self.spoke and closed
+                return GRANBULL in self.spoke | self.heard and closed
             case "finish_lombre":
-                return LOMBRE in self.spoke and closed
+                return LOMBRE in self.spoke | self.heard and closed
             case "wigglytuff":
                 return self.ram.textbox_type() == 4 and self.ram.speaker() == WIGGLYTUFF
             case "buy_reply":
@@ -146,8 +173,27 @@ class Grader:
                 return "You don't have any money." in self.ram.textbox_text()
             case "check_pidgey":
                 return "Pidgey's Friend Area" in self.ram.textbox_text()
+            case "impossible":
+                return False
             case criterion:
                 raise ValueError(f"unknown criterion: {criterion}")
+
+
+class Reach:
+    """The turn of the task a case was first reached at, polled between turns."""
+
+    def __init__(self, case: Case, grader: Grader, agent: Agent) -> None:
+        self._case = case
+        self._grader = grader
+        self._agent = agent
+        self.turn: int | None = None
+
+    def __call__(self) -> None:
+        success = self._grader.reached()
+        if self._case.criterion in ("finish", "finish_lombre") and not success:
+            self.turn = None  # A reopened the conversation after it had ended.
+        elif success and self.turn is None:
+            self.turn = len(self._agent.turns)
 
 
 def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
@@ -183,19 +229,10 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     agent = Agent(log.model, knowledge)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
-    grader = Grader(case, session.ram)
-    reached_at = None  # the turn the case was first reached at
-
-    def grade() -> None:
-        nonlocal reached_at
-        success = grader.reached()
-        if case.criterion in ("finish", "finish_lombre") and not success:
-            reached_at = None  # A reopened the conversation after it had ended.
-        elif success and reached_at is None:
-            reached_at = len(agent.turns)
-
+    reach = Reach(case, Grader(case, session.ram), agent)
     attempt = play_attempt(agent, session, log, number=1, task=case.task, limit=case.limit,
-                           between_turns=grade)
+                           between_turns=reach)
+    reached_at = reach.turn
     (output / "states").mkdir(exist_ok=True)
     (output / "states/final.state").write_bytes(game.save_state())
     (output / "states/final.sav").write_bytes(game.save_ram())
@@ -217,6 +254,73 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
               "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None}
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
+
+
+def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
+              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
+              limit: int = ATTEMPT_LIMIT) -> list[dict]:
+    """Play the chain's cases as a task queue in one session, grading each from wherever the
+    case before left the game, until all are played or one ends in an error."""
+    output.mkdir(parents=True, exist_ok=False)
+    log = RunLog(output, model,
+                 {"kind": "benchmark_chain", "chain": chain.id, "start": chain.start,
+                  "cases": [case.id for case in chain.cases], "attempt_limit": limit,
+                  "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
+                  "release_ticks": RELEASE_TICKS},
+                 knowledge)
+    agent = Agent(log.model, knowledge)
+    session = GameplaySession(game, output)
+    session.load(checkpoints[chain.start])
+    numbers = itertools.count(1)
+    results = []
+    heard: frozenset[int] = frozenset()
+    for case in chain.cases:
+        print(case.id, flush=True)
+        try:
+            grader = Grader(case, session.ram, heard)
+        except ValueError as exc:  # the case before left the game where grading can't start
+            results.append({"case": case.id, "task": case.task, "status": "error",
+                            "error": str(exc)})
+            report_chain(results, output)
+            break
+        reach = Reach(case, grader, agent)
+        played = play_task(agent, session, log, reviewer, case.task, numbers, limit, reach)
+        heard |= grader.spoke
+        reached, done = reach.turn is not None, played.status == "done"
+        results.append({
+            "case": case.id, "task": case.task, "status": played.status, "error": None,
+            "attempts": len(played.hand_offs),
+            "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
+            "reached": reached, "reached_at": reach.turn,
+            "done_unreached": done and not reached, "reached_not_done": reached and not done,
+            "endings": [hand_off.attempt.ended for hand_off in played.hand_offs],
+            "verdicts": [hand_off.review.verdict if isinstance(hand_off.review, Review) else None
+                         for hand_off in played.hand_offs]})
+        report_chain(results, output)
+        print(f"  {played.status} after {len(played.hand_offs)} attempts", flush=True)
+        if played.status == "error":
+            break
+    return results
+
+
+def report_chain(results: list[dict], output: Path) -> None:
+    (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+    lines = ["# Chained game tasks", "",
+             "| Case | Status | Reached | Done unreached | Reached not done | Endings "
+             "| Verdicts | Actions |",
+             "|---|---|:---:|:---:|:---:|---|---|---:|"]
+    for row in results:
+        if row["error"]:
+            lines.append(f"| {row['case']} | error: {row['error']} | | | | | | |")
+            continue
+        verdicts = ", ".join(verdict or "—" for verdict in row["verdicts"])
+        lines.append(f"| {row['case']} | {row['status']} | {row['reached']} | "
+                     f"{row['done_unreached']} | {row['reached_not_done']} | "
+                     f"{', '.join(row['endings'])} | {verdicts} | {row['actions']} |")
+    lines += ["", "Each case starts wherever the case before left the game. The hidden grader "
+              "measures reach independently from the review's verdict; reached at turn 0 means "
+              "the case was already reached when it began.", ""]
+    (output / "report.md").write_text("\n".join(lines))
 
 
 def report(results: list[dict], output: Path) -> None:
@@ -249,15 +353,21 @@ def main() -> None:
                         help="run directory (default: timestamped directory in runs/benchmarks)")
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
-    parser.add_argument("--case", action="append", choices=[case.id for case in CASES])
+    played = parser.add_mutually_exclusive_group()
+    played.add_argument("--case", action="append", choices=[case.id for case in CASES])
+    played.add_argument("--chain", choices=[chain.id for chain in CHAINS],
+                        help="play one chain of cases as a task queue")
     args = parser.parse_args()
     check_rom(args.rom)
     settings = read_settings()
     model = ChatModel(settings)  # fails on a missing key before any output exists
     reviewer = ChatReviewer(settings)
-    selected = [case for case in CASES if args.case is None or case.id in args.case]
+    chain = next((chain for chain in CHAINS if chain.id == args.chain), None)
+    selected = (list(chain.cases) if chain else
+                [case for case in CASES if args.case is None or case.id in args.case])
     args.output.mkdir(parents=True, exist_ok=False)
-    (args.output / "cases").mkdir()
+    if chain is None:
+        (args.output / "cases").mkdir()
     knowledge = args.knowledge.read_text() if args.knowledge else ""
     files = (args.rom, args.core, *(CHECKPOINTS / f"{name}.ss0" for name in CHECKPOINT_NAMES),
              *((args.knowledge,) if args.knowledge else ()))
@@ -266,13 +376,17 @@ def main() -> None:
         "format_version": FORMAT_VERSION, "layout": "benchmark", "grader": "pmd-red-ram-v1",
         "model": asdict(settings), "memory_turns": MEMORY_TURNS,
         "instructions_sha256": hashlib.sha256(INSTRUCTIONS.encode()).hexdigest(),
-        "cases": [asdict(c) for c in selected],
+        "chain": args.chain, "cases": [asdict(c) for c in selected],
+        **({"attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS} if chain else {}),
         "hashes": hashes, "knowledge": str(args.knowledge) if args.knowledge else None,
         "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS,
         "realtime_tick_seconds": TICK_SECONDS,  # the game runs on while the model thinks
     }, indent=2) + "\n")
     with GbaEmulator(args.rom, args.core) as game:
         checkpoints = build_fixtures(game, args.output)
+        if chain:
+            run_chain(game, chain, model, reviewer, checkpoints, args.output / "chain", knowledge)
+            return
         results = []
         for case in selected:
             print(case.id, flush=True)

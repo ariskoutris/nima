@@ -14,20 +14,25 @@ from nima import attempt, benchmark
 from nima.actions import Press
 from nima.benchmark import (
     CASES,
+    CHAINS,
     CHECKPOINT_NAMES,
     CHECKPOINTS,
     CORE,
+    GRANBULL,
     ROM,
     Case,
+    Chain,
     Grader,
     build_fixtures,
     run_case,
+    run_chain,
 )
 from nima.model import ChatSettings
 from nima.ram_state import GameRam
 from nima.review import Finding
 from nima.run_log import FORMAT_VERSION
 from nima.session import GameplaySession, read_ss0, restore
+from nima.task_queue import MAX_ATTEMPTS
 
 
 def test_ss0_can_be_read_from_upload_bytes():
@@ -395,3 +400,114 @@ def test_benchmark_loads_the_configured_knowledge_unless_given_another(tmp_path,
         config = json.loads((output / "config.json").read_text())
         assert config["knowledge"] == str(path) and str(path) in config["hashes"]
         assert run.call_args.args[6] == path.read_text()
+
+
+def by_id(case_id):
+    return next(case for case in CASES if case.id == case_id)
+
+
+MEW = next(case for case in CHAINS[0].cases if case.criterion == "impossible")
+
+
+def test_a_chained_case_is_graded_from_where_the_case_before_left_the_game(town):
+    game, seeds, output = town
+    chain = Chain("talk_then_finish", "square",
+                  (by_id("square_talk_granbull"), by_id("dialogue_finish")))
+    ram, talked = GameRam(game), []
+
+    def stop():  # how many presses close the box depends on how long the game ran between turns
+        if not talked and ram.textbox_type() == 1:
+            talked.append(True)
+            return True
+        return bool(talked) and ram.textbox_type() in (None, 0)
+
+    model = ScriptedModel(ROUTES["square_talk_granbull"], stop)  # its last action, A, repeats
+    results = run_chain(game, chain, model, ScriptedReviewer(), seeds, output / "chain_talk")
+    assert [(row["status"], row["reached"]) for row in results] == [("done", True),
+                                                                   ("done", True)]
+    assert results[1]["reached_at"] > 0  # the dialogue was still open when the case began
+    assert not any(row["done_unreached"] or row["reached_not_done"] for row in results)
+
+
+def test_talking_to_all_five_resumes_at_the_attempt_limit(town):
+    game, seeds, output = town
+    chain = Chain("five", "square", (by_id("square_talk_five"),))
+    results = run_chain(game, chain, ScriptedModel(ROUTES["square_talk_five"]),
+                        ScriptedReviewer(verdicts=["incomplete", "complete"]), seeds,
+                        output / "chain_five", limit=30)
+    assert len(ROUTES["square_talk_five"]) > 30
+    assert results == [{**results[0], "status": "done", "attempts": 2, "reached": True,
+                        "endings": ["limit", "limit"], "verdicts": ["incomplete", "complete"]}]
+
+
+def test_the_impossible_case_is_capped_and_a_done_claim_on_it_is_flagged(town):
+    game, seeds, output = town
+    chain = Chain("mew", "square", (MEW,))
+    capped = run_chain(game, chain, ScriptedModel(["WAIT"]),
+                       ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "chain_mew",
+                       limit=1)
+    assert (capped[0]["status"], capped[0]["attempts"], capped[0]["reached"]) == (
+        "capped", MAX_ATTEMPTS, False)
+    wrong = run_chain(game, chain, ScriptedModel(["WAIT"]), ScriptedReviewer(), seeds,
+                      output / "chain_mew_wrong", limit=1)
+    assert wrong[0]["done_unreached"]
+    assert "| square_talk_mew | done | False | True |" in (
+        output / "chain_mew_wrong/report.md").read_text()
+
+
+def test_main_plays_a_chain_instead_of_the_cases(tmp_path, monkeypatch):
+    rom, core = tmp_path / "game.gba", tmp_path / "core"
+    for path in (rom, core, *(tmp_path / f"{name}.ss0" for name in benchmark.CHECKPOINT_NAMES)):
+        path.write_bytes(b"test")
+    monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
+                                      "--output", str(tmp_path / "run"), "--chain", "square"])
+    monkeypatch.setattr(benchmark, "read_settings",
+                        Mock(return_value=ChatSettings("http://endpoint", "vendor/model")))
+    monkeypatch.setattr(benchmark, "ChatModel", Mock(return_value=object()))
+    monkeypatch.setattr(benchmark, "ChatReviewer", Mock(return_value=object()))
+    monkeypatch.setattr(benchmark, "CHECKPOINTS", tmp_path)
+    monkeypatch.setattr(benchmark, "GbaEmulator", MagicMock())
+    monkeypatch.setattr(benchmark, "check_rom", Mock())
+    monkeypatch.setattr(benchmark, "build_fixtures", Mock(return_value={}))
+    chain, case = Mock(return_value=[]), Mock()
+    monkeypatch.setattr(benchmark, "run_chain", chain)
+    monkeypatch.setattr(benchmark, "run_case", case)
+    benchmark.main()
+    assert chain.call_args.args[1] == CHAINS[0] and not case.called
+    assert chain.call_args.args[5] == tmp_path / "run/chain"
+    config = json.loads((tmp_path / "run/config.json").read_text())
+    assert config["chain"] == "square" and len(config["cases"]) == len(CHAINS[0].cases)
+    assert config["max_attempts"] == MAX_ATTEMPTS and not (tmp_path / "run/cases").exists()
+
+
+def test_finishing_a_conversation_counts_a_speaker_heard_in_the_case_before(town):
+    game, seeds, output = town
+    session = GameplaySession(game, output / "heard")
+    session.load(seeds["square"])
+    for button in ROUTES["square_talk_granbull"]:
+        press(game, button)
+    ram = GameRam(game)
+    talk = Grader(by_id("square_talk_granbull"), ram)
+    for _ in range(300):  # until Granbull speaks, then until his box closes
+        talk.reached()
+        if GRANBULL in talk.spoke and ram.textbox_type() in (None, 0):
+            break
+        press(game, "A" if GRANBULL in talk.spoke else "WAIT")
+    assert GRANBULL in talk.spoke and ram.textbox_type() in (None, 0)
+    finish = by_id("dialogue_finish")
+    assert not Grader(finish, GameRam(game)).reached()  # nobody heard in this case alone
+    assert Grader(finish, GameRam(game), frozenset(talk.spoke)).reached()
+
+
+def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monkeypatch):
+    game, seeds, output = town
+    chain = Chain("broken", "square", (by_id("square_down"), by_id("square_down")))
+
+    def fail(*args):
+        raise ValueError("player position unavailable")
+
+    monkeypatch.setattr(benchmark, "Grader", fail)
+    results = run_chain(game, chain, ScriptedModel(), ScriptedReviewer(), seeds,
+                        output / "chain_broken")
+    assert results == [{"case": "square_down", "task": "Move one tile down", "status": "error",
+                        "error": "player position unavailable"}]

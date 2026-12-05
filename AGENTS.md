@@ -7,7 +7,7 @@ experiments and deletion over backwards compatibility.
 - Test: `uv run python -m pytest -q`
 - Lint: `uv run ruff check` (`--fix` sorts imports)
 - Play: `uv run --env-file .env -m nima.live`
-- Benchmark: `uv run --env-file .env -m nima.benchmark [--case ID]`
+- Benchmark: `uv run --env-file .env -m nima.benchmark [--case ID | --chain ID]`
 - Task queue: `uv run --env-file .env -m nima.task_queue --tasks FILE [--state PATH]`
 - Probe: `uv run --env-file .env -m scripts.probe [--case ID] [--variant NAME]`
 - `--env-file .env` supplies the API key named by `[model] api_key_env` in `config.toml`.
@@ -106,7 +106,10 @@ One term per concept in code, prompts, log fields, flags and docs:
 - task queue: a file of tasks, one per line, played in order in one session from a save state,
   each from wherever the game is after the one before (`task_queue.play_queue`). It stops at the
   first task that ends in error.
-- case: one benchmark task, played as one attempt. variant: one probe configuration.
+- case: one benchmark task, played as one attempt within its own limit. chain: benchmark cases
+  played as a task queue from one save state, each as a task in attempts of the queue's limit,
+  graded from wherever the case before left the game.
+  variant: one probe configuration.
 - Don't use "goal" or "decision". "steering" is reserved for future mid-run operator guidance.
 
 ## Documentation

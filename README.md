@@ -42,7 +42,7 @@ Open <http://127.0.0.1:4545> and enter a task. The browser shows the game, reaso
 uv run --env-file .env -m nima.benchmark
 ```
 
-The benchmark tests various tasks covering movement, conversations and shop menus. It grades progress from RAM independently of the model's completion claim. Use `--case ID` to run one case.
+The benchmark tests various tasks covering movement, conversations and shop menus. It grades progress from RAM independently of the model's completion claim. Use `--case ID` to run one case, or `--chain square` to play several cases in a row as a task queue, each graded from where the one before left the game.
 
 Results, frames, save states and model responses are saved under `runs/benchmarks/`. Each run records its settings and input hashes in `config.json`.
 
