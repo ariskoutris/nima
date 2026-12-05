@@ -25,6 +25,9 @@ def test_the_limit_counts_only_the_attempts_own_actions(tmp_path):
     assert (second.ended, second.actions) == ("limit", 3)
     assert session.action_count == 5
     assert len(agent.turns) == 5  # the same task keeps its turns across attempts
+    logged = rows(tmp_path / "run/turns.jsonl")
+    assert [row["attempt"] for row in logged] == [1] * 4 + [2] * 5
+    assert [row["task"] for row in logged if row["event"] == "attempt_start"] == ["Find exit"] * 2
 
 
 def test_a_stop_ends_the_attempt_without_an_action(tmp_path):
@@ -41,7 +44,7 @@ def test_a_model_error_ends_the_attempt_with_its_message(tmp_path):
     assert (attempt.ended, attempt.error, attempt.turns) == ("model_error", "RuntimeError: down",
                                                            0)
     assert [row["event"] for row in rows(tmp_path / "run/turns.jsonl")] == [
-        "model_error", "run_stop"]
+        "attempt_start", "model_error", "attempt_end"]
 
 
 def test_between_turns_runs_before_each_turn_and_after_the_attempt_ends(tmp_path):

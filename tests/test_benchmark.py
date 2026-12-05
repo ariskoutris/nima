@@ -316,8 +316,8 @@ def test_a_stop_is_graded_and_shown_as_the_game_ended_after_thinking(town):
              output / "stop_after_thinking")
     log = rows(output / "stop_after_thinking/turns.jsonl")
     stop = next(row for row in log if row["event"] == "stop")
-    run_stop = next(row for row in log if row["event"] == "run_stop")
-    assert run_stop["screenshot"] != stop["screenshot"]  # observed again after the idle ticks
+    end = next(row for row in log if row["event"] == "attempt_end")
+    assert end["screenshot"] != stop["screenshot"]  # observed again after the idle ticks
 
 
 def test_slow_inference_still_acts_but_action_limit_stops_after_reach(town, monkeypatch):

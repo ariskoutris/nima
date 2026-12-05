@@ -40,6 +40,7 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
     has been observed as it ended.
     """
     agent.set_task(task)
+    log.record_attempt_start(number, task)
     realtime = RealtimeSession(session)
     started = time.monotonic()
     ended: Ending = "limit"
@@ -70,6 +71,6 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
     if ended != "limit":
         session.observe()  # the game ran on while the model thought
         between_turns()
-    log.record_run_stop(ended, outcome, actions, limit, session.last_observation.screenshot)
+    log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
     return Attempt(number, task, ended, outcome, actions, turns, error,
                    round(time.monotonic() - started, 2))

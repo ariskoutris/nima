@@ -120,11 +120,31 @@ def test_recent_rows_are_newest_first_capped_and_cleared_by_reset(tmp_path):
     assert recent[0]["source"] == "manual"
     log.record_reset("frames/000000.png")
     assert log.recent() == []
-    log.record_run_stop("limit", None, 42, 42, "frames/000001.png")
-    reset, run_stop = turns(tmp_path)[-2:]
-    assert [reset["event"], run_stop["event"]] == ["reset", "run_stop"]
-    assert {"ended": "limit", "outcome": None, "actions": 42, "limit": 42}.items() <= (
-        run_stop.items())
+    assert all(row["attempt"] is None for row in turns(tmp_path))  # live plays no attempts
+
+
+def test_rows_carry_the_attempt_they_belong_to(tmp_path):
+    log, agent, session = setup(tmp_path, ScriptedModel())
+    log.record_attempt_start(3, "Find exit")
+    log.record_turn(*agent.act(session))
+    log.record_attempt_end("limit", None, 1, 1, "frames/000001.png")
+    log.record_reset("frames/000002.png")
+    start, turn, end, reset = turns(tmp_path)
+    assert start["event"] == "attempt_start" and start["task"] == "Find exit"
+    assert end["event"] == "attempt_end"
+    assert {"ended": "limit", "outcome": None, "actions": 1, "limit": 1,
+            "screenshot": "frames/000001.png"}.items() <= end.items()
+    assert [row["attempt"] for row in (start, turn, end, reset)] == [3, 3, 3, None]
+
+
+def test_an_attempt_cannot_start_while_one_is_open_or_reuse_its_number(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    log.record_attempt_start(1, "Find exit")
+    with pytest.raises(ValueError, match="open"):
+        log.record_attempt_start(2, "Find exit")
+    log.record_attempt_end("stop", "complete", 0, 5, "frames/000000.png")
+    with pytest.raises(ValueError, match="used"):
+        log.record_attempt_start(1, "Find exit")
 
 
 def test_feed_ids_distinguish_stops_from_actions_at_the_same_observation(tmp_path):

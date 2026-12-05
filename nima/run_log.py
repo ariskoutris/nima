@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 24  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 25  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 Ending = Literal["stop", "limit", "model_error"]  # how an attempt ended
@@ -63,6 +63,8 @@ class RunLog:
         self._calls: list[dict] = []
         self.model = LoggedModel(model, self._calls)
         self._turns = 0
+        self._attempt: int | None = None  # the attempt rows belong to; None outside attempts
+        self._attempts: set[int] = set()  # numbers already used in this run directory
         self._recent: deque[dict] = deque(maxlen=RECENT_ROWS)
         self._recent_id = 0
         snapshot = None
@@ -112,11 +114,25 @@ class RunLog:
         self._recent_id = 0
         self._write("reset", {"screenshot": screenshot})
 
-    def record_run_stop(self, ended: Ending, outcome: Outcome | None, actions: int, limit: int,
-                        screenshot: str) -> None:
+    def record_attempt_start(self, number: int, task: str) -> None:
+        """Start an attempt: this row and the rows until its end carry its number.
+
+        Raises:
+            ValueError: if an attempt is open or the number was used in this run directory.
+        """
+        if self._attempt is not None or number in self._attempts:
+            raise ValueError(f"attempt {number} can't start: attempt {self._attempt} is open "
+                             f"or {number} was used")
+        self._attempts.add(number)
+        self._attempt = number
+        self._write("attempt_start", {"task": task})
+
+    def record_attempt_end(self, ended: Ending, outcome: Outcome | None, actions: int,
+                           limit: int, screenshot: str) -> None:
         """Record how the attempt ended; outcome is the Stop's, None for any other ending."""
-        self._write("run_stop", {"ended": ended, "outcome": outcome, "actions": actions,
-                                 "limit": limit, "screenshot": screenshot})
+        self._write("attempt_end", {"ended": ended, "outcome": outcome, "actions": actions,
+                                    "limit": limit, "screenshot": screenshot})
+        self._attempt = None
 
     def record_review(self, task: str, result: Review | ReviewError) -> None:
         """Record the review of a task's turns, or why it failed."""
@@ -162,7 +178,7 @@ class RunLog:
     def _write(self, event: str, fields: dict) -> dict:
         return _append(self._output / "turns.jsonl", {
             "event": event, "time": datetime.now().astimezone().isoformat(timespec="seconds"),
-            **fields})
+            "attempt": self._attempt, **fields})
 
 
 def _reply_fields(turn: Turn) -> dict:

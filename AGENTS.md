@@ -93,8 +93,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   and durations of them are ticks, never frames.
 - attempt: the agent playing a task in real time from wherever the game is, until it stops,
   reaches its limit or its model fails (`attempt.play_attempt`). Each has a number, unique within
-  its run directory. limit: an attempt's action budget, a case's own in the benchmark. The runner records how
-  an attempt ended (stop, limit or model error); the agent is never told its limit.
+  its run directory, which its log rows carry. limit: an attempt's action budget, a case's own in
+  the benchmark. The runner records how an attempt ended (stop, limit or model error); the agent
+  is never told its limit.
 - case: one benchmark task, played as one attempt. variant: one probe configuration.
 - Don't use "goal" or "decision". "steering" is reserved for future mid-run operator guidance.
 
