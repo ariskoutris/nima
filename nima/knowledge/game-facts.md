@@ -1,7 +1,8 @@
 # Game facts
 
-- The D-pad moves you, or the cursor in a menu. A talks to what you face, confirms and advances
-  text; in a dungeon it attacks. B opens the menu or cancels. SELECT shows the dungeon map.
+- The game is Pokémon Mystery Dungeon: Red Rescue Team.
+- The D-pad moves you one step, or the cursor in a menu. A talks to or interacts with what you
+  face, confirms and advances text; in a dungeon it attacks. B opens the menu or cancels. SELECT shows the dungeon map.
 - Steps are 16 pixels, so 8 pixels off to the side is often as close as you can line up.
 - To talk to a character, walk toward it until a step doesn't move you, then press A instead of
   stepping around it; one step away is not yet in reach. Facing up or down, it may be up to 8

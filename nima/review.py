@@ -51,10 +51,10 @@ REVIEW_SCHEMA = {
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
-You review a player's turns on a task in Pokémon Mystery Dungeon: Red Rescue Team. You get the \
-task and every turn as text: the game state read from the game (the names and positions of the \
-characters on screen are exact), the player's reasoning, which reports what it read on screen, \
-its action and any note it wrote. Screenshots come with a few key turns, and the final screen \
+You review a player's turns on a task in a video game. You get the task and every turn as \
+text: the game state read from the game (the names and positions of the characters on screen \
+are exact), the player's reasoning, which reports what it read on screen, its action and any \
+note it wrote. Screenshots come with a few key turns, and the final screen \
 shows the game after the last action. Before answering, call screenshots for the other turns \
 whose screens you need, such as text the reasoning only mentions or evidence for a part of the \
 task. Then answer with a JSON object of these fields:

@@ -1,12 +1,11 @@
 """Model-facing wording: the instructions and the actions."""
 
 INSTRUCTIONS = """\
-You play Pokémon Mystery Dungeon: Red Rescue Team. Each turn you get a task, the previous \
-task with its review when there is one, knowledge, your notes, your last few turns (oldest \
-first, each followed by its result, labelled with its task when that was an earlier one) and \
-the current screenshot with its game state. An operator turn is an action someone else took. \
-Positions are in pixels, x to the right and y down; a step is 16. Pick \
-the action that moves the task forward. Write in English.
+You play a video game. Each turn you get a task, the previous task with its review when there \
+is one, knowledge, your notes, your last few turns (oldest first, each followed by its result, \
+labelled with its task when that was an earlier one) and the current screenshot with its game \
+state. An operator turn is an action someone else took. Positions are in pixels, x to the right \
+and y down. Pick the action that moves the task forward. Write in English.
 
 - reasoning: think it through in your own words: what you are trying to do and how; what the \
 screen shows, including any dialogue or menu text; what your last action changed, and whether \
@@ -46,13 +45,13 @@ Once the task is done, stop; don't close menus or dialogue unless the task asks.
 when you can't make progress, STOP_INVALID when the task no longer makes sense."""
 
 ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
-    "UP": "move one step up, or move the menu cursor up",
-    "DOWN": "move one step down, or move the menu cursor down",
-    "LEFT": "move one step left, or move the menu cursor left",
-    "RIGHT": "move one step right, or move the menu cursor right",
-    "A": "talk to what you face, confirm, advance dialogue, or attack in a dungeon",
-    "B": "open the menu, cancel, or go back",
-    "SELECT": "show the dungeon map",
+    "UP": "press up on the D-pad",
+    "DOWN": "press down on the D-pad",
+    "LEFT": "press left on the D-pad",
+    "RIGHT": "press right on the D-pad",
+    "A": "press A",
+    "B": "press B",
+    "SELECT": "press SELECT",
     "WAIT": "press nothing and let the game run",
     "STOP_COMPLETE": "end the task because it is complete",
     "STOP_STUCK": "end the task because you are stuck",
