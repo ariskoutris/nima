@@ -10,5 +10,3 @@
   the side.
 - Talking opens a dialogue box; no box means you haven't talked. After the last box closes the
   conversation is over, and A again restarts it.
-- Walking off an area's edge fades to black and loads the next area; you are there once the
-  screen is back and your position has jumped.
