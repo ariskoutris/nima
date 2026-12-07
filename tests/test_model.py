@@ -230,3 +230,11 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
     headings = [part["text"] for part in user if part.get("text", "").startswith("## Turn")]
     assert headings == ["## Turn -3 (earlier task: Leave north)",
                         "## Turn -2 (operator, earlier task: Leave north)", "## Turn -1"]
+
+
+def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", **EMPTY, "action": "UP"}))
+    memory = (MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
+    ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert "## Turn -1 (operator, no task)" in [part.get("text") for part in user]

@@ -229,7 +229,9 @@ def _content(context: Context, frame: Frame) -> list[dict]:
             labels.append("operator")
         else:
             after.append(f"Reasoning: {entry.reasoning}")
-        if entry.task and entry.task != context.task:
+        if not entry.task:
+            labels.append("no task")
+        elif entry.task != context.task:
             labels.append(f"earlier task: {entry.task}")
         heading = f"## Turn -{age}" + (f" ({', '.join(labels)})" if labels else "")
         after.append(f"Action: {name(entry.action)}")
