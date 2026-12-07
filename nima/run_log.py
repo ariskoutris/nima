@@ -168,8 +168,11 @@ class RunLog:
                        "memory": [{"screenshot": entry.observation.screenshot,
                                    "game_state": dataclasses.asdict(entry.observation.game_state),
                                    "action": to_json(entry.action),
-                                   "reasoning": entry.reasoning}
-                                  for entry in context.memory]}
+                                   "reasoning": entry.reasoning,
+                                   "task": entry.task}
+                                  for entry in context.memory],
+                       "previous_task": (dataclasses.asdict(context.previous_task)
+                                         if context.previous_task else None)}
         for call in calls:
             _append(self._output / "model_calls.jsonl", {
                 "turn": self._turns, "ms": call["ms"], "tokens": token_usage(call["response"]),

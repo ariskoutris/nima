@@ -63,7 +63,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   task, starting with its kind: Done (a part finished), Failed (an attempt that didn't work),
   Wrong (a belief proved false) or Found (where something still needed is). The current state
   and next steps belong in the reasoning. Notes are never changed or removed; a repeat of an
-  earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes.
+  earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes and when the task queue starts a task.
 - review: the model request after a task stops, or after each attempt in
   `task_queue.play_task`, that reads the task's turns as text (game state,
   reasoning, actions and notes) with screenshots of key turns (the first, those with a note, the
@@ -75,8 +75,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   kind (dialogue, location, mechanic or other). Findings are for long-term memory and are never
   shown to the model during the task.
 - short-term memory: recent reasoning, observations and turns, plus the notes and information
-  retrieved for the current task. Reasoning is shown only with its turn; a lasting fact later
-  turns need goes into a note.
+  retrieved for the current task and the previous task with its last review's verdict and
+  summary. Recent turns outlast a task change, each labelled with the task it served. Reasoning
+  is shown only with its turn; a lasting fact later turns need goes into a note.
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
   during play. The agent draws on it to plan new tasks, judge which are feasible and prioritize;
   task information comes from here. It starts with prerequisite information such as

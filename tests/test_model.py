@@ -9,7 +9,7 @@ from fakes import FRAME
 from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
-from nima.agent import Context, MemoryEntry
+from nima.agent import Context, MemoryEntry, PreviousTask
 from nima.model import (
     ChatModel,
     ChatSettings,
@@ -24,8 +24,9 @@ from nima.session import Character, GameState, Observation
 
 UNKNOWN = GameState(None, None, None)
 MEMORY = (MemoryEntry(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
-                      "Walk up to the door."),
-          MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("A"), None))
+                      "Walk up to the door.", "Find the exit"),
+          MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("A"), None,
+                      "Find the exit"))
 SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY", 512,
                         {"reasoning": {"effort": "low"}})
 EMPTY = {"note": ""}
@@ -184,7 +185,7 @@ def test_scaled_repeats_each_pixel_across_and_down():
 def test_game_state_follows_each_screenshot_it_belongs_to(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Blocked.", **EMPTY, "action": "DOWN"}))
     memory = (MemoryEntry(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
-                          Press("LEFT"), "Step left."),)
+                          Press("LEFT"), "Step left.", "Find the exit"),)
     context = Context("Find the exit", "", memory, GameState(None, (4, 7), "west"))
     ChatModel(SETTINGS).call(context, FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
@@ -208,3 +209,24 @@ def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
         "Characters on screen, offset from you in pixels:\n"
         "- Granbull: 8 left, 20 down, facing south\n"
         "- Lombre: same position, facing east")
+
+
+def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the_task(
+        monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Go back.", **EMPTY, "action": "DOWN"}))
+    memory = (MemoryEntry(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
+                          "Leave north"),
+              MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None,
+                          "Leave north"),
+              MemoryEntry(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
+                          "Talk to Mew"))
+    previous = PreviousTask("Leave north", "complete", "Walked off the north edge.")
+    ChatModel(SETTINGS).call(Context("Talk to Mew", "", memory, UNKNOWN,
+                                     previous_task=previous), FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert user[0]["text"].startswith(
+        "# Task\nTalk to Mew\n\n# Previous task\nLeave north\n"
+        "Review (complete): Walked off the north edge.\n\n# Your notes")
+    headings = [part["text"] for part in user if part.get("text", "").startswith("## Turn")]
+    assert headings == ["## Turn -3 (earlier task: Leave north)",
+                        "## Turn -2 (operator, earlier task: Leave north)", "## Turn -1"]

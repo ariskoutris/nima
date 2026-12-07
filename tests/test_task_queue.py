@@ -7,7 +7,7 @@ import time
 import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
-from nima.agent import Agent
+from nima.agent import Agent, PreviousTask
 from nima.attempt import Attempt
 from nima.review import Review
 from nima.run_log import RunLog
@@ -161,7 +161,7 @@ def test_read_tasks_takes_one_task_per_line_and_skips_blank_lines(tmp_path):
         read_tasks(path)
 
 
-def test_tasks_chain_in_one_session_and_each_starts_with_fresh_memory(tmp_path):
+def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_path):
     model = ScriptedModel(["A"], votes(False, True), notes=["Found: the exit is north."])
     results = queue(tmp_path, model, ScriptedReviewer())
     assert [(result.task, result.status) for result in results] == [
@@ -169,7 +169,10 @@ def test_tasks_chain_in_one_session_and_each_starts_with_fresh_memory(tmp_path):
     assert [hand_off.attempt.number for result in results for hand_off in result.hand_offs] == [
         1, 2]
     _, first_of_second_task, _ = model.calls[2]
-    assert first_of_second_task.memory == () and first_of_second_task.notes == ()
+    assert first_of_second_task.notes == ()
+    assert [entry.task for entry in first_of_second_task.memory] == ["Find exit"]
+    assert first_of_second_task.previous_task == PreviousTask(
+        "Find exit", "complete", "Scripted summary.")
     starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
     assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
 

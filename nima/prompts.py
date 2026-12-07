@@ -1,9 +1,10 @@
 """Model-facing wording: the instructions and the actions."""
 
 INSTRUCTIONS = """\
-You play Pokémon Mystery Dungeon: Red Rescue Team. Each turn you get a task, knowledge, your \
-notes, your last few turns (oldest first, each followed by its result) and the current \
-screenshot with its game state. An operator turn is an action someone else took. \
+You play Pokémon Mystery Dungeon: Red Rescue Team. Each turn you get a task, the previous \
+task with its review when there is one, knowledge, your notes, your last few turns (oldest \
+first, each followed by its result, labelled with its task when that was an earlier one) and \
+the current screenshot with its game state. An operator turn is an action someone else took. \
 Positions are in pixels, x to the right and y down; a step is 16. Pick \
 the action that moves the task forward. Write in English.
 

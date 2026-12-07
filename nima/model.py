@@ -206,9 +206,13 @@ def token_usage(response: dict | None) -> dict | None:
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, knowledge, notes and actions, earlier turns,
-    current frame."""
+    """Build the user message: task, previous task, knowledge, notes and actions, earlier
+    turns, current frame."""
     text = [f"# Task\n{context.task}"]
+    if context.previous_task is not None:
+        previous = context.previous_task
+        text.append(f"# Previous task\n{previous.task}\n"
+                    f"Review ({previous.verdict}): {previous.summary}")
     if context.knowledge:
         text.append(f"# Knowledge\n{context.knowledge}")
     text.append("# Your notes\n" + ("\n".join(
@@ -220,11 +224,14 @@ def _content(context: Context, frame: Frame) -> list[dict]:
     content = [{"type": "text", "text": "\n\n".join(text)}]
     for age, entry in zip(range(len(context.memory), 0, -1), context.memory, strict=True):
         after = [f"Game state: {describe(entry.observation.game_state)}"]
+        labels = []
         if entry.reasoning is None:
-            heading = f"## Turn -{age} (operator)"
+            labels.append("operator")
         else:
-            heading = f"## Turn -{age}"
             after.append(f"Reasoning: {entry.reasoning}")
+        if entry.task and entry.task != context.task:
+            labels.append(f"earlier task: {entry.task}")
+        heading = f"## Turn -{age}" + (f" ({', '.join(labels)})" if labels else "")
         after.append(f"Action: {name(entry.action)}")
         content += [{"type": "text", "text": heading}, image(entry.observation.frame),
                     {"type": "text", "text": "\n".join(after)}]

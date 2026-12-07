@@ -271,7 +271,8 @@ class LiveRun:
                 case ReviewError(message):
                     self._error = f"Review failed: {message}"
                     self._findings = []
-                case Review(verdict=verdict, findings=findings):
+                case Review(verdict=verdict, summary=summary, findings=findings):
+                    self._agent.record_review(task, verdict, summary)
                     if self._notice == notice:
                         self._notice = f"{notice} Review verdict: {verdict}."
                     self._findings = list(findings)

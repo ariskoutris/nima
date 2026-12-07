@@ -11,6 +11,7 @@ from nima.agent import (
     Agent,
     Context,
     ModelError,
+    PreviousTask,
     Turn,
 )
 from nima.session import GameState
@@ -34,14 +35,84 @@ def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
 
 
-def test_a_new_task_clears_memory(tmp_path):
-    agent = agent_with(ScriptedModel())
+def test_memory_outlasts_a_task_change_with_each_turn_labelled_by_its_task(tmp_path):
+    model = ScriptedModel()
+    agent = agent_with(model)
     session = start(tmp_path)
     agent.act(session)
-    agent.set_task("Find exit")
-    assert len(agent.memory) == 1  # the same task keeps its turns
     agent.set_task("Talk to Granbull")
-    assert agent.memory == ()
+    agent.act(session)
+    assert [entry.task for entry in model.calls[-1][1].memory] == ["Find exit"]
+    assert [entry.task for entry in agent.memory] == ["Find exit", "Talk to Granbull"]
+
+
+def test_the_previous_task_is_the_last_review_of_the_task_before(tmp_path):
+    model = ScriptedModel()
+    agent = agent_with(model)
+    session = start(tmp_path)
+    agent.record_review("Find exit", "incomplete", "Walked north.")
+    agent.record_review("Find exit", "complete", "Left by the north exit.")
+    agent.set_task("Talk to Granbull")
+    agent.act(session)
+    first = PreviousTask("Find exit", "complete", "Left by the north exit.")
+    assert model.calls[-1][1].previous_task == first
+    agent.record_review("Talk to Granbull", "incomplete", "Granbull not found.")
+    agent.set_task("Talk to Granbull")  # a resume keeps the previous task
+    agent.act(session)
+    assert model.calls[-1][1].previous_task == first
+    agent.record_review("Talk to Granbull", "complete", "Talked to Granbull.")
+    agent.set_task("Shop")
+    agent.act(session)
+    assert model.calls[-1][1].previous_task == PreviousTask(
+        "Talk to Granbull", "complete", "Talked to Granbull.")
+
+
+def test_a_task_that_acts_after_its_review_has_no_previous_task(tmp_path):
+    model = ScriptedModel()
+    agent = agent_with(model)
+    session = start(tmp_path)
+    agent.record_review("Find exit", "incomplete", "Walked north.")
+    agent.act(session)  # the task runs on past its review
+    agent.set_task("Talk to Granbull")
+    agent.act(session)
+    assert model.calls[-1][1].previous_task is None
+
+
+def test_setting_the_current_task_again_keeps_its_notes_and_turns(tmp_path):
+    agent = agent_with(ScriptedModel(notes=["Done: a line."]))
+    session = start(tmp_path)
+    agent.act(session)
+    agent.set_task("  Find exit ")
+    assert agent.notes == ("Done: a line.",) and len(agent.turns) == 1
+
+
+def test_a_task_left_before_its_review_has_no_previous_task(tmp_path):
+    model = ScriptedModel()
+    agent = agent_with(model)
+    session = start(tmp_path)
+    agent.record_review("Find exit", "complete", "Left.")
+    agent.set_task("Talk to Granbull")
+    agent.set_task("Shop")  # Granbull was never reviewed
+    agent.act(session)
+    assert model.calls[-1][1].previous_task is None
+
+
+def test_starting_the_same_task_again_forgets_its_notes_but_not_memory(tmp_path):
+    agent = agent_with(ScriptedModel(notes=["Done: a line."]))
+    session = start(tmp_path)
+    agent.act(session)
+    agent.start_task("Find exit")
+    assert agent.notes == () and agent.turns == () and len(agent.memory) == 1
+
+
+def test_cleared_memory_forgets_the_previous_task(tmp_path):
+    model = ScriptedModel()
+    agent = agent_with(model)
+    agent.record_review("Find exit", "complete", "Left.")
+    agent.set_task("Talk to Granbull")
+    agent.clear_memory()
+    agent.act(start(tmp_path))
+    assert model.calls[-1][1].previous_task is None
 
 
 def test_notes_are_kept_in_order_and_shown_on_later_turns(tmp_path):

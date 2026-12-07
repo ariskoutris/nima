@@ -108,7 +108,8 @@ def test_manual_actions_after_a_task_change_reach_the_model(start_run):
     wait_until(run, lambda state: len(state["history"]) == 4 and idle(state))
     context = model.calls[-1][1]
     assert context.task == "Talk to Granbull"
-    assert [entry.action.button for entry in context.memory] == ["RIGHT", "UP"]
+    assert [(entry.action.button, entry.task) for entry in context.memory] == [
+        ("A", "Find exit"), ("RIGHT", "Talk to Granbull"), ("UP", "Talk to Granbull")]
 
 
 def test_upload_state_and_ss0(start_run, monkeypatch):

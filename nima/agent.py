@@ -10,6 +10,7 @@ from nima.actions import Action, GameAction, Stop
 
 if TYPE_CHECKING:
     from nima.model import Model
+    from nima.review import Verdict
     from nima.session import GameState, Observation, Transition
 
 MEMORY_TURNS = 5  # not yet tuned
@@ -25,11 +26,21 @@ class Session(Protocol):
 
 @dataclass(frozen=True)
 class MemoryEntry:
-    """An earlier turn. Reasoning is None when the operator acted."""
+    """An earlier turn and the task it served. Reasoning is None when the operator acted."""
 
     observation: Observation
     action: GameAction
     reasoning: str | None
+    task: str
+
+
+@dataclass(frozen=True)
+class PreviousTask:
+    """The task before the current one, as its last review judged it."""
+
+    task: str
+    verdict: Verdict
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -41,6 +52,7 @@ class Context:
     memory: tuple[MemoryEntry, ...]
     game_state: GameState  # with the current frame
     notes: tuple[str, ...] = ()
+    previous_task: PreviousTask | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +76,8 @@ class ModelError:
 class Agent:
     """Agent that interacts with the game to complete the given task.
     Chooses actions with a model and keeps short-term memory, plus the task's turns for its
-    review."""
+    review. Recent turns outlast a task change, each labelled with the task it served; notes
+    and the turns kept for the review belong to one task."""
 
     def __init__(self, model: Model, knowledge: str = "") -> None:
         self._model = model
@@ -73,6 +86,8 @@ class Agent:
         self._memory: deque[MemoryEntry] = deque(maxlen=MEMORY_TURNS)
         self._notes: list[str] = []
         self._turns: list[Turn] = []
+        self._reviewed: PreviousTask | None = None  # the latest review, until its task acts again
+        self._previous: PreviousTask | None = None
 
     @property
     def memory(self) -> tuple[MemoryEntry, ...]:
@@ -93,16 +108,32 @@ class Agent:
         self._turns.clear()
 
     def set_task(self, task: str) -> None:
-        """Switch tasks, forgetting the old task's memory, notes and turns."""
-        task = task.strip()
-        if self._task and task != self._task:
-            self.clear_memory()
-        self._task = task
+        """Start ``task`` unless it is already the current task."""
+        if task.strip() != self._task:
+            self.start_task(task)
+
+    def start_task(self, task: str) -> None:
+        """Start ``task`` afresh, forgetting the notes and turns of the task before it.
+
+        Memory is kept. The previous task is the one before, if a review came after its last
+        turn.
+        """
+        reviewed = self._reviewed
+        self._previous = reviewed if reviewed and reviewed.task == self._task else None
+        self._task = task.strip()
+        self._notes.clear()
+        self._turns.clear()
+
+    def record_review(self, task: str, verdict: Verdict, summary: str) -> None:
+        """Keep a review of ``task`` to show as the previous task once another task starts."""
+        self._reviewed = PreviousTask(task.strip(), verdict, summary)
 
     def clear_memory(self) -> None:
+        """Forget everything from before: memory, notes, turns and reviews."""
         self._memory.clear()
         self._notes.clear()
         self._turns.clear()
+        self._reviewed = self._previous = None
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""
@@ -110,7 +141,7 @@ class Agent:
             raise ValueError("give the agent a task before it acts")
         observation = session.observe()
         context = Context(self._task, self._knowledge, self.memory, observation.game_state,
-                          self.notes)
+                          self.notes, self._previous)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
@@ -129,17 +160,24 @@ class Agent:
         if note:
             self._notes.append(note)
         self._turns.append(turn)
+        self._outdate_review()
         return turn, transition
 
     def manual(self, session: Session, action: GameAction) -> Transition:
         """Apply an operator's action."""
+        self._outdate_review()
         return self._apply(session, action, None)
 
     def _apply(self, session: Session, action: GameAction,
                reasoning: str | None) -> Transition:
         transition = session.apply(action)
-        self._memory.append(MemoryEntry(transition.before, action, reasoning))
+        self._memory.append(MemoryEntry(transition.before, action, reasoning, self._task))
         return transition
+
+    def _outdate_review(self) -> None:
+        """Forget the current task's review once the task acts again: it no longer covers it."""
+        if self._reviewed and self._reviewed.task == self._task:
+            self._reviewed = None
 
 
 def _same(note: str) -> str:

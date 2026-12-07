@@ -70,9 +70,10 @@ def next_step(attempt: Attempt, review: Review, attempts: int) -> Step:
 def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Reviewer,
               task: str, numbers: Iterator[int], limit: int = ATTEMPT_LIMIT,
               between_turns: Callable[[], object] = lambda: None) -> TaskResult:
-    """Play ``task`` from wherever the game is, with fresh short-term memory, until a hand-off
-    ends it. Attempts take their numbers from ``numbers``; each saves the game as it ended."""
-    agent.clear_memory()
+    """Play ``task`` from wherever the game is, starting it afresh in the agent, until a
+    hand-off ends it. Attempts take their numbers from ``numbers``; each saves the game as it
+    ended."""
+    agent.start_task(task)
     hand_offs: list[HandOff] = []
     while True:
         attempt = play_attempt(agent, session, log, number=next(numbers), task=task,
@@ -82,6 +83,8 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
         if attempt.turns:
             reviewed = review(reviewer, task, agent.turns, session.last_observation)
             log.record_review(task, reviewed)
+            if isinstance(reviewed, Review):
+                agent.record_review(task, reviewed.verdict, reviewed.summary)
         hand_offs.append(HandOff(attempt, reviewed))
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)
