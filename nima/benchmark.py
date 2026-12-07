@@ -119,8 +119,9 @@ class Grader:
     """Judge one case's criterion from general game facts, independently of the agent."""
 
     def __init__(self, case: Case, ram: GameRam, heard: frozenset[int] = frozenset()):
-        """``heard`` holds the species heard before the case began, in a chain; only finishing
-        a conversation counts them, since the conversation may have closed before."""
+        """``heard`` holds the species heard before the case began, in a chain. A task may be
+        done across several runs, so talks heard earlier count toward talking to the five,
+        and finishing a conversation counts one that may have closed before."""
         self.case = case
         self.ram = ram
         position = ram.player_position()
@@ -159,7 +160,7 @@ class Grader:
             case "charizard_granbull":
                 return CHARIZARD in self.spoke and self.talking(GRANBULL)
             case "talk_five":
-                return self.spoke >= set(PLAZA)
+                return self.spoke | self.heard >= set(PLAZA)
             case "lombre":
                 return self.talking(LOMBRE)
             case "finish":

@@ -19,6 +19,7 @@ from nima.benchmark import (
     CHECKPOINTS,
     CORE,
     GRANBULL,
+    PLAZA,
     ROM,
     Case,
     Chain,
@@ -497,6 +498,16 @@ def test_finishing_a_conversation_counts_a_speaker_heard_in_the_case_before(town
     finish = by_id("dialogue_finish")
     assert not Grader(finish, GameRam(game)).reached()  # nobody heard in this case alone
     assert Grader(finish, GameRam(game), frozenset(talk.spoke)).reached()
+
+
+def test_talking_to_the_five_counts_talks_heard_in_cases_before(town):
+    game, seeds, output = town
+    session = GameplaySession(game, output / "five")
+    session.load(seeds["square"])
+    five = by_id("square_talk_five")
+    assert not Grader(five, GameRam(game)).reached()
+    assert not Grader(five, GameRam(game), frozenset(PLAZA[1:])).reached()
+    assert Grader(five, GameRam(game), frozenset(PLAZA)).reached()
 
 
 def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monkeypatch):
