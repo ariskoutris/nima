@@ -40,7 +40,7 @@ experiments and deletion over backwards compatibility.
 - Back claims with evidence ("measured on the shop menu and Pokémon list"), not "guaranteed".
 
 ## Object design
-- Give each module and class one responsibility: the agent decides, the session drives the emulator, runners own logging and run output, the live server coordinates operator input. Call another object's public methods instead of reaching into its state.
+- Give each module and class one responsibility: the agent decides, short-term memory keeps the task's turns, notes and progress (`memory.py`), the session drives the emulator, `attempt.py` executes turns, attempts and tasks with their reviews, runners own logging and run output, the live server coordinates operator input, `chat.py` sends model requests. Call another object's public methods instead of reaching into its state.
 - Add a Protocol only at a seam with two or more real implementations (e.g. the chat model plus scripted test models). For a single implementation, use the concrete class; no ABCs, factories or registries.
 - Compose objects instead of inheriting. To share code, write a module-level function, not a base class.
 - Use `@dataclass(frozen=True)` for values passed between components. Only the owning class mutates its state.
@@ -72,7 +72,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   notes) with screenshots of key turns (the first, those with a note, the last) and the final
   screen, and may load the screenshots of other turns with a tool.
   It returns a summary, evidence, a verdict and findings for the whole task (`Reviewer`,
-  `ChatReviewer`).
+  `ChatReviewer`). It reads a snapshot of the memory (`ReviewInput`), and its progress is kept
+  only for the task and turns that snapshot holds (`attempt.review_turns`).
 - progress: where a task stands as its latest review judged it: the summary, and the evidence
   for each part of the task, written without turn numbers (`memory.Progress`). The model sees it
   on later turns of the task in place of the notes and turns it covers; the next review gets it
@@ -88,8 +89,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   long-term memory and are never shown to the model during the task.
 - short-term memory: recent reasoning, observations and turns, plus the notes, progress and
   information retrieved for the current task and the previous task with its last review's
-  verdict and summary. Recent turns outlast a task change, each labelled with the task it served. Reasoning
-  is shown only with its turn; a lasting fact later turns need goes into a note.
+  verdict and summary (`ShortTermMemory`). Recent turns outlast a task change, each labelled
+  with the task it served. Reasoning is shown only with its turn; a lasting fact later turns
+  need goes into a note.
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
   during play. The agent draws on it to plan new tasks, judge which are feasible and prioritize;
   task information comes from here. It starts with prerequisite information such as
