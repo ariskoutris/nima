@@ -3,11 +3,12 @@
 import json
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from fakes import ScriptedModel, ScriptedReviewer, press, rows, start, votes
+from fakes import Game, ScriptedModel, ScriptedReviewer, press, rows, start, votes
 
 from emulator import GbaEmulator
 from nima import attempt, benchmark
@@ -34,7 +35,7 @@ from nima.model import ChatSettings
 from nima.ram_state import GameRam
 from nima.review import Finding, Review
 from nima.run_log import FORMAT_VERSION
-from nima.session import GameplaySession, read_ss0, restore
+from nima.session import Checkpoint, GameplaySession, read_ss0, restore
 from nima.task_queue import MAX_ATTEMPTS
 
 
@@ -432,6 +433,29 @@ def test_a_chained_case_is_graded_from_where_the_case_before_left_the_game(town)
                                                                    ("done", True)]
     assert results[1]["reached_at"] > 0  # the dialogue was still open when the case began
     assert not any(row["done_unreached"] or row["reached_not_done"] for row in results)
+
+
+def test_chain_reach_counts_turns_across_attempts_within_the_second_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    game = Game()
+
+    def player_position(_ram: GameRam) -> tuple[int, int]:
+        return 0, 8 * sum(buttons == ("DOWN",) for _, buttons in game.steps)
+
+    monkeypatch.setattr(GameRam, "player_position", player_position)
+    second = Case("down_again", "square", "Move another tile down", "down", 5)
+    chain = Chain("down_twice", "square", (by_id("square_down"), second))
+    model = ScriptedModel(["DOWN", "DOWN", "WAIT", "DOWN", "DOWN", "WAIT"])
+    reviewer = ScriptedReviewer(verdicts=["complete", "incomplete", "complete"])
+    results = run_chain(game, chain, model, reviewer, {"square": Checkpoint(b"state")},
+                        tmp_path / "chain", limit=2)
+
+    reach = [(row["case"], row["status"], row["attempts"], row["reached_at"]) for row in results]
+    assert reach == [
+        ("square_down", "done", 1, 2),
+        ("down_again", "done", 2, 3),
+    ]
 
 
 def test_talking_to_all_five_resumes_at_the_attempt_limit(town):

@@ -3,13 +3,14 @@
 import itertools
 import json
 import time
+from pathlib import Path
 
 import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.agent import Agent, Progress
 from nima.attempt import Attempt
-from nima.review import Review
+from nima.review import Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession
 from nima.task_queue import MAX_ATTEMPTS, next_step, play_queue, play_task, read_tasks
@@ -89,6 +90,13 @@ def test_a_model_error_ends_the_task_without_a_review(tmp_path):
     assert result.hand_offs[0].review is None
 
 
+def test_a_first_turn_model_error_produces_one_hand_off(tmp_path: Path) -> None:
+    result, _ = play(tmp_path, ScriptedModel(error=RuntimeError("down")), ScriptedReviewer())
+    [hand_off] = result.hand_offs
+    assert hand_off.attempt.ended == "model_error"
+    assert hand_off.attempt.turns == 0
+
+
 def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
@@ -129,6 +137,16 @@ def test_a_failed_review_ends_the_task(tmp_path):
     result, _ = play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(error=RuntimeError("x")))
     assert result.status == "error" and len(result.hand_offs) == 1
     assert [row["event"] for row in logged(tmp_path)][-2:] == ["review", "task_end"]
+
+
+def test_a_failed_review_records_the_error_and_keeps_its_turns(tmp_path: Path) -> None:
+    reviewer = ScriptedReviewer(error=RuntimeError("down"))
+    result, agent = play(tmp_path, ScriptedModel(), reviewer)
+    [hand_off] = result.hand_offs
+    assert hand_off.review == ReviewError("RuntimeError: down")
+    [(_, reviewed_turns, _, _)] = reviewer.reviews
+    assert len(reviewed_turns) == 2
+    assert agent.turns == reviewed_turns
 
 
 def test_the_game_is_halted_during_the_review(tmp_path):
@@ -184,6 +202,26 @@ def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_
     assert reviewer.previous_tasks == [None, previous]
     starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
     assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
+
+
+def test_clear_memory_removes_the_previous_task_from_the_next_review_and_context(
+    tmp_path: Path,
+) -> None:
+    model = ScriptedModel(stop=votes(True, True))
+    reviewer = ScriptedReviewer()
+    _, log, agent, session = setup(tmp_path, model)
+    numbers = itertools.count(1)
+
+    assert play_task(agent, session, log, reviewer, "Find exit", numbers).status == "done"
+    assert agent.progress == Progress("Find exit", "complete", "Scripted summary.",
+                                      "Scripted evidence.")
+    agent.clear_memory()
+    assert play_task(agent, session, log, reviewer, "Talk to Granbull", numbers).status == "done"
+
+    _, context, _ = model.calls[1]
+    assert context.task == "Talk to Granbull"
+    assert context.previous_task is None
+    assert reviewer.previous_tasks == [None, None]
 
 
 def test_the_queue_ends_at_the_first_error(tmp_path):

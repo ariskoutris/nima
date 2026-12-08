@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -188,6 +189,24 @@ def test_stop_for_a_replaced_task_does_not_end_the_new_one(start_run):
     state = wait_until(run, idle)
     assert state["notice"] == ""
     assert model.calls[1][1].task == "Talk to Granbull"
+
+
+def test_stop_for_a_replaced_task_is_logged_without_a_review(
+    start_run: Callable[[ScriptedModel, ScriptedReviewer], tuple[live.LiveRun, Game]],
+) -> None:
+    gate = threading.Event()
+    model = ScriptedModel(stop=votes(True), gate=gate)
+    reviewer = ScriptedReviewer()
+    run, _ = start_run(model, reviewer)
+    run.control({"task": "Find exit", "command": "turn"})
+    assert model.entered.wait(2)
+    run.control({"task": "Talk to Granbull"})
+    gate.set()
+
+    wait_until(run, lambda state: state["history"] and idle(state))
+    [turn] = rows(run.output / "turns.jsonl")
+    assert (turn["event"], turn["task"], turn["turn"]) == ("stop", "Find exit", 1)
+    assert reviewer.reviews == []
 
 
 def test_one_turn_runs_exactly_one_turn(start_run):
