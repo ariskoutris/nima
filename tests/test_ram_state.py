@@ -8,7 +8,7 @@ from fakes import ScriptedModel, press
 from emulator import GbaEmulator
 from nima.actions import Press, Stop
 from nima.agent import Agent
-from nima.benchmark import CHECKPOINTS, CORE, ROM
+from nima.benchmark import CHECKPOINTS, CORE, ROM, WIGGLYTUFF
 from nima.ram_state import (
     DUNGEON,
     GROUND_LIVE_DIRECTION,
@@ -41,10 +41,11 @@ def test_dialogue_waits_for_full_page(tmp_path, checkpoint, ready_mode):
         session.observe()
         assert session.tick > ticks
         assert session.action_count == actions
-        assert GameRam(game).state().mode == ready_mode
-        assert not GameRam(game).state().text_printing
-        if ready_mode == "menu":  # the snapshot names a speaker only in dialogue
-            assert GameRam(game).state().speaker_species is None
+        ready = GameRam(game).state()
+        assert ready.mode == ready_mode
+        assert not ready.text_printing
+        if ready_mode == "menu":
+            assert ready.textbox_type == 4 and ready.speaker_species == WIGGLYTUFF
         assert session.last_observation.frame.rgba != partial
 
 
@@ -271,8 +272,10 @@ def test_ground_characters_are_named_from_the_rom_and_filtered_to_the_screen(tmp
         session.observe()
         ram = GameRam(game)
         assert ram.species_name(235) == "Granbull" and ram.species_name(40) == "Wigglytuff"
-        assert ram.npc_position(235) == (456, 352)
-        assert len(ram.ground_characters()) > 10  # the whole square is loaded
+        characters = ram.state().characters
+        assert next(character.position for character in characters
+                    if character.species == 235) == (456, 352)
+        assert len(characters) > 10  # the whole square is loaded
         state = session.observe().game_state
         names = {character.name for character in state.characters}
         assert {"Granbull", "Lombre"} <= names and "Wigglytuff" not in names  # 260 px away

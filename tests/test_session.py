@@ -3,6 +3,7 @@
 import struct
 import time
 import zlib
+from pathlib import Path
 
 import pytest
 from fakes import FRAME, Game
@@ -54,6 +55,19 @@ def test_load_resets_counters_and_restores_save_ram(tmp_path):
     assert (session.tick, session.action_count) == (1, 0)
     loaded = session.last_observation
     assert session.observe() == loaded  # nothing ran since the load
+
+
+def test_checkpoint_round_trips_through_load(tmp_path: Path) -> None:
+    game = Game()
+    session = GameplaySession(game, tmp_path)
+    original = Checkpoint(b"seed-state", b"seed-ram")
+    session.load(original)
+    captured = session.checkpoint()
+    assert captured == original
+
+    session.load(Checkpoint(b"other-state", b"other-ram"))
+    session.load(captured)
+    assert (game.state, game.ram) == (original.state, original.save_ram)
 
 
 def test_failed_load_restores_the_previous_game(tmp_path):

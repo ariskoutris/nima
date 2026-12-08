@@ -164,7 +164,7 @@ class GameplaySession:
         self.tick = 0
         self._last_observation: Observation | None = None
         self._observed_tick = 0
-        self.ram = GameRam(emulator)
+        self._ram = GameRam(emulator)
 
     @property
     def last_observation(self) -> Observation:
@@ -178,19 +178,23 @@ class GameplaySession:
         return self._last_observation
 
     def ram_state(self) -> RamState:
-        return self.ram.state()
+        return self._ram.state()
 
     def game_state(self) -> GameState:
         """Return the game state the model may know."""
-        position = self.ram.player_position()
+        position = self._ram.player_position()
         characters = () if position is None else tuple(
-            Character(self.ram.species_name(npc.species), npc.position, npc.direction)
-            for npc in self.ram.ground_characters()
+            Character(self._ram.species_name(npc.species), npc.position, npc.direction)
+            for npc in self._ram.ground_characters()
             if abs(npc.position[0] - position[0]) <= VISIBLE_X
             and abs(npc.position[1] - position[1]) <= VISIBLE_Y)
-        species = self.ram.player_species()
-        return GameState(position, self.ram.player_tile(), self.ram.player_direction(),
-                         characters, None if species is None else self.ram.species_name(species))
+        species = self._ram.player_species()
+        return GameState(position, self._ram.player_tile(), self._ram.player_direction(),
+                         characters, None if species is None else self._ram.species_name(species))
+
+    def checkpoint(self) -> Checkpoint:
+        """Capture the current core state and battery RAM."""
+        return Checkpoint(self.emulator.save_state(), self.emulator.save_ram())
 
     def load(self, checkpoint: Checkpoint) -> None:
         """Restore a checkpoint and start counting ticks and actions again.
@@ -234,9 +238,10 @@ class GameplaySession:
 
         Waits for text to print fully and the blinking cursor to be visible.
         """
-        self._idle_until(lambda: not self.ram.state().text_printing, TEXT_WAIT_LIMIT)
-        if self.ram.state().mode == "menu":
-            self._idle_until(self.ram.menu_cursor_shown, MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS)
+        self._idle_until(lambda: not self._ram.text_printing(), TEXT_WAIT_LIMIT)
+        if self._ram.mode() == "menu":
+            self._idle_until(self._ram.menu_cursor_shown,
+                             MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS)
         if self._last_observation is None or self._observed_tick != self.tick:
             return self._record_observation()
         return self._last_observation

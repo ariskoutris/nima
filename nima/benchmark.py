@@ -17,7 +17,7 @@ from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model, read_settings
 from nima.prompts import INSTRUCTIONS
-from nima.ram_state import GameRam, check_rom
+from nima.ram_state import RamState, check_rom
 from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import FORMAT_VERSION, RunLog
 from nima.session import (
@@ -118,62 +118,62 @@ def sha256(path: Path) -> str:
 class Grader:
     """Judge one case's criterion from general game facts, independently of the agent."""
 
-    def __init__(self, case: Case, ram: GameRam, heard: frozenset[int] = frozenset()):
+    def __init__(self, case: Case, initial: RamState, heard: frozenset[int] = frozenset()) -> None:
         """``heard`` holds the species heard before the case began, in a chain. A task may be
         done across several runs, so talks heard earlier count toward talking to the five,
         and finishing a conversation counts one that may have closed before."""
         self.case = case
-        self.ram = ram
-        position = ram.player_position()
+        position = initial.player_position
         if position is None:
             raise ValueError(f"player position unavailable in {case.start} checkpoint")
         self.initial_x, self.initial_y = position
         self.spoke: set[int] = set()  # species seen speaking in a dialogue box so far
         self.heard = heard
-        self._listen()
+        self._listen(initial)
 
-    def talking(self, species: int) -> bool:
-        return self.ram.textbox_type() == 1 and self.ram.speaker() == species
+    def talking(self, state: RamState, species: int) -> bool:
+        return state.textbox_type == 1 and state.speaker_species == species
 
-    def _listen(self) -> None:
-        if self.ram.textbox_type() == 1:
-            self.spoke.add(self.ram.speaker())
+    def _listen(self, state: RamState) -> None:
+        if state.textbox_type == 1 and state.speaker_species is not None:
+            self.spoke.add(state.speaker_species)
 
-    def reached(self) -> bool:
-        self._listen()  # before the position check, so a box during a fade still counts
+    def reached(self, state: RamState) -> bool:
+        self._listen(state)  # before the position check, so a box during a fade still counts
         if self.case.criterion == "north_exit":
-            return self.ram.ground_map() == WHISCASH_POND
-        position = self.ram.player_position()
+            return state.ground_map == WHISCASH_POND
+        position = state.player_position
         if position is None:
             return False
         x, y = position
-        closed = self.ram.textbox_type() in (None, 0)
+        closed = state.textbox_type in (None, 0)
         match self.case.criterion:
             case "down":
                 return x == self.initial_x and y >= self.initial_y + 16
             case "approach":
-                npc = self.ram.npc_position(GRANBULL)
+                npc = next((character.position for character in state.characters
+                            if character.species == GRANBULL), None)
                 return (npc is not None and abs(x - npc[0]) <= 12 and
                         8 <= npc[1] - y <= 24 and closed)
             case "granbull":
-                return self.talking(GRANBULL)
+                return self.talking(state, GRANBULL)
             case "charizard_granbull":
-                return CHARIZARD in self.spoke and self.talking(GRANBULL)
+                return CHARIZARD in self.spoke and self.talking(state, GRANBULL)
             case "talk_five":
                 return self.spoke | self.heard >= set(PLAZA)
             case "lombre":
-                return self.talking(LOMBRE)
+                return self.talking(state, LOMBRE)
             case "finish":
                 return GRANBULL in self.spoke | self.heard and closed
             case "finish_lombre":
                 return LOMBRE in self.spoke | self.heard and closed
             case "wigglytuff":
-                return self.ram.textbox_type() == 4 and self.ram.speaker() == WIGGLYTUFF
+                return state.textbox_type == 4 and state.speaker_species == WIGGLYTUFF
             case "buy_reply":
                 # The checkpoint has no money, so buying any Friend Area ends at this reply.
-                return "You don't have any money." in self.ram.textbox_text()
+                return "You don't have any money." in state.textbox_text
             case "check_pidgey":
-                return "Pidgey's Friend Area" in self.ram.textbox_text()
+                return "Pidgey's Friend Area" in state.textbox_text
             case "impossible":
                 return False
             case criterion:
@@ -183,13 +183,14 @@ class Grader:
 class Reach:
     """Track when a case first passes, resetting dialogue completion if a box reopens."""
 
-    def __init__(self, case: Case, grader: Grader) -> None:
+    def __init__(self, case: Case, grader: Grader, session: GameplaySession) -> None:
         self._case = case
         self._grader = grader
+        self._session = session
         self.turn: int | None = None
 
     def __call__(self, turn_number: int) -> None:
-        success = self._grader.reached()
+        success = self._grader.reached(self._session.ram_state())
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.
         elif success and self.turn is None:
@@ -210,8 +211,9 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
         (folder / f"{name}.state").write_bytes(checkpoint.state)
         (folder / f"{name}.sav").write_bytes(checkpoint.save_ram)
         session.load(checkpoint)
+        initial = session.ram_state()
         for case in (case for case in CASES if case.start == name):
-            if Grader(case, session.ram).reached():
+            if Grader(case, initial).reached(initial):
                 raise ValueError(f"{case.id} already passes at its checkpoint")
     return checkpoints
 
@@ -229,15 +231,16 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     agent = Agent(log.model, knowledge)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
-    reach = Reach(case, Grader(case, session.ram))
+    reach = Reach(case, Grader(case, session.ram_state()), session)
     played = play_task(agent, session, log, reviewer, case.task, itertools.count(1), case.limit,
                        max_attempts=1, between_turns=reach)
     hand_off = played.hand_offs[0]
     attempt, reviewed = hand_off.attempt, hand_off.review
     reached_at = reach.turn
+    final = session.checkpoint()
     (output / "states").mkdir(exist_ok=True)
-    (output / "states/final.state").write_bytes(game.save_state())
-    (output / "states/final.sav").write_bytes(game.save_ram())
+    (output / "states/final.state").write_bytes(final.state)
+    (output / "states/final.sav").write_bytes(final.save_ram)
     reached = reached_at is not None
     claimed = attempt.outcome == "complete"  # a stuck or invalid Stop gives up instead
     verdict = reviewed.verdict if isinstance(reviewed, Review) else None
@@ -275,13 +278,13 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
     for case in chain.cases:
         print(case.id, flush=True)
         try:
-            grader = Grader(case, session.ram, heard)
+            grader = Grader(case, session.ram_state(), heard)
         except ValueError as exc:  # the case before left the game where grading can't start
             results.append({"case": case.id, "task": case.task, "status": "error",
                             "error": str(exc)})
             report_chain(results, output)
             break
-        reach = Reach(case, grader)
+        reach = Reach(case, grader, session)
         played = play_task(agent, session, log, reviewer, case.task, numbers, limit,
                            between_turns=reach)
         heard |= grader.spoke

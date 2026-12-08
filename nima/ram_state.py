@@ -86,6 +86,8 @@ class GroundCharacter:
 
 @dataclass(frozen=True)
 class RamState:
+    """A full snapshot of what the session reads from RAM, for grading and the operator."""
+
     mode: str
     textbox_type: int | None
     text_printing: bool
@@ -93,6 +95,9 @@ class RamState:
     player_position: tuple[int, int] | None
     player_tile: tuple[int, int] | None
     player_direction: str | None
+    textbox_text: str
+    ground_map: int | None
+    characters: tuple[GroundCharacter, ...]
 
 
 class GameRam:
@@ -194,11 +199,6 @@ class GameRam:
                 return True
         return False
 
-    def npc_position(self, species: int) -> tuple[int, int] | None:
-        """Return the ground position in pixels of the first loaded ``species``, or None."""
-        return next((character.position for character in self.ground_characters()
-                     if character.species == species), None)
-
     def ground_characters(self) -> tuple[GroundCharacter, ...]:
         """Return the characters loaded on the ground map besides the leader; () elsewhere."""
         lives = self._ground_lives()
@@ -224,22 +224,25 @@ class GameRam:
         action = self._value(GROUND_MAP_ACTION, "<I")
         return self._value(action + 0xE4, "<h") if _ewram(action, 0xE6) else None
 
-    def state(self) -> RamState:
-        """Return a snapshot for timing captures, the agent's game state and the operator."""
+    def mode(self) -> str:
+        """Return the game's current mode; the session times captures by it."""
         main_loop = self._value(MAIN_LOOP, "<I")
-        textbox_type = self.textbox_type()
-        printing = self.text_printing()
         if main_loop == 1:
-            mode = "dungeon"
-        elif main_loop != 2:
-            mode = "unknown"
-        elif textbox_type == 1 or printing:
-            mode = "dialogue"
-        elif textbox_type == 4:
+            return "dungeon"
+        if main_loop != 2:
+            return "unknown"
+        textbox_type = self.textbox_type()
+        if textbox_type == 1 or self.text_printing():
+            return "dialogue"
+        if textbox_type == 4:
             # Type 4 also carries shop dialogue; the phase only distinguishes active printing.
-            mode = "menu"
-        else:
-            mode = "field"
-        speaker = self.speaker() if mode == "dialogue" else None
-        return RamState(mode, textbox_type, printing, speaker, self.player_position(),
-                        self.player_tile(), self.player_direction())
+            return "menu"
+        return "field"
+
+    def state(self) -> RamState:
+        """Return the full snapshot for grading and the operator."""
+        textbox_type = self.textbox_type()
+        speaker = self.speaker() if textbox_type in (1, 4) else None  # boxes with a portrait
+        return RamState(self.mode(), textbox_type, self.text_printing(), speaker,
+                        self.player_position(), self.player_tile(), self.player_direction(),
+                        self.textbox_text(), self.ground_map(), self.ground_characters())

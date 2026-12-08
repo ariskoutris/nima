@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -110,15 +111,15 @@ def test_lombre_finish_requires_closed_dialogue(town, tmp_path):
     restore(game, seeds["face-lombre"])
     case = next(case for case in CASES if case.id == "face_lombre_finish")
     session = GameplaySession(game, tmp_path)
-    grader = Grader(case, session.ram)
+    grader = Grader(case, GameRam(game).state())
     session.observe()
     for index in range(9):
         session.apply(Press("A"))
         session.observe()
-        assert grader.reached() == (index == 8)
+        assert grader.reached(session.ram_state()) == (index == 8)
     session.apply(Press("A"))
     session.observe()
-    assert not grader.reached()
+    assert not grader.reached(session.ram_state())
 
 
 def test_reopening_granbull_dialogue_does_not_count_as_finished(town):
@@ -136,65 +137,70 @@ def test_reopening_granbull_dialogue_does_not_count_as_finished(town):
     assert [row["event"] for row in log].count("action") == 14  # no call past the limit
     assert {"ended": "limit", "outcome": None, "actions": 14, "limit": 14}.items() <= (
         log[-3].items())  # the review and task end rows follow
-    assert Grader(case, GameRam(game)).talking(235)
+    state = GameRam(game).state()
+    assert Grader(case, state).talking(state, 235)
 
 
 def test_standing_still_does_not_count_as_moving_down(town):
     game, seeds, _ = town
     restore(game, seeds["square"])
     case = next(case for case in CASES if case.id == "square_down")
-    grader = Grader(case, GameRam(game))
+    ram = GameRam(game)
+    grader = Grader(case, ram.state())
     for _ in range(3):
         press(game, "WAIT")
-        assert not grader.reached()
+        assert not grader.reached(ram.state())
 
 
 def test_moving_the_wrong_way_does_not_count(town):
     game, seeds, _ = town
     restore(game, seeds["square"])
     case = next(case for case in CASES if case.id == "square_down")
-    grader = Grader(case, GameRam(game))
+    ram = GameRam(game)
+    grader = Grader(case, ram.state())
     press(game, "RIGHT")
-    assert not grader.reached()
+    assert not grader.reached(ram.state())
 
 
 def test_north_exit_requires_leaving_pokemon_square(town):
     game, seeds, _ = town
     restore(game, seeds["square"])
     case = next(case for case in CASES if case.id == "square_north_exit")
-    grader = Grader(case, GameRam(game))
-    assert grader.ram.ground_map() == 1
+    ram = GameRam(game)
+    initial = ram.state()
+    grader = Grader(case, initial)
+    assert initial.ground_map == 1
     for _ in range(8):
         press(game, "UP")
-    assert not grader.reached()
+    assert not grader.reached(ram.state())
     for _ in range(12):
         press(game, "UP")
-    assert grader.ram.ground_map() == 3
-    assert grader.reached()
+    state = ram.state()
+    assert state.ground_map == 3
+    assert grader.reached(state)
 
 
 def test_north_exit_grading_does_not_require_a_spawned_player():
-    ram = Mock(spec=GameRam)
-    ram.player_position.return_value = (0, 0)
-    ram.ground_map.return_value = benchmark.WHISCASH_POND
+    state = replace(GameRam(Game()).state(), ground_map=benchmark.WHISCASH_POND)
     case = next(case for case in CASES if case.id == "square_north_exit")
-    grader = Grader(case, ram)
-    ram.player_position.return_value = None
-    assert grader.reached()
+    grader = Grader(case, replace(state, player_position=(0, 0)))
+    assert grader.reached(state)
 
 
 def test_buying_requires_choosing_a_friend_area(town):
     game, seeds, _ = town
     restore(game, seeds["shop-interact"])
     case = next(case for case in CASES if case.id == "shop_buy_friend_area")
-    grader = Grader(case, GameRam(game))
+    ram = GameRam(game)
+    grader = Grader(case, ram.state())
     press(game, "A")
-    assert Grader(Case("talk", "shop-interact", "", "wigglytuff", 1), GameRam(game)).reached()
+    state = ram.state()
+    assert Grader(Case("talk", "shop-interact", "", "wigglytuff", 1), state).reached(state)
     for _ in range(17):  # through the greeting and the Friend Areas list to Buy/Info
         press(game, "A")
-        assert not grader.reached()
+        assert not grader.reached(ram.state())
     press(game, "A")
-    assert grader.reached()
+    assert grader.reached(ram.state())
 
 
 def test_check_pidgey_requires_selecting_pidgey(town):
@@ -203,21 +209,23 @@ def test_check_pidgey_requires_selecting_pidgey(town):
     route_to_list = ["A"] * 8 + ["DOWN", "A"] + ["A"] * 6
 
     restore(game, seeds["shop-interact"])
-    grader = Grader(case, GameRam(game))
+    ram = GameRam(game)
+    grader = Grader(case, ram.state())
     for button in route_to_list:
         press(game, button)
-    assert not grader.reached()
+    assert not grader.reached(ram.state())
     press(game, "A")  # Select the first entry, Squirtle.
-    assert "Squirtle's Friend Area" in grader.ram.textbox_text()
-    assert not grader.reached()
+    state = ram.state()
+    assert "Squirtle's Friend Area" in state.textbox_text
+    assert not grader.reached(state)
 
     restore(game, seeds["shop-interact"])
-    grader = Grader(case, GameRam(game))
+    grader = Grader(case, ram.state())
     for button in route_to_list + ["DOWN"] * 4:
         press(game, button)
-    assert not grader.reached()
+    assert not grader.reached(ram.state())
     press(game, "A")
-    assert grader.reached()
+    assert grader.reached(ram.state())
 
 
 @pytest.mark.parametrize("case_id,route", [
@@ -229,10 +237,11 @@ def test_movement_grader_tolerates_waiting(town, case_id, route):
     game, seeds, _ = town
     restore(game, seeds["square"])
     case = next(case for case in CASES if case.id == case_id)
-    grader = Grader(case, GameRam(game))
+    ram = GameRam(game)
+    grader = Grader(case, ram.state())
     for button in ["WAIT"] * 4 + route:
         press(game, button)
-    assert grader.reached()
+    assert grader.reached(ram.state())
 
 
 def test_dialogue_reach_and_stop_are_separate(town):
@@ -516,16 +525,18 @@ def test_finishing_a_conversation_counts_a_speaker_heard_in_the_case_before(town
     for button in ROUTES["square_talk_granbull"]:
         press(game, button)
     ram = GameRam(game)
-    talk = Grader(by_id("square_talk_granbull"), ram)
+    talk = Grader(by_id("square_talk_granbull"), ram.state())
     for _ in range(300):  # until Granbull speaks, then until his box closes
-        talk.reached()
-        if GRANBULL in talk.spoke and ram.textbox_type() in (None, 0):
+        state = ram.state()
+        talk.reached(state)
+        if GRANBULL in talk.spoke and state.textbox_type in (None, 0):
             break
         press(game, "A" if GRANBULL in talk.spoke else "WAIT")
-    assert GRANBULL in talk.spoke and ram.textbox_type() in (None, 0)
+    state = ram.state()
+    assert GRANBULL in talk.spoke and state.textbox_type in (None, 0)
     finish = by_id("dialogue_finish")
-    assert not Grader(finish, GameRam(game)).reached()  # nobody heard in this case alone
-    assert Grader(finish, GameRam(game), frozenset(talk.spoke)).reached()
+    assert not Grader(finish, state).reached(state)  # nobody heard in this case alone
+    assert Grader(finish, state, frozenset(talk.spoke)).reached(state)
 
 
 def test_talking_to_the_five_counts_talks_heard_in_cases_before(town):
@@ -533,9 +544,10 @@ def test_talking_to_the_five_counts_talks_heard_in_cases_before(town):
     session = GameplaySession(game, output / "five")
     session.load(seeds["square"])
     five = by_id("square_talk_five")
-    assert not Grader(five, GameRam(game)).reached()
-    assert not Grader(five, GameRam(game), frozenset(PLAZA[1:])).reached()
-    assert Grader(five, GameRam(game), frozenset(PLAZA)).reached()
+    state = GameRam(game).state()
+    assert not Grader(five, state).reached(state)
+    assert not Grader(five, state, frozenset(PLAZA[1:])).reached(state)
+    assert Grader(five, state, frozenset(PLAZA)).reached(state)
 
 
 def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monkeypatch):
@@ -571,10 +583,11 @@ def test_run_case_keeps_its_result_keys_and_records_task_end(tmp_path, monkeypat
     assert {"task": case.task, "status": "capped", "attempt": None}.items() <= log[-1].items()
 
 
-def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish():
-    results = iter([False, True, True, False, True])
-    grader = SimpleNamespace(reached=lambda: next(results))
-    reach = Reach(Case("finish", "square", "", "finish", 9), grader)
+def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_path):
+    grader = Mock(spec=Grader)
+    grader.reached.side_effect = [False, True, True, False, True]
+    session = GameplaySession(Game(), tmp_path)
+    reach = Reach(Case("finish", "square", "", "finish", 9), grader, session)
     for number, expected in zip(range(4, 9), [None, 5, 5, None, 8], strict=True):
         reach(number)
         assert reach.turn == expected
