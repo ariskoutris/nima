@@ -18,10 +18,11 @@ from emulator import Frame, GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actions import GAME_ACTIONS, GameAction, Stop
 from nima.agent import Agent
-from nima.memory import ModelError, ReviewInput, Turn
+from nima.attempt import review_turns, take_turn
+from nima.memory import ModelError, Turn
 from nima.model import ChatModel, Model, read_settings
 from nima.ram_state import check_rom
-from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError, review
+from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError
 from nima.run_log import RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -29,6 +30,7 @@ from nima.session import (
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
+    Observation,
     RealtimeSession,
     read_checkpoint,
     read_ss0,
@@ -232,10 +234,7 @@ class LiveRun:
     def _turn(self, session: GameplaySession, task: str) -> None:
         self._agent.set_task(task)
         realtime = RealtimeSession(session)
-        try:
-            result, transition = self._agent.act(realtime)
-        finally:
-            realtime.halt()  # Stop and model errors end the turn without an action
+        result, transition = take_turn(self._agent, realtime)
         stop_notice = ""
         with self._condition:
             match result:
@@ -256,23 +255,20 @@ class LiveRun:
         final = session.observe() if stop_notice else None
         self._after_step(session)
         if final is not None:
-            input = self._agent.review_input(final)
-            self._review(input, stop_notice)
+            self._review_stopped_task(final, stop_notice)
 
-    def _review(self, input: ReviewInput, notice: str) -> None:
+    def _review_stopped_task(self, final: Observation, notice: str) -> None:
         """Review the stopped task's turns; operator input waits for the review.
 
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
-        result = review(self._reviewer, input)
+        result = review_turns(self._agent, self._reviewer, self._log, final, lock=self._condition)
         with self._condition:
-            self._log.record_review(input.task, result)
             match result:
                 case ReviewError(message):
                     self._error = f"Review failed: {message}"
                     self._findings = []
                 case Review(verdict=verdict, findings=findings):
-                    self._agent.accept_review(input, result.progress(input.task))
                     if self._notice == notice:
                         self._notice = f"{notice} Review verdict: {verdict}."
                     self._findings = list(findings)

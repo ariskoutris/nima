@@ -8,12 +8,12 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from fakes import Game, ScriptedModel, ScriptedReviewer, press, rows, start, votes
+from fakes import Game, ScriptedModel, ScriptedReviewer, press, rows, votes
 
 from emulator import GbaEmulator
 from nima import attempt, benchmark
 from nima.actions import Press
-from nima.agent import Agent
+from nima.attempt import MAX_ATTEMPTS
 from nima.benchmark import (
     CASES,
     CHAINS,
@@ -33,10 +33,9 @@ from nima.benchmark import (
 )
 from nima.model import ChatSettings
 from nima.ram_state import GameRam
-from nima.review import Finding, Review
+from nima.review import Finding
 from nima.run_log import FORMAT_VERSION
 from nima.session import Checkpoint, GameplaySession, read_ss0, restore
-from nima.task_queue import MAX_ATTEMPTS
 
 
 def test_ss0_can_be_read_from_upload_bytes():
@@ -136,7 +135,7 @@ def test_reopening_granbull_dialogue_does_not_count_as_finished(town):
     log = rows(output / case.id / "turns.jsonl")
     assert [row["event"] for row in log].count("action") == 14  # no call past the limit
     assert {"ended": "limit", "outcome": None, "actions": 14, "limit": 14}.items() <= (
-        log[-2].items())  # the review row follows
+        log[-3].items())  # the review and task end rows follow
     assert Grader(case, GameRam(game)).talking(235)
 
 
@@ -245,7 +244,7 @@ def test_dialogue_reach_and_stop_are_separate(town):
     assert early["claimed_unreached"] and not early["reached"]
     assert early["verdict"] == "incomplete" and early["verdict_agrees"]  # the review caught it
     assert {"ended": "stop", "outcome": "complete"}.items() <= (
-        rows(output / "premature_stop/turns.jsonl")[-2].items())
+        rows(output / "premature_stop/turns.jsonl")[-3].items())
     finished = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                         ScriptedReviewer(), seeds, output / "correct_stop")
     assert finished["claimed_reached"] and finished["actions"] == 1
@@ -262,13 +261,13 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     task, turns, final = input.task, input.turns, input.final
     assert task == case.task and len(turns) == result["turns"] == 2
     log = rows(output / "reviewed/turns.jsonl")
-    assert final.screenshot == log[-2]["screenshot"]  # the game as the attempt ended
+    assert final.screenshot == log[-3]["screenshot"]  # the game as the attempt ended
     assert result["review_error"] is None
     assert result["verdict"] == "complete" and result["verdict_agrees"]
     assert {"event": "review", "error": None, "verdict": "complete",
             "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'", "where": "",
                           "screenshot": "frames/000001.png", "position": None}]}.items() <= (
-        log[-1].items())
+        log[-2].items())
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
                       output / "review_failed")
@@ -553,19 +552,29 @@ def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monk
                         "error": "player position unavailable"}]
 
 
-def test_reach_counts_the_task_turns_a_review_cleared(tmp_path):
-    agent = Agent(ScriptedModel())
-    agent.set_task("Talk to Granbull")
-    session = start(tmp_path)
-    reached = iter([False, False, False, True])
-    reach = Reach(Case("talk", "square", "", "granbull", 9),
-                  SimpleNamespace(reached=lambda: next(reached)), agent)
-    for _ in range(2):
-        reach()
-        agent.act(session)
-    reach()  # the attempt ends; its review clears the turns
-    input = agent.review_input(session.last_observation)
-    reviewed = Review("Walked.", "incomplete", "None.", (), ())
-    agent.accept_review(input, reviewed.progress(input.task))
-    reach()
-    assert reach.turn == 2
+def test_run_case_keeps_its_result_keys_and_records_task_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
+    case = Case("unreachable", "square", "Find Mew", "impossible", 1)
+    output = tmp_path / "case"
+    result = run_case(Game(), case, ScriptedModel(["WAIT"]),
+                      ScriptedReviewer(verdicts=["incomplete"]), {"square": Checkpoint(b"state")},
+                      output)
+    assert set(result) == set([
+        "case", "task", "reached", "claimed_reached", "missed", "claimed_unreached",
+        "reached_at", "ended", "outcome", "actions", "limit", "turns", "seconds", "error",
+        "verdict", "verdict_agrees", "review_error",
+    ])
+    log = rows(output / "turns.jsonl")
+    assert [row["event"] for row in log] == [
+        "attempt_start", "action", "attempt_end", "review", "task_end",
+    ]
+    assert {"task": case.task, "status": "capped", "attempt": None}.items() <= log[-1].items()
+
+
+def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish():
+    results = iter([False, True, True, False, True])
+    grader = SimpleNamespace(reached=lambda: next(results))
+    reach = Reach(Case("finish", "square", "", "finish", 9), grader)
+    for number, expected in zip(range(4, 9), [None, 5, 5, None, 8], strict=True):
+        reach(number)
+        assert reach.turn == expected

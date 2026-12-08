@@ -13,12 +13,12 @@ from pathlib import Path
 from emulator import GbaEmulator
 from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
 from nima.agent import Agent
-from nima.attempt import play_attempt
+from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model, read_settings
 from nima.prompts import INSTRUCTIONS
 from nima.ram_state import GameRam, check_rom
-from nima.review import ChatReviewer, Review, Reviewer, ReviewError, review
+from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import FORMAT_VERSION, RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -28,7 +28,6 @@ from nima.session import (
     GameplaySession,
     read_ss0,
 )
-from nima.task_queue import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 
 CHARIZARD, GRANBULL, LOMBRE, WIGGLYTUFF = 6, 235, 296, 40  # species ids
 TYRANITAR, SHIFTRY = 273, 300
@@ -182,20 +181,19 @@ class Grader:
 
 
 class Reach:
-    """The turn of the task a case was first reached at, polled between turns."""
+    """Track when a case first passes, resetting dialogue completion if a box reopens."""
 
-    def __init__(self, case: Case, grader: Grader, agent: Agent) -> None:
+    def __init__(self, case: Case, grader: Grader) -> None:
         self._case = case
         self._grader = grader
-        self._agent = agent
         self.turn: int | None = None
 
-    def __call__(self) -> None:
+    def __call__(self, turn_number: int) -> None:
         success = self._grader.reached()
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.
         elif success and self.turn is None:
-            self.turn = self._agent.turn_number
+            self.turn = turn_number
 
 
 def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
@@ -231,18 +229,15 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     agent = Agent(log.model, knowledge)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
-    reach = Reach(case, Grader(case, session.ram), agent)
-    attempt = play_attempt(agent, session, log, number=1, task=case.task, limit=case.limit,
-                           between_turns=reach)
+    reach = Reach(case, Grader(case, session.ram))
+    played = play_task(agent, session, log, reviewer, case.task, itertools.count(1), case.limit,
+                       max_attempts=1, between_turns=reach)
+    hand_off = played.hand_offs[0]
+    attempt, reviewed = hand_off.attempt, hand_off.review
     reached_at = reach.turn
     (output / "states").mkdir(exist_ok=True)
     (output / "states/final.state").write_bytes(game.save_state())
     (output / "states/final.sav").write_bytes(game.save_ram())
-    reviewed = None  # a model error on the first turn leaves nothing to review
-    if agent.turns:
-        input = agent.review_input(session.last_observation)
-        reviewed = review(reviewer, input)
-        log.record_review(input.task, reviewed)
     reached = reached_at is not None
     claimed = attempt.outcome == "complete"  # a stuck or invalid Stop gives up instead
     verdict = reviewed.verdict if isinstance(reviewed, Review) else None
@@ -286,8 +281,9 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
                             "error": str(exc)})
             report_chain(results, output)
             break
-        reach = Reach(case, grader, agent)
-        played = play_task(agent, session, log, reviewer, case.task, numbers, limit, reach)
+        reach = Reach(case, grader)
+        played = play_task(agent, session, log, reviewer, case.task, numbers, limit,
+                           between_turns=reach)
         heard |= grader.spoke
         reached, done = reach.turn is not None, played.status == "done"
         results.append({

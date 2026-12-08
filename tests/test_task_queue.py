@@ -9,12 +9,12 @@ import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.agent import Agent
-from nima.attempt import Attempt
+from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_task
 from nima.memory import Progress, ReviewInput
 from nima.review import Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession
-from nima.task_queue import MAX_ATTEMPTS, next_step, play_queue, play_task, read_tasks
+from nima.task_queue import play_queue, read_tasks
 
 
 def setup(tmp_path, model, game=None):
@@ -52,7 +52,11 @@ def review(verdict):
 ])
 def test_next_step_trusts_only_the_verdict_and_resumes_only_at_the_limit(ended, verdict,
                                                                           attempts, step):
-    assert next_step(attempt(ended), review(verdict), attempts) == step
+    assert next_step(attempt(ended), review(verdict), attempts, MAX_ATTEMPTS) == step
+
+
+def test_next_step_caps_an_incomplete_task_at_one_attempt():
+    assert next_step(attempt("limit"), review("incomplete"), 1, max_attempts=1) == "capped"
 
 
 def test_a_task_at_its_limit_resumes_with_its_memory_and_progress_in_place_of_notes(tmp_path):
@@ -119,7 +123,7 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
 
 def test_next_step_refuses_an_attempt_that_ended_in_a_model_error():
     with pytest.raises(ValueError, match="model error"):
-        next_step(attempt("model_error"), review("complete"), 1)
+        next_step(attempt("model_error"), review("complete"), 1, MAX_ATTEMPTS)
 
 
 def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):

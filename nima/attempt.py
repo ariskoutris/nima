@@ -1,21 +1,34 @@
-"""Play one attempt of the agent on a task in real time."""
+"""Execute play: one turn, one attempt, and a task with its reviews and resumes."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from nima.actions import Stop
 from nima.agent import Agent
 from nima.memory import ModelError, Turn
+from nima.review import Review, ReviewError, review
 from nima.session import RealtimeSession
 
 if TYPE_CHECKING:
     from nima.actions import Outcome
-    from nima.run_log import Ending, RunLog
-    from nima.session import GameplaySession
+    from nima.review import Reviewer
+    from nima.run_log import RunLog
+    from nima.session import GameplaySession, Observation, Transition
+
+
+# Every task in the logged benchmark rounds finished within 25 turns, except talking to all
+# five in Pokémon Square (44 to 55).
+ATTEMPT_LIMIT = 30
+MAX_ATTEMPTS = 3
+
+Ending = Literal["stop", "limit", "model_error"]
+Step = Literal["done", "resume", "stopped", "capped"]
+TaskStatus = Literal["done", "stopped", "capped", "error"]
 
 
 @dataclass(frozen=True)
@@ -32,13 +45,38 @@ class Attempt:
     seconds: float  # without what follows the attempt, such as its review
 
 
+@dataclass(frozen=True)
+class HandOff:
+    """One attempt and its review. A model error on the first turn leaves no review."""
+
+    attempt: Attempt
+    review: Review | ReviewError | None
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    task: str
+    status: TaskStatus
+    hand_offs: tuple[HandOff, ...]
+
+
+def take_turn(
+    agent: Agent, realtime: RealtimeSession,
+) -> tuple[Turn | ModelError, Transition | None]:
+    """Take a turn and halt the game when it ends."""
+    try:
+        return agent.act(realtime)
+    finally:
+        realtime.halt()  # Stop and model errors end the turn without an action
+
+
 def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number: int, task: str,
-                 limit: int, between_turns: Callable[[], object] = lambda: None) -> Attempt:
+                 limit: int, between_turns: Callable[[int], object] = lambda _: None) -> Attempt:
     """Play the agent on ``task`` from wherever the game is, at most ``limit`` actions.
 
     The game runs while the model thinks and is halted when this returns. ``between_turns``
-    runs with the game halted before each turn and once after the attempt ends, when the game
-    has been observed as it ended.
+    receives the task's turn number with the game halted before each turn and once after the
+    attempt ends, when the game has been observed as it ended.
     """
     agent.set_task(task)
     log.record_attempt_start(number, task)
@@ -48,13 +86,10 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
     outcome = error = None
     actions = turns = 0
     while True:
-        between_turns()
+        between_turns(agent.turn_number)
         if actions >= limit:
             break
-        try:
-            result, transition = agent.act(realtime)
-        finally:
-            realtime.halt()  # Stop and model errors end the turn without an action
+        result, transition = take_turn(agent, realtime)
         match result:
             case ModelError(message=message):
                 log.record_model_error(result)
@@ -71,7 +106,77 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
                 actions += 1
     if ended != "limit":
         session.observe()  # the game ran on while the model thought
-        between_turns()
+        between_turns(agent.turn_number)
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
     return Attempt(number, task, ended, outcome, actions, turns, error,
                    round(time.monotonic() - started, 2))
+
+
+def review_turns(agent: Agent, reviewer: Reviewer, log: RunLog, final: Observation, *,
+                 lock: AbstractContextManager[object] | None = None) -> Review | ReviewError:
+    """Review the agent's turns since its last review, log the result and, on success, keep
+    it as the task's progress. ``lock`` is held while logging and updating memory, not while
+    the reviewer runs."""
+    input = agent.review_input(final)
+    result = review(reviewer, input)
+    with lock or nullcontext():
+        log.record_review(input.task, result)
+        if isinstance(result, Review):
+            agent.accept_review(input, result.progress(input.task))
+    return result
+
+
+def next_step(attempt: Attempt, review: Review, attempts: int, max_attempts: int) -> Step:
+    """What follows an attempt, given the review of the task's turns and the attempts so far.
+
+    A complete verdict makes the task done. With an incomplete verdict, a Stop ends it and
+    an attempt that reached its limit resumes it if the task has attempts left.
+
+    Raises:
+        ValueError: when the attempt ended in a model error.
+    """
+    match attempt.ended:
+        case "model_error":
+            raise ValueError("an attempt that ended in a model error has no next step")
+        case _ if review.verdict == "complete":
+            return "done"
+        case "stop":
+            return "stopped"
+        case "limit":
+            return "capped" if attempts >= max_attempts else "resume"
+
+
+def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Reviewer,
+              task: str, numbers: Iterator[int], limit: int = ATTEMPT_LIMIT,
+              max_attempts: int = MAX_ATTEMPTS,
+              between_turns: Callable[[int], object] = lambda _: None) -> TaskResult:
+    """Play ``task`` from wherever the game is, starting it afresh in the agent, until a
+    hand-off ends it. Attempts take their numbers from ``numbers`` and save the game as it
+    ended. Each review gets the task's progress and the attempt's turns. A successful review
+    supplies the task's progress for the next attempt.
+
+    Raises:
+        ValueError: when the action limit or attempt cap is less than one.
+    """
+    if limit < 1 or max_attempts < 1:
+        raise ValueError("limit and max_attempts must be positive")
+    agent.start_task(task)
+    hand_offs: list[HandOff] = []
+    while True:
+        attempt = play_attempt(agent, session, log, number=next(numbers), task=task,
+                               limit=limit, between_turns=between_turns)
+        session.save_state(f"attempt-{attempt.number:04d}.state")
+        reviewed = None  # a model error on the attempt's first turn leaves nothing new
+        if attempt.turns:
+            reviewed = review_turns(agent, reviewer, log, session.last_observation)
+        hand_offs.append(HandOff(attempt, reviewed))
+        if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
+            return _end(log, task, "error", hand_offs)
+        step = next_step(attempt, reviewed, len(hand_offs), max_attempts)
+        if step != "resume":
+            return _end(log, task, step, hand_offs)
+
+
+def _end(log: RunLog, task: str, status: TaskStatus, hand_offs: list[HandOff]) -> TaskResult:
+    log.record_task_end(task, status)
+    return TaskResult(task, status, tuple(hand_offs))

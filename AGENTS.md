@@ -67,7 +67,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   next review, whose progress takes their place, and are cleared when the task changes and when
   the task queue starts a task.
 - review: the model request after a task stops, or after each attempt in
-  `task_queue.play_task`, that reads the previous task with its last review's verdict and
+  `attempt.play_task`, that reads the previous task with its last review's verdict and
   summary, the task's progress and the turns since as text (game state, reasoning, actions and
   notes) with screenshots of key turns (the first, those with a note, the last) and the final
   screen, and may load the screenshots of other turns with a tool.
@@ -111,7 +111,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   its run directory, which its log rows carry. limit: an attempt's action budget, a case's own in
   the benchmark. The runner records how an attempt ended (stop, limit or model error); the agent
   is never told its limit.
-- hand-off: an attempt in `task_queue.play_task` with the review of the task after it
+- hand-off: an attempt in `attempt.play_task` with the review of the task after it
   (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
   Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory and
   progress until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review
