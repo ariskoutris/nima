@@ -14,7 +14,7 @@ The agent is given a task and operates in a simple loop:
 
 The game keeps running while the model thinks, as it would for a human player.
 
-To keep the model's context small, only the five most recent turns are kept in memory.
+To keep the model's context small, only the five most recent turns are kept in memory. The agent can also write short notes to keep information it needs for the task, such as what it has already done or where something is.
 
 When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and judges whether the task is really done. Its summary becomes the task's progress, which the agent sees on later turns so it can resume where it left off. The review also records facts about the game it saw, for long-term memory.
 
