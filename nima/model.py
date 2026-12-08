@@ -17,7 +17,7 @@ from nima.actions import ACTION_NAMES, ACTIONS, Action, name
 from nima.prompts import ACTION_DESCRIPTIONS, INSTRUCTIONS
 
 if TYPE_CHECKING:
-    from nima.agent import Context
+    from nima.memory import Context
     from nima.session import GameState
 
 TIMEOUT_SECONDS = 120

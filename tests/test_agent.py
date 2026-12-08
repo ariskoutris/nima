@@ -1,25 +1,12 @@
 """Agent acting and memory through its public API."""
 
-from dataclasses import fields
-
 import pytest
 from fakes import Game, ScriptedModel, start, votes
 
 from nima.actions import Press, Stop, Wait
-from nima.agent import (
-    MEMORY_TURNS,
-    Agent,
-    Context,
-    ModelError,
-    Progress,
-    Turn,
-)
-from nima.review import Review
+from nima.agent import Agent
+from nima.memory import MEMORY_TURNS, Context, ModelError, Progress
 from nima.session import GameState
-
-
-def reviewed(verdict, summary):
-    return Review(summary, verdict, "Evidence.", (), ())
 
 
 def agent_with(model, task="Find exit", knowledge=""):
@@ -38,108 +25,6 @@ def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
                                    GameState(None, None, None))
     assert [entry.action for entry in turn.context.memory] == [Press("A")]
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
-
-
-def test_memory_outlasts_a_task_change_with_each_turn_labelled_by_its_task(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.act(session)
-    agent.set_task("Talk to Granbull")
-    agent.act(session)
-    assert [entry.task for entry in model.calls[-1][1].memory] == ["Find exit"]
-    assert [entry.task for entry in agent.memory] == ["Find exit", "Talk to Granbull"]
-
-
-def test_the_previous_task_is_the_last_review_of_the_task_before(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.record_review("Find exit", reviewed("incomplete", "Walked north."))
-    agent.record_review("Find exit", reviewed("complete", "Left by the north exit."))
-    agent.set_task("Talk to Granbull")
-    agent.act(session)
-    first = Progress("Find exit", "complete", "Left by the north exit.", "Evidence.")
-    assert model.calls[-1][1].previous_task == first
-    agent.record_review("Talk to Granbull", reviewed("incomplete", "Granbull not found."))
-    agent.set_task("Talk to Granbull")  # a resume keeps the previous task
-    agent.act(session)
-    assert model.calls[-1][1].previous_task == first
-    agent.record_review("Talk to Granbull", reviewed("complete", "Talked to Granbull."))
-    agent.set_task("Shop")
-    agent.act(session)
-    assert model.calls[-1][1].previous_task == Progress(
-        "Talk to Granbull", "complete", "Talked to Granbull.", "Evidence.")
-
-
-def test_a_task_that_acts_after_its_review_has_no_previous_task(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.record_review("Find exit", reviewed("incomplete", "Walked north."))
-    agent.act(session)  # the task runs on past its review
-    agent.set_task("Talk to Granbull")
-    agent.act(session)
-    assert model.calls[-1][1].previous_task is None
-
-
-def test_a_review_becomes_the_task_progress_until_another_task_starts(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.act(session)
-    assert model.calls[-1][1].progress is None
-    agent.record_review("Find exit", reviewed("incomplete", "Walked north."))
-    agent.act(session)
-    agent.act(session)
-    progress = Progress("Find exit", "incomplete", "Walked north.", "Evidence.")
-    assert model.calls[-1][1].progress == progress == agent.progress
-    agent.start_task("Find exit")
-    agent.act(session)
-    assert model.calls[-1][1].progress is None
-
-
-def test_a_review_of_another_task_is_refused():
-    agent = agent_with(ScriptedModel())
-    with pytest.raises(ValueError, match="not of the current task"):
-        agent.record_review("Talk to Granbull", reviewed("complete", "Talked."))
-
-
-def test_setting_the_current_task_again_keeps_its_notes_and_turns(tmp_path):
-    agent = agent_with(ScriptedModel(notes=["Done: a line."]))
-    session = start(tmp_path)
-    agent.act(session)
-    agent.set_task("  Find exit ")
-    assert agent.notes == ("Done: a line.",) and len(agent.turns) == 1
-
-
-def test_a_task_left_before_its_review_has_no_previous_task(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.record_review("Find exit", reviewed("complete", "Left."))
-    agent.set_task("Talk to Granbull")
-    agent.set_task("Shop")  # Granbull was never reviewed
-    agent.act(session)
-    assert model.calls[-1][1].previous_task is None
-
-
-def test_starting_the_same_task_again_forgets_its_notes_but_not_memory(tmp_path):
-    agent = agent_with(ScriptedModel(notes=["Done: a line."]))
-    session = start(tmp_path)
-    agent.act(session)
-    agent.start_task("Find exit")
-    assert agent.notes == () and agent.turns == () and len(agent.memory) == 1
-
-
-def test_cleared_memory_forgets_the_previous_task(tmp_path):
-    model = ScriptedModel()
-    agent = agent_with(model)
-    agent.record_review("Find exit", reviewed("complete", "Left."))
-    agent.set_task("Talk to Granbull")
-    agent.clear_memory()
-    agent.act(start(tmp_path))
-    assert model.calls[-1][1].previous_task is None
 
 
 def test_notes_are_kept_in_order_and_shown_on_later_turns(tmp_path):
@@ -165,20 +50,6 @@ def test_a_note_written_again_is_kept_once(tmp_path):
                                              "Done: Kecleon talked."]
 
 
-def test_a_new_task_or_cleared_memory_forgets_the_notes(tmp_path):
-    model = ScriptedModel(["A"], notes=["Done: a line."] * 3)
-    agent = agent_with(model)
-    session = start(tmp_path)
-    agent.act(session)
-    agent.set_task("Find exit")
-    assert agent.notes == ("Done: a line.",)  # the same task keeps them
-    agent.set_task("Talk to Granbull")
-    assert agent.notes == ()
-    agent.act(session)
-    agent.clear_memory()
-    assert agent.notes == ()
-
-
 def test_a_stop_applies_its_note(tmp_path):
     model = ScriptedModel(stop=votes(True), notes=["Done: talked to Kecleon."])
     agent = agent_with(model)
@@ -187,27 +58,13 @@ def test_a_stop_applies_its_note(tmp_path):
     assert agent.notes == ("Done: talked to Kecleon.",)
 
 
-def test_the_task_keeps_its_turns_for_the_review(tmp_path):
-    agent = agent_with(ScriptedModel())
-    session = start(tmp_path)
-    turns = [agent.act(session)[0] for _ in range(MEMORY_TURNS + 1)]
-    assert agent.turns == tuple(turns)  # more than memory keeps
-    agent.set_task("Talk to Granbull")
-    assert agent.turns == ()
-    agent.act(session)
-    agent.clear_memory()
-    assert agent.turns == ()
-    agent.act(session)
-    agent.record_review("Talk to Granbull", reviewed("incomplete", "Looked around."))
-    assert agent.turns == () and len(agent.memory) == 1  # memory stays for the model
-
-
 def test_a_review_takes_the_place_of_the_notes_it_covered(tmp_path):
     model = ScriptedModel(notes=["Done: a line.", "Found: the exit is north."])
     agent = agent_with(model)
     session = start(tmp_path)
     agent.act(session)
-    agent.record_review("Find exit", reviewed("incomplete", "Walked north."))
+    input = agent.review_input(session.last_observation)
+    agent.accept_review(input, Progress("Find exit", "incomplete", "Walked north.", "Evidence."))
     agent.act(session)
     assert model.calls[-1][1].notes == () and agent.notes == ("Found: the exit is north.",)
 
@@ -257,7 +114,7 @@ def test_manual_actions_enter_memory_until_cleared(tmp_path):
     assert agent.memory[0].observation.screenshot == "frames/000000.png"
     agent.act(session)
     assert model.calls[-1][1].memory[0].action == Press("RIGHT")
-    agent.clear_memory()
+    agent.reset()
     assert agent.memory == ()
 
 
@@ -308,11 +165,6 @@ def test_missing_task_fails_before_any_model_call(tmp_path):
     with pytest.raises(ValueError, match="task"):
         agent.act(start(tmp_path))
     assert model.calls == []
-
-
-def test_turn_holds_only_what_the_agent_produced():
-    assert {field.name for field in fields(Turn)} == {
-        "observation", "context", "action", "reasoning", "note"}
 
 
 def test_agent_writes_no_files(tmp_path):

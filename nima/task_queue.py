@@ -82,11 +82,11 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
         session.save_state(f"attempt-{attempt.number:04d}.state")
         reviewed = None  # a model error on the attempt's first turn leaves nothing new
         if attempt.turns:
-            reviewed = review(reviewer, task, agent.turns, session.last_observation,
-                              progress=agent.progress, previous_task=agent.previous_task)
-            log.record_review(task, reviewed)
+            input = agent.review_input(session.last_observation)
+            reviewed = review(reviewer, input)
+            log.record_review(input.task, reviewed)
             if isinstance(reviewed, Review):
-                agent.record_review(task, reviewed)
+                agent.accept_review(input, reviewed.progress(input.task))
         hand_offs.append(HandOff(attempt, reviewed))
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)

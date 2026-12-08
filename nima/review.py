@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, Protocol, get_args
 
 from nima.actions import name
+from nima.memory import Progress, ReviewInput, Turn, Verdict
 from nima.model import (
     ChatSettings,
     api_key,
@@ -19,7 +20,6 @@ from nima.model import (
 from nima.tools import Tool, ToolResult, ask
 
 if TYPE_CHECKING:
-    from nima.agent import Progress, Turn
     from nima.session import Observation
 
 # The answer holds a whole task's summary, evidence and findings, with dialogue quoted in full;
@@ -31,7 +31,6 @@ MAX_SCREENSHOTS_PER_CALL = 10
 MAX_SCREENSHOTS_PER_REVIEW = 30
 FindingKind = Literal["dialogue", "location", "mechanic", "other"]
 FINDING_KINDS: tuple[str, ...] = get_args(FindingKind)
-Verdict = Literal["complete", "incomplete"]
 VERDICTS: tuple[str, ...] = get_args(Verdict)
 # Key order makes the model summarise and cite evidence before it gives the verdict.
 REVIEW_SCHEMA = {
@@ -113,6 +112,9 @@ class Review:
     # screen.
     shown_turns: tuple[int, ...]
 
+    def progress(self, task: str) -> Progress:
+        return Progress(task, self.verdict, self.summary, self.evidence)
+
 
 @dataclass(frozen=True)
 class ReviewError:
@@ -124,11 +126,9 @@ class ReviewError:
 class Reviewer(Protocol):
     """Judge a task's turns and find facts about the game in them."""
 
-    def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
-               progress: Progress | None = None,
-               previous_task: Progress | None = None) -> Review:
-        """Review the turns since ``progress``, the task's latest review if any; ``final`` is the
-        game after the last of them, and ``previous_task`` the task before with its last review.
+    def review(self, input: ReviewInput) -> Review:
+        """Review the turns since the task's progress, with the final screen after the last
+        of them and the previous task with its last review.
         The answer covers the whole task.
 
         Raises:
@@ -138,13 +138,10 @@ class Reviewer(Protocol):
         ...
 
 
-def review(reviewer: Reviewer, task: str, turns: Sequence[Turn], final: Observation, *,
-           progress: Progress | None = None,
-           previous_task: Progress | None = None) -> Review | ReviewError:
-    """Review the turns since ``progress``, converting a failure into a ReviewError."""
+def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
+    """Review the turns since the task's progress, converting a failure into a ReviewError."""
     try:
-        return reviewer.review(task, turns, final, progress=progress,
-                               previous_task=previous_task)
+        return reviewer.review(input)
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
 
@@ -225,10 +222,9 @@ class ChatReviewer:
         # The raw responses of the latest review, kept when it fails, for runners to measure.
         self.last_responses: list[dict] = []
 
-    def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
-               progress: Progress | None = None,
-               previous_task: Progress | None = None) -> Review:
+    def review(self, input: ReviewInput) -> Review:
         self.last_responses = []
+        turns = input.turns
         if not turns:
             raise ValueError("no turns to review")
         key_turns = _key_turns(turns)
@@ -236,7 +232,7 @@ class ChatReviewer:
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
         answer = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                     _content(task, previous_task, progress, turns, final, key_turns),
+                     _content(input, key_turns),
                      REVIEW_SCHEMA, tools,
                      self.last_responses).answer
         model = self._settings.name
@@ -247,9 +243,8 @@ class ChatReviewer:
             raise ValueError(f"{model} returned an invalid verdict: {answer['verdict']!r}")
         if not isinstance(answer["findings"], list):
             raise ValueError(f"{model} returned invalid findings: {answer['findings']!r}")
-        return Review(summary, answer["verdict"], evidence,
-                      tuple(_finding(item, turns, final, model) for item in answer["findings"]),
-                      screenshots.shown)
+        findings = tuple(_finding(item, turns, input.final, model) for item in answer["findings"])
+        return Review(summary, answer["verdict"], evidence, findings, screenshots.shown)
 
 
 def _text(value: object, field: str, model: str) -> str:
@@ -271,9 +266,11 @@ def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str
                    shown.screenshot, shown.game_state.position)
 
 
-def _content(task: str, previous_task: Progress | None, progress: Progress | None,
-             turns: Sequence[Turn], final: Observation, key_turns: Sequence[int]) -> list[dict]:
-    text = f"# Task\n{task}"
+def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
+    previous_task = input.previous_task
+    progress = input.progress
+    final = input.final
+    text = f"# Task\n{input.task}"
     if previous_task is not None:
         text += (f"\n\n# Previous task\n{previous_task.task}\n"
                  f"Review ({previous_task.verdict}): {previous_task.summary}")
@@ -283,7 +280,7 @@ def _content(task: str, previous_task: Progress | None, progress: Progress | Non
     elif previous_task is not None:
         text += "\n\n# Turns"
     content = [{"type": "text", "text": text}]
-    for number, turn in enumerate(turns, 1):
+    for number, turn in enumerate(input.turns, 1):
         content.append({"type": "text", "text": f"## Turn {number}"})
         if number in key_turns:
             content.append(image(turn.observation.frame))

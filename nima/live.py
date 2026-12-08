@@ -17,7 +17,8 @@ from urllib.parse import urlsplit
 from emulator import Frame, GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actions import GAME_ACTIONS, GameAction, Stop
-from nima.agent import Agent, ModelError, Turn
+from nima.agent import Agent
+from nima.memory import ModelError, ReviewInput, Turn
 from nima.model import ChatModel, Model, read_settings
 from nima.ram_state import check_rom
 from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError, review
@@ -28,7 +29,6 @@ from nima.session import (
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
-    Observation,
     RealtimeSession,
     read_checkpoint,
     read_ss0,
@@ -256,23 +256,23 @@ class LiveRun:
         final = session.observe() if stop_notice else None
         self._after_step(session)
         if final is not None:
-            self._review(task, final, stop_notice)
+            input = self._agent.review_input(final)
+            self._review(input, stop_notice)
 
-    def _review(self, task: str, final: Observation, notice: str) -> None:
+    def _review(self, input: ReviewInput, notice: str) -> None:
         """Review the stopped task's turns; operator input waits for the review.
 
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
-        result = review(self._reviewer, task, self._agent.turns, final,
-                        progress=self._agent.progress, previous_task=self._agent.previous_task)
+        result = review(self._reviewer, input)
         with self._condition:
-            self._log.record_review(task, result)
+            self._log.record_review(input.task, result)
             match result:
                 case ReviewError(message):
                     self._error = f"Review failed: {message}"
                     self._findings = []
                 case Review(verdict=verdict, findings=findings):
-                    self._agent.record_review(task, result)
+                    self._agent.accept_review(input, result.progress(input.task))
                     if self._notice == notice:
                         self._notice = f"{notice} Review verdict: {verdict}."
                     self._findings = list(findings)
@@ -293,7 +293,7 @@ class LiveRun:
             return
         if checkpoint is not None:
             self._checkpoint = checkpoint
-        self._agent.clear_memory()
+        self._agent.reset()
         with self._condition:
             self._log.record_reset(session.last_observation.screenshot)
             self._reset_count += 1

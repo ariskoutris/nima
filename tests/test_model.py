@@ -9,7 +9,7 @@ from fakes import FRAME
 from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
-from nima.agent import Context, MemoryEntry, Progress
+from nima.memory import Context, MemoryEntry, Progress
 from nima.model import (
     ChatModel,
     ChatSettings,

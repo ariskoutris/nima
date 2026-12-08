@@ -258,7 +258,8 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
                                          None)])
     result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
                       output / "reviewed")
-    [(task, turns, final, _)] = reviewer.reviews
+    [input] = reviewer.reviews
+    task, turns, final = input.task, input.turns, input.final
     assert task == case.task and len(turns) == result["turns"] == 2
     log = rows(output / "reviewed/turns.jsonl")
     assert final.screenshot == log[-2]["screenshot"]  # the game as the attempt ended
@@ -563,6 +564,8 @@ def test_reach_counts_the_task_turns_a_review_cleared(tmp_path):
         reach()
         agent.act(session)
     reach()  # the attempt ends; its review clears the turns
-    agent.record_review("Talk to Granbull", Review("Walked.", "incomplete", "None.", (), ()))
+    input = agent.review_input(session.last_observation)
+    reviewed = Review("Walked.", "incomplete", "None.", (), ())
+    agent.accept_review(input, reviewed.progress(input.task))
     reach()
     assert reach.turn == 2

@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
-from nima.agent import Agent, Progress
+from nima.agent import Agent
 from nima.attempt import Attempt
+from nima.memory import Progress, ReviewInput
 from nima.review import Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession
@@ -112,7 +113,7 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     model.call = failing
     result = play_task(agent, session, log, reviewer, "Find exit", numbers, 2)
     assert result.status == "error"
-    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 1]
+    assert [len(input.turns) for input in reviewer.reviews] == [2, 1]
     assert result.hand_offs[-1].review.verdict == "complete"
 
 
@@ -128,9 +129,10 @@ def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
     progress = Progress("Find exit", "incomplete", "Scripted summary.", "Scripted evidence.")
     assert [context.progress for _, context, _ in model.calls] == [None, None, progress,
                                                                    progress]
-    (_, first, _, before), (_, second, _, given) = reviewer.reviews
-    assert len(first) == len(second) == 2 and set(first).isdisjoint(second)
-    assert (before, given) == (None, progress)
+    first, second = reviewer.reviews
+    assert len(first.turns) == len(second.turns) == 2
+    assert set(first.turns).isdisjoint(second.turns)
+    assert (first.progress, second.progress) == (None, progress)
 
 
 def test_a_failed_review_ends_the_task(tmp_path):
@@ -144,9 +146,9 @@ def test_a_failed_review_records_the_error_and_keeps_its_turns(tmp_path: Path) -
     result, agent = play(tmp_path, ScriptedModel(), reviewer)
     [hand_off] = result.hand_offs
     assert hand_off.review == ReviewError("RuntimeError: down")
-    [(_, reviewed_turns, _, _)] = reviewer.reviews
-    assert len(reviewed_turns) == 2
-    assert agent.turns == reviewed_turns
+    [input] = reviewer.reviews
+    assert len(input.turns) == 2
+    assert agent.turns == input.turns
 
 
 def test_the_game_is_halted_during_the_review(tmp_path):
@@ -155,12 +157,11 @@ def test_the_game_is_halted_during_the_review(tmp_path):
     scripted, steps = ScriptedReviewer(), []
 
     class SlowReviewer:
-        def review(self, task, turns, final, *, progress=None, previous_task=None):
+        def review(self, input: ReviewInput) -> Review:
             before = len(game.steps)
             time.sleep(0.05)
             steps.append((before, len(game.steps)))
-            return scripted.review(task, turns, final, progress=progress,
-                                   previous_task=previous_task)
+            return scripted.review(input)
 
     play(tmp_path, ScriptedModel(["A"]), SlowReviewer(), game=game)
     assert steps and all(before == after for before, after in steps)
@@ -199,12 +200,12 @@ def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_
     assert [entry.task for entry in first_of_second_task.memory] == ["Find exit"]
     previous = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
     assert first_of_second_task.previous_task == previous
-    assert reviewer.previous_tasks == [None, previous]
+    assert [input.previous_task for input in reviewer.reviews] == [None, previous]
     starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
     assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
 
 
-def test_clear_memory_removes_the_previous_task_from_the_next_review_and_context(
+def test_reset_removes_the_previous_task_from_the_next_review_and_context(
     tmp_path: Path,
 ) -> None:
     model = ScriptedModel(stop=votes(True, True))
@@ -215,13 +216,13 @@ def test_clear_memory_removes_the_previous_task_from_the_next_review_and_context
     assert play_task(agent, session, log, reviewer, "Find exit", numbers).status == "done"
     assert agent.progress == Progress("Find exit", "complete", "Scripted summary.",
                                       "Scripted evidence.")
-    agent.clear_memory()
+    agent.reset()
     assert play_task(agent, session, log, reviewer, "Talk to Granbull", numbers).status == "done"
 
     _, context, _ = model.calls[1]
     assert context.task == "Talk to Granbull"
     assert context.previous_task is None
-    assert reviewer.previous_tasks == [None, None]
+    assert [input.previous_task for input in reviewer.reviews] == [None, None]
 
 
 def test_the_queue_ends_at_the_first_error(tmp_path):

@@ -74,7 +74,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   It returns a summary, evidence, a verdict and findings for the whole task (`Reviewer`,
   `ChatReviewer`).
 - progress: where a task stands as its latest review judged it: the summary, and the evidence
-  for each part of the task, written without turn numbers (`agent.Progress`). The model sees it
+  for each part of the task, written without turn numbers (`memory.Progress`). The model sees it
   on later turns of the task in place of the notes and turns it covers; the next review gets it
   with only the turns since and rewrites it whole. It is cleared when the task changes.
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
@@ -101,7 +101,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   the review's screenshots (`Tool`, `tools.ask`). The agent has none; its actions are the closed
   set.
 - context: what the model acts on each turn besides the current frame: the task, knowledge,
-  RAM-derived game state and short-term memory (`agent.Context`).
+  RAM-derived game state and short-term memory (`memory.Context`).
 - RAM-derived game state: the limited facts read from RAM that the model gets with a frame
   (`session.GameState`). A saved emulator state is a save state.
 - frame: an image in memory. screenshot: its saved PNG. tick: one emulated GBA frame; counts

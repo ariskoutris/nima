@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from nima.actions import Stop
-from nima.agent import Agent, ModelError, Turn
+from nima.agent import Agent
+from nima.memory import ModelError, Turn
 from nima.session import RealtimeSession
 
 if TYPE_CHECKING:

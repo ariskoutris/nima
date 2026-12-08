@@ -18,7 +18,7 @@ from nima.review import Review, ReviewError
 if TYPE_CHECKING:
     from emulator import Frame
     from nima.actions import Outcome
-    from nima.agent import Context, ModelError, Turn
+    from nima.memory import Context, ModelError, Turn
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
     from nima.task_queue import TaskStatus

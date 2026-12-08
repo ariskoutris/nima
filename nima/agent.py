@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from nima.actions import Action, GameAction, Stop
+from nima.actions import Stop
+from nima.memory import ModelError, ShortTermMemory, Turn
 
 if TYPE_CHECKING:
+    from nima.actions import GameAction
+    from nima.memory import MemoryEntry, Progress, ReviewInput
     from nima.model import Model
-    from nima.review import Review, Verdict
-    from nima.session import GameState, Observation, Transition
-
-MEMORY_TURNS = 5  # not yet tuned
+    from nima.session import Observation, Transition
 
 
 class Session(Protocol):
@@ -24,180 +22,88 @@ class Session(Protocol):
     def apply(self, action: GameAction) -> Transition: ...
 
 
-@dataclass(frozen=True)
-class MemoryEntry:
-    """An earlier turn and the task it served. Reasoning is None when the operator acted."""
-
-    observation: Observation
-    action: GameAction
-    reasoning: str | None
-    task: str
-
-
-@dataclass(frozen=True)
-class Progress:
-    """Where a task stands, as its latest review judged it: the summary, and the evidence for
-    each part of the task."""
-
-    task: str
-    verdict: Verdict
-    summary: str
-    evidence: str
-
-
-@dataclass(frozen=True)
-class Context:
-    """Everything the model gets besides the current frame."""
-
-    task: str
-    knowledge: str
-    memory: tuple[MemoryEntry, ...]
-    game_state: GameState  # with the current frame
-    notes: tuple[str, ...] = ()
-    progress: Progress | None = None  # of the current task
-    previous_task: Progress | None = None
-
-
-@dataclass(frozen=True)
-class Turn:
-    observation: Observation
-    context: Context
-    action: Action
-    reasoning: str
-    note: str | None  # the note this turn added: None for none, or a repeat of an earlier note
-
-
-@dataclass(frozen=True)
-class ModelError:
-    """A turn where the model call failed."""
-
-    observation: Observation
-    context: Context
-    message: str
-
-
 class Agent:
-    """Agent that interacts with the game to complete the given task.
-    Chooses actions with a model and keeps short-term memory, plus the task's turns for its
-    review. Recent turns outlast a task change, each labelled with the task it served. Notes and
-    the turns kept for the review last until the task's next review, whose progress takes their
-    place; progress belongs to one task."""
+    """Choose and apply game actions with a model and short-term memory."""
 
     def __init__(self, model: Model, knowledge: str = "") -> None:
         self._model = model
         self._knowledge = knowledge.strip()
-        self._task = ""
-        self._memory: deque[MemoryEntry] = deque(maxlen=MEMORY_TURNS)
-        self._notes: list[str] = []
-        self._turns: list[Turn] = []
-        self._progress: Progress | None = None
-        self._progress_is_last = False  # no turn of the task came after its progress
-        self._previous: Progress | None = None
+        self._memory = ShortTermMemory()
 
     @property
     def memory(self) -> tuple[MemoryEntry, ...]:
-        return tuple(self._memory)
+        return self._memory.entries
 
     @property
     def notes(self) -> tuple[str, ...]:
-        """The task's notes since its last review, oldest first; a note is never changed."""
-        return tuple(self._notes)
+        return self._memory.notes
 
     @property
     def progress(self) -> Progress | None:
-        """The current task's progress, from its latest review."""
-        return self._progress
+        return self._memory.progress
 
     @property
     def previous_task(self) -> Progress | None:
-        """The task before the current one, if a review came after its last turn."""
-        return self._previous
+        return self._memory.previous_task
 
     @property
     def turns(self) -> tuple[Turn, ...]:
-        """The task's turns since its last review, oldest first, for the next review."""
-        return tuple(self._turns)
+        return self._memory.turns
+
+    @property
+    def turn_number(self) -> int:
+        return self._memory.turn_number
 
     def set_task(self, task: str) -> None:
         """Start ``task`` unless it is already the current task."""
-        if task.strip() != self._task:
-            self.start_task(task)
+        self._memory.set_task(task)
 
     def start_task(self, task: str) -> None:
-        """Start ``task`` afresh, forgetting the notes, progress and turns of the task before it.
+        """Start ``task`` afresh, keeping recent turns and any review recorded last."""
+        self._memory.start_task(task)
 
-        Memory is kept. The previous task is the one before, if a review came after its last
-        turn.
-        """
-        self._previous = self._progress if self._progress_is_last else None
-        self._task = task.strip()
-        self._notes.clear()
-        self._turns.clear()
-        self._progress = None
-        self._progress_is_last = False
+    def reset(self) -> None:
+        """Forget recent turns, the task's turns and reviews; the task text is kept."""
+        self._memory.reset()
 
-    def record_review(self, task: str, review: Review) -> None:
-        """Keep a review of the current task as its progress, which takes the place of the notes
-        and turns it covered.
+    def review_input(self, final: Observation) -> ReviewInput:
+        """The current task's turns since its last review, for a review of them.
 
         Raises:
-            ValueError: when ``task`` is not the current task.
+            ValueError: when there are no such turns.
         """
-        if task.strip() != self._task:
-            raise ValueError(f"a review of {task!r} is not of the current task {self._task!r}")
-        self._progress = Progress(self._task, review.verdict, review.summary, review.evidence)
-        self._progress_is_last = True
-        self._notes.clear()
-        self._turns.clear()
+        return self._memory.review_input(final)
 
-    def clear_memory(self) -> None:
-        """Forget everything from before: memory, notes, progress, turns and reviews."""
-        self._memory.clear()
-        self._notes.clear()
-        self._turns.clear()
-        self._progress = self._previous = None
-        self._progress_is_last = False
+    def accept_review(self, input: ReviewInput, progress: Progress) -> None:
+        """Keep ``progress`` in place of the turns ``input`` covered.
+
+        Raises:
+            ValueError: when ``input`` is not of the current task's first pending turns.
+        """
+        self._memory.accept_review(input, progress)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""
-        if not self._task:
+        if not self._memory.task:
             raise ValueError("give the agent a task before it acts")
         observation = session.observe()
-        context = Context(self._task, self._knowledge, self.memory, observation.game_state,
-                          self.notes, self._progress, self._previous)
+        context = self._memory.context(self._knowledge, observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
             return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
-        # The model repeats a note when it forgets it already wrote it, sometimes changing only
-        # the case or the final period (seen in the guided notes runs).
-        note = reply.note
-        if note and _same(note) in map(_same, self._notes):
-            note = None
+        note = self._memory.accept_note(reply.note)
         turn = Turn(observation, context, reply.action, reply.reasoning, note)
         match reply.action:
             case Stop():
                 transition = None
             case action:
-                transition = self._apply(session, action, reply.reasoning)
-        if note:
-            self._notes.append(note)
-        self._turns.append(turn)
-        self._progress_is_last = False
+                transition = session.apply(action)
+        self._memory.record_turn(turn, transition)
         return turn, transition
 
     def manual(self, session: Session, action: GameAction) -> Transition:
         """Apply an operator's action."""
-        self._progress_is_last = False
-        return self._apply(session, action, None)
-
-    def _apply(self, session: Session, action: GameAction,
-               reasoning: str | None) -> Transition:
         transition = session.apply(action)
-        self._memory.append(MemoryEntry(transition.before, action, reasoning, self._task))
+        self._memory.record_manual(action, transition)
         return transition
-
-
-def _same(note: str) -> str:
-    """A note's text for spotting repeats: case and final punctuation ignored."""
-    return note.casefold().rstrip(" .!")

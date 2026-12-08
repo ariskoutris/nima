@@ -3,6 +3,7 @@ summary, verdict and findings."""
 
 import io
 import json
+from collections.abc import Sequence
 
 import pytest
 from fakes import FRAME, ScriptedReviewer
@@ -10,7 +11,7 @@ from fakes import FRAME, ScriptedReviewer
 from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
-from nima.agent import Context, Progress, Turn
+from nima.memory import Context, Progress, ReviewInput, Turn
 from nima.model import ChatSettings, image
 from nima.review import (
     MAX_SCREENSHOTS_PER_CALL,
@@ -39,6 +40,11 @@ ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
 def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
     observation = Observation(frame, "frames/000001.png", STATE)
     return Turn(observation, Context("Talk to Lombre", "", (), STATE), action, reasoning, note)
+
+
+def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
+                 previous_task: Progress | None = None) -> ReviewInput:
+    return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL)
 
 
 def frame(number: int) -> Frame:
@@ -98,7 +104,7 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     turns = [turn(frame=frame(1)), turn(frame=frame(2)),
              turn(note="Done: Lombre answered.", frame=frame(3)), turn(frame=frame(4)),
              turn("Done.", Stop("complete"), frame=frame(5))]
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", turns, FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input(turns))
     assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
                             (Finding("dialogue", "Lombre: 'Hello there.'", "around the pond",
                                      "frames/000001.png", (100, 100)),), (1, 3, 5))
@@ -134,12 +140,43 @@ def test_the_progress_comes_before_the_turns_since(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
                         "Talk: nothing shows it.")
-    ChatReviewer(SETTINGS).review("Talk to Lombre", [turn()], FINAL, progress=progress)
+    ChatReviewer(SETTINGS).review(review_input([turn()], progress=progress))
     content = sent[0]["messages"][1]["content"]
     assert content[0]["text"] == (
         "# Task\nTalk to Lombre\n\n# Progress so far\nReview (incomplete): Walked to Lombre.\n"
         "Parts of the task: Talk: nothing shows it.\n\n# Turns since")
     assert content[1]["text"] == "## Turn 1"
+
+
+def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    previous = Progress("Find Lombre", "complete", "Found Lombre by the pond.", "Lombre is here.")
+    progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
+                        "Talk: nothing shows it.")
+    input = review_input([turn(note="Done: Lombre answered.")], progress=progress,
+                         previous_task=previous)
+
+    ChatReviewer(SETTINGS).review(input)
+
+    assert sent[0]["messages"][1]["content"] == [
+        {"type": "text", "text": (
+            "# Task\nTalk to Lombre\n\n# Previous task\nFind Lombre\n"
+            "Review (complete): Found Lombre by the pond.\n\n# Progress so far\n"
+            "Review (incomplete): Walked to Lombre.\n"
+            "Parts of the task: Talk: nothing shows it.\n\n# Turns since"
+        )},
+        {"type": "text", "text": "## Turn 1"},
+        image(FRAME),
+        {"type": "text", "text": (
+            "Game state: player position (100, 100) pixels, facing down\n"
+            "Characters on screen, offset from you in pixels:\n"
+            "- Lombre: 16 down, facing up\n"
+            "Reasoning: Lombre is below.\nAction: A\nNote: Done: Lombre answered."
+        )},
+        {"type": "text", "text": "# Final screen"},
+        image(FINAL.frame),
+        {"type": "text", "text": "Game state: player position (100, 100) pixels, facing down"},
+    ]
 
 
 def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
@@ -148,7 +185,7 @@ def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
     answering(monkeypatch, ANSWER | {"findings": findings})
     second = Turn(Observation(FRAME, "frames/000002.png", GameState((120, 80), None, "up")),
                   Context("Talk to Lombre", "", (), STATE), PRESS_A, "On.", None)
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), second], FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input([turn(), second]))
     assert [(finding.screenshot, finding.position) for finding in result.findings] == [
         ("frames/000002.png", (120, 80)), (FINAL.screenshot, (100, 100))]
 
@@ -158,13 +195,13 @@ def test_a_finding_citing_no_turn_is_refused(monkeypatch, cited):
     findings = [{"kind": "other", "turn": cited, "where": "", "text": "A sign."}]
     answering(monkeypatch, ANSWER | {"findings": findings})
     with pytest.raises(ValueError, match="invalid finding"):
-        ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), turn()], FINAL)
+        ChatReviewer(SETTINGS).review(review_input([turn(), turn()]))
 
 
 def test_the_previous_task_comes_after_the_task(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
-    ChatReviewer(SETTINGS).review("Talk to Lombre", [turn()], FINAL, previous_task=previous)
+    ChatReviewer(SETTINGS).review(review_input([turn()], previous_task=previous))
     assert sent[0]["messages"][1]["content"][0]["text"] == (
         "# Task\nTalk to Lombre\n\n# Previous task\nLeave north\n"
         "Review (complete): Walked off the north edge.\n\n# Turns")
@@ -173,7 +210,7 @@ def test_the_previous_task_comes_after_the_task(monkeypatch):
 def test_no_turns_raise_without_a_request(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     with pytest.raises(ValueError, match="no turns"):
-        ChatReviewer(SETTINGS).review("Talk to Lombre", [], FINAL)
+        ChatReviewer(SETTINGS).review(review_input([]))
     assert sent == []
 
 
@@ -190,32 +227,32 @@ def test_no_turns_raise_without_a_request(monkeypatch):
 def test_invalid_reviews_raise(monkeypatch, change):
     answering(monkeypatch, {**ANSWER, **change})
     with pytest.raises(ValueError, match="invalid"):
-        ChatReviewer(SETTINGS).review("Talk to Lombre", [turn()], FINAL)
+        ChatReviewer(SETTINGS).review(review_input([turn()]))
 
 
 def test_a_failed_review_becomes_a_review_error():
     reviewer = ScriptedReviewer(error=TimeoutError("timed out"))
-    assert review(reviewer, "Talk to Lombre", [turn()], FINAL) == ReviewError(
-        "TimeoutError: timed out")
-    assert reviewer.reviews == [("Talk to Lombre", (turn(),), FINAL, None)]
+    input = review_input([turn()])
+    assert review(reviewer, input) == ReviewError("TimeoutError: timed out")
+    assert reviewer.reviews == [input]
 
 
 def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):
     answering(monkeypatch, ANSWER)
     reviewer = ChatReviewer(SETTINGS)
-    reviewer.review("Talk to Lombre", [turn()], FINAL)
+    reviewer.review(review_input([turn()]))
     [response] = reviewer.last_responses
     assert json.loads(response["choices"][0]["message"]["content"]) == ANSWER
     answering(monkeypatch, {**ANSWER, "verdict": "done"})
     with pytest.raises(ValueError, match="invalid verdict"):
-        reviewer.review("Talk to Lombre", [turn()], FINAL)
+        reviewer.review(review_input([turn()]))
     [failed] = reviewer.last_responses  # only the latest review's, kept when it fails
     assert json.loads(failed["choices"][0]["message"]["content"])["verdict"] == "done"
 
 
 def test_the_review_loads_screenshots_of_other_turns(monkeypatch):
     sent = responding(monkeypatch, loading({"turns": [4, 2]}), answered())
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(6)))
     assert result.shown_turns == (1, 2, 4, 6)
     *_, tool, shown = sent[1]["messages"]
     assert tool == {"role": "tool", "tool_call_id": "call-0",
@@ -228,7 +265,7 @@ def test_the_review_loads_screenshots_of_other_turns(monkeypatch):
 def test_turns_already_shown_are_not_sent_again(monkeypatch):
     sent = responding(monkeypatch, loading({"turns": [1, 2]}), loading({"turns": [2, 3]}),
                       answered())
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(6)))
     assert result.shown_turns == (1, 2, 3, 6)
     first, second = ([message["content"] for message in payload["messages"]
                       if message["role"] == "tool"][-1] for payload in sent[1:])
@@ -240,7 +277,7 @@ def test_turns_already_shown_are_not_sent_again(monkeypatch):
 
 def test_loading_only_shown_turns_sends_no_screenshots(monkeypatch):
     sent = responding(monkeypatch, loading({"turns": [6]}), answered())
-    ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(6), FINAL)
+    ChatReviewer(SETTINGS).review(review_input(numbered_turns(6)))
     assert sent[1]["messages"][-1] == {"role": "tool", "tool_call_id": "call-0",
                                        "content": "Already shown, so not sent again: turn 6."}
 
@@ -253,7 +290,7 @@ def test_invalid_screenshot_arguments_raise(monkeypatch, arguments):
     responding(monkeypatch, first)
     reviewer = ChatReviewer(SETTINGS)
     with pytest.raises(ValueError, match="screenshots"):
-        reviewer.review("Talk to Lombre", numbered_turns(6), FINAL)
+        reviewer.review(review_input(numbered_turns(6)))
     assert reviewer.last_responses == [first]
 
 
@@ -261,11 +298,11 @@ def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):
     count = MAX_SCREENSHOTS_PER_CALL + 3
     allowed = list(range(2, MAX_SCREENSHOTS_PER_CALL + 2))
     responding(monkeypatch, loading({"turns": [1, *allowed, count]}), answered())
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     assert result.shown_turns == (1, *allowed, count)  # turns 1 and the last were shown
     responding(monkeypatch, loading({"turns": [*allowed, count - 1]}))
     with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_CALL} new"):
-        ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+        ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
 
 
 def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatch):
@@ -274,15 +311,15 @@ def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatc
                for start in range(2, MAX_SCREENSHOTS_PER_REVIEW + 2, MAX_SCREENSHOTS_PER_CALL)]
     calls = [{"turns": batch} for batch in batches]
     responding(monkeypatch, loading(*calls), answered())
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
     responding(monkeypatch, loading(calls[0]), loading(calls[1]),
                loading(calls[2], {"turns": [count - 1]}))
     with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_REVIEW} in all"):
-        ChatReviewer(SETTINGS).review("Talk to Lombre", numbered_turns(count), FINAL)
+        ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
 
 
 def test_no_tool_is_offered_when_every_turn_was_shown(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    result = ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), turn()], FINAL)
+    result = ChatReviewer(SETTINGS).review(review_input([turn(), turn()]))
     assert "tools" not in sent[0] and result.shown_turns == (1, 2)

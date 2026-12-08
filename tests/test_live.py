@@ -13,7 +13,7 @@ from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 from emulator import Frame
 from nima import live
 from nima.actions import Press, Stop
-from nima.agent import Progress
+from nima.memory import Progress
 from nima.review import Finding
 from nima.session import Checkpoint
 
@@ -243,7 +243,8 @@ def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
     state = wait_until(run, lambda state: state["findings"] and idle(state))
     assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'", "where": "",
                                   "screenshot": "frames/000001.png", "position": None}]
-    [(task, turns, final, _)] = reviewer.reviews
+    [input] = reviewer.reviews
+    task, turns, final = input.task, input.turns, input.final
     assert task == "Find exit" and [type(turn.action) for turn in turns] == [Press, Stop]
     assert final.screenshot == f"frames/{len(list((run.output / 'frames').iterdir())) - 1:06d}.png"
     review_row = rows(run.output / "turns.jsonl")[-1]
@@ -273,8 +274,8 @@ def test_running_the_same_task_again_reviews_its_new_turns_with_its_progress(sta
         run.control({"task": "Find exit", "command": "start"})
         wait_until(run, lambda state, count=count: len(reviewer.reviews) == count and idle(state))
     progress = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
-    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 2]
-    assert [given for *_, given in reviewer.reviews] == [None, progress]
+    assert [len(input.turns) for input in reviewer.reviews] == [2, 2]
+    assert [input.progress for input in reviewer.reviews] == [None, progress]
     assert model.calls[-1][1].progress == progress
 
 
@@ -286,7 +287,7 @@ def test_turns_a_failed_review_was_given_go_to_the_next_review(start_run):
     reviewer.error = None
     run.control({"task": "Find exit", "command": "start"})
     wait_until(run, lambda state: len(reviewer.reviews) == 2 and idle(state))
-    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 4]
+    assert [len(input.turns) for input in reviewer.reviews] == [2, 4]
 
 
 def test_the_review_of_the_next_task_gets_the_previous_one(start_run):
@@ -295,7 +296,7 @@ def test_the_review_of_the_next_task_gets_the_previous_one(start_run):
     for count, task in enumerate(("Find exit", "Talk to Granbull"), 1):
         run.control({"task": task, "command": "start"})
         wait_until(run, lambda state, count=count: len(reviewer.reviews) == count and idle(state))
-    assert reviewer.previous_tasks == [
+    assert [input.previous_task for input in reviewer.reviews] == [
         None, Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")]
 
 

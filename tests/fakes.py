@@ -9,8 +9,9 @@ from typing import Callable, Sequence
 
 from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
+from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
-from nima.review import Finding, Review, Verdict
+from nima.review import Finding, Review
 from nima.session import HOLD_TICKS, RELEASE_TICKS, GameplaySession, perform
 
 FRAME = Frame(16, 16, bytes(16 * 16 * 4))
@@ -66,7 +67,7 @@ class ScriptedModel:
 
 class ScriptedReviewer:
     """Return a review with the next of ``verdicts`` (the last repeats), or raise ``error``, and
-    record each task, its turns and the final observation. With a ``gate``, each review sets
+    record each review input. With a ``gate``, each review sets
     ``entered`` and then waits for the gate."""
 
     def __init__(self, findings: Sequence[Finding] = (),
@@ -80,22 +81,20 @@ class ScriptedReviewer:
         self.error = error
         self.gate = gate
         self.entered = threading.Event()
-        self.reviews: list[tuple] = []
-        self.previous_tasks: list = []  # the previous task each review was given
+        self.reviews: list[ReviewInput] = []
 
-    def review(self, task, turns, final, *, progress=None, previous_task=None) -> Review:
-        self.reviews.append((task, tuple(turns), final, progress))
-        self.previous_tasks.append(previous_task)
+    def review(self, input: ReviewInput) -> Review:
+        self.reviews.append(input)
         self.entered.set()
         if self.gate is not None:
             assert self.gate.wait(2), "test gate was never released"
-        if not turns:
+        if not input.turns:
             raise ValueError("no turns to review")
         if self.error is not None:
             raise self.error
         verdict = self.verdicts[min(len(self.reviews), len(self.verdicts)) - 1]
         return Review("Scripted summary.", verdict, "Scripted evidence.", self.findings,
-                      tuple(range(1, len(turns) + 1)))
+                      tuple(range(1, len(input.turns) + 1)))
 
 
 def votes(*answers: bool) -> Callable[[], bool]:

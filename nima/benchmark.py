@@ -12,8 +12,9 @@ from pathlib import Path
 
 from emulator import GbaEmulator
 from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
-from nima.agent import MEMORY_TURNS, Agent
+from nima.agent import Agent
 from nima.attempt import play_attempt
+from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model, read_settings
 from nima.prompts import INSTRUCTIONS
 from nima.ram_state import GameRam, check_rom
@@ -187,20 +188,14 @@ class Reach:
         self._case = case
         self._grader = grader
         self._agent = agent
-        self._seen = 0  # the agent's turns at the last poll
-        self._earlier = 0  # turns already reviewed, which the agent no longer keeps
         self.turn: int | None = None
 
     def __call__(self) -> None:
-        count = len(self._agent.turns)
-        if count < self._seen:  # a review in between cleared the turns it covered
-            self._earlier += self._seen
-        self._seen = count
         success = self._grader.reached()
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.
         elif success and self.turn is None:
-            self.turn = self._earlier + count
+            self.turn = self._agent.turn_number
 
 
 def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
@@ -245,8 +240,9 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     (output / "states/final.sav").write_bytes(game.save_ram())
     reviewed = None  # a model error on the first turn leaves nothing to review
     if agent.turns:
-        reviewed = review(reviewer, case.task, agent.turns, session.last_observation)
-        log.record_review(case.task, reviewed)
+        input = agent.review_input(session.last_observation)
+        reviewed = review(reviewer, input)
+        log.record_review(input.task, reviewed)
     reached = reached_at is not None
     claimed = attempt.outcome == "complete"  # a stuck or invalid Stop gives up instead
     verdict = reviewed.verdict if isinstance(reviewed, Review) else None
