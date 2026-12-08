@@ -67,9 +67,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   next review, whose progress takes their place, and are cleared when the task changes and when
   the task queue starts a task.
 - review: the model request after a task stops, or after each attempt in
-  `task_queue.play_task`, that reads the task's progress and the turns since as text (game
-  state, reasoning, actions and notes) with screenshots of key turns (the first, those with a
-  note, the last) and the final screen, and may load the screenshots of other turns with a tool.
+  `task_queue.play_task`, that reads the previous task with its last review's verdict and
+  summary, the task's progress and the turns since as text (game state, reasoning, actions and
+  notes) with screenshots of key turns (the first, those with a note, the last) and the final
+  screen, and may load the screenshots of other turns with a tool.
   It returns a summary, evidence, a verdict and findings for the whole task (`Reviewer`,
   `ChatReviewer`).
 - progress: where a task stands as its latest review judged it: the summary, and the evidence

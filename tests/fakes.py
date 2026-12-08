@@ -81,9 +81,11 @@ class ScriptedReviewer:
         self.gate = gate
         self.entered = threading.Event()
         self.reviews: list[tuple] = []
+        self.previous_tasks: list = []  # the previous task each review was given
 
-    def review(self, task, turns, final, *, progress=None) -> Review:
+    def review(self, task, turns, final, *, progress=None, previous_task=None) -> Review:
         self.reviews.append((task, tuple(turns), final, progress))
+        self.previous_tasks.append(previous_task)
         self.entered.set()
         if self.gate is not None:
             assert self.gate.wait(2), "test gate was never released"

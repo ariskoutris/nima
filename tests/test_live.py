@@ -270,6 +270,16 @@ def test_turns_a_failed_review_was_given_go_to_the_next_review(start_run):
     assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 4]
 
 
+def test_the_review_of_the_next_task_gets_the_previous_one(start_run):
+    reviewer = ScriptedReviewer()
+    run, _ = start_run(ScriptedModel(stop=votes(True, True)), reviewer)
+    for count, task in enumerate(("Find exit", "Talk to Granbull"), 1):
+        run.control({"task": task, "command": "start"})
+        wait_until(run, lambda state, count=count: len(reviewer.reviews) == count and idle(state))
+    assert reviewer.previous_tasks == [
+        None, Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")]
+
+
 def test_a_failed_review_shows_its_error(start_run):
     run, _ = start_run(ScriptedModel(stop=votes(True)),
                        ScriptedReviewer(error=TimeoutError("timed out")))

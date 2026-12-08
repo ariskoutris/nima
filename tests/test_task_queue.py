@@ -137,11 +137,12 @@ def test_the_game_is_halted_during_the_review(tmp_path):
     scripted, steps = ScriptedReviewer(), []
 
     class SlowReviewer:
-        def review(self, task, turns, final, *, progress=None):
+        def review(self, task, turns, final, *, progress=None, previous_task=None):
             before = len(game.steps)
             time.sleep(0.05)
             steps.append((before, len(game.steps)))
-            return scripted.review(task, turns, final, progress=progress)
+            return scripted.review(task, turns, final, progress=progress,
+                                   previous_task=previous_task)
 
     play(tmp_path, ScriptedModel(["A"]), SlowReviewer(), game=game)
     assert steps and all(before == after for before, after in steps)
@@ -169,7 +170,8 @@ def test_read_tasks_takes_one_task_per_line_and_skips_blank_lines(tmp_path):
 
 def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_path):
     model = ScriptedModel(["A"], votes(False, True), notes=["Found: the exit is north."])
-    results = queue(tmp_path, model, ScriptedReviewer())
+    reviewer = ScriptedReviewer()
+    results = queue(tmp_path, model, reviewer)
     assert [(result.task, result.status) for result in results] == [
         ("Find exit", "done"), ("Talk to Granbull", "done")]
     assert [hand_off.attempt.number for result in results for hand_off in result.hand_offs] == [
@@ -177,8 +179,9 @@ def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_
     _, first_of_second_task, _ = model.calls[2]
     assert first_of_second_task.notes == ()
     assert [entry.task for entry in first_of_second_task.memory] == ["Find exit"]
-    assert first_of_second_task.previous_task == Progress(
-        "Find exit", "complete", "Scripted summary.", "Scripted evidence.")
+    previous = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
+    assert first_of_second_task.previous_task == previous
+    assert reviewer.previous_tasks == [None, previous]
     starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
     assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
 

@@ -264,7 +264,7 @@ class LiveRun:
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
         result = review(self._reviewer, task, self._agent.turns, final,
-                        progress=self._agent.progress)
+                        progress=self._agent.progress, previous_task=self._agent.previous_task)
         with self._condition:
             self._log.record_review(task, result)
             match result:

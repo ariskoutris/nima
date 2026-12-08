@@ -54,17 +54,17 @@ REVIEW_SCHEMA = {
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
-You review a player's turns on a task in a video game. You get the task, its progress as an \
-earlier review recorded it when there is one, and every turn since as text: the game state read \
-from the game (the names and positions of the characters on screen are exact), the player's \
-reasoning, which reports what it read on screen, its action and any note it wrote. Screenshots \
-come with a few key turns, and the final screen shows the game after the last action. Before \
-answering, call screenshots for the other turns whose screens you need, such as text the reasoning \
-only mentions or evidence for a part of the task. Your summary and evidence become the task's \
-progress, which the next attempt and review see in place of these turns: keep what the progress \
-you got records unless the turns since show it wrong, add what they show, including what the notes \
-record that is still needed, and refer to what was seen, never to turn numbers. Then answer with a \
-JSON object of these fields:
+You review a player's turns on a task in a video game. You get the task, the previous task with \
+its last review when there is one, the task's progress as an earlier review recorded it when there \
+is one, and every turn since as text: the game state read from the game (the names and positions \
+of the characters on screen are exact), the player's reasoning, which reports what it read on \
+screen, its action and any note it wrote. Screenshots come with a few key turns, and the final \
+screen shows the game after the last action. Before answering, call screenshots for the other \
+turns whose screens you need, such as text the reasoning only mentions or evidence for a part of \
+the task. Your summary and evidence become the task's progress, which the next attempt and review \
+see in place of these turns: keep what the progress you got records unless the turns since show it \
+wrong, add what they show, including what the notes record that is still needed, and refer to what \
+was seen, never to turn numbers. Then answer with a JSON object of these fields:
 - summary: what the player has done on the whole task, where it ended and, if the task isn't \
 done, what stands in the way.
 - evidence: for each part of the task, whether it is done and what on screen or in the game state \
@@ -78,12 +78,12 @@ what, as quoted; location: where a named character or place is, relative to name
 mechanic: how the game responded to an action, only when the turns show it clearly; other: other \
 on-screen text, such as menu choices or prices. Name characters only as the game state names them. \
 Leave out the player's progress, plans and guesses. Findings come only from the turns and the \
-final screen given here, not from the progress. Each finding also gives turn: the number of the \
-first turn whose screen or game state shows it (a turn's screen is the one before its action, so \
-what an action brings up shows on the next turn), 0 for the final screen only when the final \
-screen itself shows it; and where: the most specific place you are sure the finding applies to, \
-made as general as it needs to be to stay true ("around the harbour town", "north of the harbour \
-town"), or "" when you have no place in mind."""
+final screen given here, not from the progress or the previous task. Each finding also gives turn: \
+the number of the first turn whose screen or game state shows it (a turn's screen is the one \
+before its action, so what an action brings up shows on the next turn), 0 for the final screen \
+only when the final screen itself shows it; and where: the most specific place you are sure the \
+finding applies to, made as general as it needs to be to stay true ("around the harbour town", \
+"north of the harbour town"), or "" when you have no place in mind."""
 
 
 @dataclass(frozen=True)
@@ -125,9 +125,11 @@ class Reviewer(Protocol):
     """Judge a task's turns and find facts about the game in them."""
 
     def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
-               progress: Progress | None = None) -> Review:
+               progress: Progress | None = None,
+               previous_task: Progress | None = None) -> Review:
         """Review the turns since ``progress``, the task's latest review if any; ``final`` is the
-        game after the last of them. The answer covers the whole task.
+        game after the last of them, and ``previous_task`` the task before with its last review.
+        The answer covers the whole task.
 
         Raises:
             Exception: when there are no turns, the answer is missing or invalid, or a tool
@@ -137,10 +139,12 @@ class Reviewer(Protocol):
 
 
 def review(reviewer: Reviewer, task: str, turns: Sequence[Turn], final: Observation, *,
-           progress: Progress | None = None) -> Review | ReviewError:
+           progress: Progress | None = None,
+           previous_task: Progress | None = None) -> Review | ReviewError:
     """Review the turns since ``progress``, converting a failure into a ReviewError."""
     try:
-        return reviewer.review(task, turns, final, progress=progress)
+        return reviewer.review(task, turns, final, progress=progress,
+                               previous_task=previous_task)
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
 
@@ -222,7 +226,8 @@ class ChatReviewer:
         self.last_responses: list[dict] = []
 
     def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
-               progress: Progress | None = None) -> Review:
+               progress: Progress | None = None,
+               previous_task: Progress | None = None) -> Review:
         self.last_responses = []
         if not turns:
             raise ValueError("no turns to review")
@@ -231,7 +236,8 @@ class ChatReviewer:
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
         answer = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                     _content(task, progress, turns, final, key_turns), REVIEW_SCHEMA, tools,
+                     _content(task, previous_task, progress, turns, final, key_turns),
+                     REVIEW_SCHEMA, tools,
                      self.last_responses).answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
@@ -265,12 +271,17 @@ def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str
                    shown.screenshot, shown.game_state.position)
 
 
-def _content(task: str, progress: Progress | None, turns: Sequence[Turn], final: Observation,
-             key_turns: Sequence[int]) -> list[dict]:
+def _content(task: str, previous_task: Progress | None, progress: Progress | None,
+             turns: Sequence[Turn], final: Observation, key_turns: Sequence[int]) -> list[dict]:
     text = f"# Task\n{task}"
+    if previous_task is not None:
+        text += (f"\n\n# Previous task\n{previous_task.task}\n"
+                 f"Review ({previous_task.verdict}): {previous_task.summary}")
     if progress is not None:
         text += (f"\n\n# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
                  f"Parts of the task: {progress.evidence}\n\n# Turns since")
+    elif previous_task is not None:
+        text += "\n\n# Turns"
     content = [{"type": "text", "text": text}]
     for number, turn in enumerate(turns, 1):
         content.append({"type": "text", "text": f"## Turn {number}"})

@@ -161,6 +161,15 @@ def test_a_finding_citing_no_turn_is_refused(monkeypatch, cited):
         ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), turn()], FINAL)
 
 
+def test_the_previous_task_comes_after_the_task(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
+    ChatReviewer(SETTINGS).review("Talk to Lombre", [turn()], FINAL, previous_task=previous)
+    assert sent[0]["messages"][1]["content"][0]["text"] == (
+        "# Task\nTalk to Lombre\n\n# Previous task\nLeave north\n"
+        "Review (complete): Walked off the north edge.\n\n# Turns")
+
+
 def test_no_turns_raise_without_a_request(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     with pytest.raises(ValueError, match="no turns"):

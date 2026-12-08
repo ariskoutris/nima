@@ -109,6 +109,11 @@ class Agent:
         return self._progress
 
     @property
+    def previous_task(self) -> Progress | None:
+        """The task before the current one, if a review came after its last turn."""
+        return self._previous
+
+    @property
     def turns(self) -> tuple[Turn, ...]:
         """The task's turns since its last review, oldest first, for the next review."""
         return tuple(self._turns)

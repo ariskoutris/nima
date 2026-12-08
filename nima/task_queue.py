@@ -83,7 +83,7 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
         reviewed = None  # a model error on the attempt's first turn leaves nothing new
         if attempt.turns:
             reviewed = review(reviewer, task, agent.turns, session.last_observation,
-                              progress=agent.progress)
+                              progress=agent.progress, previous_task=agent.previous_task)
             log.record_review(task, reviewed)
             if isinstance(reviewed, Review):
                 agent.record_review(task, reviewed)
