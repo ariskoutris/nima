@@ -263,7 +263,8 @@ class LiveRun:
 
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
-        result = review_turns(self._agent, self._reviewer, self._log, final, lock=self._condition)
+        result = review_turns(self._agent, self._reviewer, self._log, final, None,
+                              lock=self._condition)
         with self._condition:
             match result:
                 case ReviewError(message):

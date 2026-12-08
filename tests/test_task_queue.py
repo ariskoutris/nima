@@ -139,6 +139,13 @@ def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
     assert (first.progress, second.progress) == (None, progress)
 
 
+def test_reviews_record_the_attempt_they_follow(tmp_path: Path) -> None:
+    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
+    _, log, agent, session = setup(tmp_path, ScriptedModel(["A"]))
+    play_task(agent, session, log, reviewer, "Find exit", iter([4, 9]), limit=2)
+    assert [row["attempt"] for row in logged(tmp_path) if row["event"] == "review"] == [4, 9]
+
+
 def test_a_failed_review_ends_the_task(tmp_path):
     result, _ = play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(error=RuntimeError("x")))
     assert result.status == "error" and len(result.hand_offs) == 1

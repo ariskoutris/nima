@@ -112,7 +112,8 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
                    round(time.monotonic() - started, 2))
 
 
-def review_turns(agent: Agent, reviewer: Reviewer, log: RunLog, final: Observation, *,
+def review_turns(agent: Agent, reviewer: Reviewer, log: RunLog, final: Observation,
+                 attempt: int | None, *,
                  lock: AbstractContextManager[object] | None = None) -> Review | ReviewError:
     """Review the agent's turns since its last review, log the result and, on success, keep
     it as the task's progress. ``lock`` is held while logging and updating memory, not while
@@ -120,7 +121,7 @@ def review_turns(agent: Agent, reviewer: Reviewer, log: RunLog, final: Observati
     input = agent.review_input(final)
     result = review(reviewer, input)
     with lock or nullcontext():
-        log.record_review(input.task, result)
+        log.record_review(input.task, result, attempt)
         if isinstance(result, Review):
             agent.accept_review(input, result.progress(input.task))
     return result
@@ -168,7 +169,7 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
         session.save_state(f"attempt-{attempt.number:04d}.state")
         reviewed = None  # a model error on the attempt's first turn leaves nothing new
         if attempt.turns:
-            reviewed = review_turns(agent, reviewer, log, session.last_observation)
+            reviewed = review_turns(agent, reviewer, log, session.last_observation, attempt.number)
         hand_offs.append(HandOff(attempt, reviewed))
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)

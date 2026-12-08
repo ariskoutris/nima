@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 29  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 30  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -137,15 +137,16 @@ class RunLog:
         """Record how a task played in attempts ended: done, stopped, capped or error."""
         self._write("task_end", {"task": task, "status": status})
 
-    def record_review(self, task: str, result: Review | ReviewError) -> None:
-        """Record the review of a task's turns, or why it failed."""
+    def record_review(self, task: str, result: Review | ReviewError, attempt: int | None) -> None:
+        """Record the review of a task's turns, or why it failed, with the attempt it follows
+        (None in live, which has no attempts)."""
         match result:
             case ReviewError(message):
-                self._write("review", {"task": task, "error": message, "summary": None,
-                                       "verdict": None, "evidence": None, "findings": None,
-                                       "shown_turns": None})
+                self._write("review", {"task": task, "attempt": attempt, "error": message,
+                                       "summary": None, "verdict": None, "evidence": None,
+                                       "findings": None, "shown_turns": None})
             case Review():
-                self._write("review", {"task": task, "error": None,
+                self._write("review", {"task": task, "attempt": attempt, "error": None,
                                        **dataclasses.asdict(result)})
             case _:
                 raise TypeError(f"not a review: {result!r}")
