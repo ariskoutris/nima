@@ -340,10 +340,7 @@ def report(results: list[dict], output: Path) -> None:
                      f"{row['seconds']} |")
     lines += ["", "The hidden grader measures reach independently from the model's stop.",
               "The review's verdict agrees when it calls the case complete exactly when the "
-              "grader saw it reached.",
-              f"Each turn is one request with up to {MEMORY_TURNS} earlier screenshots, so "
-              "latency is not comparable with format 7 reports, which sent two screenshots and "
-              "made a separate completion request.", ""]
+              "grader saw it reached.", ""]
     (output / "report.md").write_text("\n".join(lines))
 
 
