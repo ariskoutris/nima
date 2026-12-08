@@ -7,18 +7,11 @@ import pytest
 from fakes import FRAME
 
 from emulator import Frame
-from nima import model
+from nima import chat
 from nima.actions import Press, Stop
+from nima.chat import ChatSettings, internal_reasoning, read_settings, scaled, token_usage
 from nima.memory import Context, MemoryEntry, Progress
-from nima.model import (
-    ChatModel,
-    ChatSettings,
-    Reply,
-    internal_reasoning,
-    read_settings,
-    scaled,
-    token_usage,
-)
+from nima.model import ChatModel, Reply
 from nima.prompts import INSTRUCTIONS
 from nima.session import Character, GameState, Observation
 
@@ -42,7 +35,7 @@ def answering(monkeypatch, *responses):
         return io.BytesIO(json.dumps(next(replies)).encode())
 
     monkeypatch.setenv("TEST_KEY", "secret")
-    monkeypatch.setattr(model, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat, "urlopen", fake_urlopen)
     return sent
 
 

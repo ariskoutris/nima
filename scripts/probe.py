@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from nima.benchmark import CASES  # noqa: E402 (needs ROOT on sys.path)
-from nima.model import read_settings  # noqa: E402
+from nima.chat import read_settings  # noqa: E402
 
 GAME_FACTS = ROOT / "nima/knowledge/game-facts.md"
 VARIANTS = {"baseline": None, "facts": GAME_FACTS}  # variant → knowledge file

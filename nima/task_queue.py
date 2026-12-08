@@ -16,7 +16,8 @@ from emulator import GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.agent import Agent
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Attempt, HandOff, TaskResult, play_task
-from nima.model import ChatModel, read_settings
+from nima.chat import read_settings
+from nima.model import ChatModel
 from nima.ram_state import check_rom
 from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import RunLog

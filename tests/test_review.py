@@ -9,10 +9,10 @@ import pytest
 from fakes import FRAME, ScriptedReviewer
 
 from emulator import Frame
-from nima import model
+from nima import chat
 from nima.actions import Press, Stop
+from nima.chat import ChatSettings, image
 from nima.memory import Context, Progress, ReviewInput, Turn
-from nima.model import ChatSettings, image
 from nima.review import (
     MAX_SCREENSHOTS_PER_CALL,
     MAX_SCREENSHOTS_PER_REVIEW,
@@ -67,7 +67,7 @@ def answering(monkeypatch, answer):
             "content": json.dumps(answer)}}]}).encode())
 
     monkeypatch.setenv("TEST_KEY", "secret")
-    monkeypatch.setattr(model, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat, "urlopen", fake_urlopen)
     return sent
 
 
@@ -81,7 +81,7 @@ def responding(monkeypatch, *responses):
         return io.BytesIO(json.dumps(next(replies)).encode())
 
     monkeypatch.setenv("TEST_KEY", "secret")
-    monkeypatch.setattr(model, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat, "urlopen", fake_urlopen)
     return sent
 
 

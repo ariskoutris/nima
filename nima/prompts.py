@@ -1,4 +1,11 @@
-"""Model-facing wording: the instructions and the actions."""
+"""Model-facing instructions, action descriptions and game state wording."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from nima.session import GameState
 
 INSTRUCTIONS = """\
 You play a video game. Each turn you get a task; once your earlier turns on it have been \
@@ -60,3 +67,41 @@ ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
     "STOP_STUCK": "end the task because you are stuck",
     "STOP_INVALID": "end the task because it is wrong or pointless",
 }
+
+
+def describe(state: GameState) -> str:
+    """Describe a game state in one line, leaving out what isn't known."""
+    parts = []
+    if state.position is not None:
+        parts.append(f"player position {state.position} pixels")
+    if state.tile is not None:
+        parts.append(f"player tile {state.tile}")
+    if state.direction is not None:
+        parts.append(f"facing {state.direction}")
+    return ", ".join(parts) or "unknown"
+
+
+def nearby(state: GameState) -> list[str]:
+    """Describe each on-screen character by its offset from the player."""
+    if state.position is None or not state.characters:
+        return []
+    # Without the unit the model sometimes read offsets as tiles ("1 right, 2 up").
+    lines = ["Characters on screen, offset from you in pixels:"]
+    for character in state.characters:
+        offset = ", ".join(part for part in (
+            _offset(character.position[0] - state.position[0], "right", "left"),
+            _offset(character.position[1] - state.position[1], "down", "up")) if part)
+        lines.append(f"- {character.name}: {offset or 'same position'}, "
+                     f"facing {character.direction}")
+    return lines
+
+
+def _offset(distance: int, positive: str, negative: str) -> str:
+    if distance == 0:
+        return ""
+    return f"{abs(distance)} {positive if distance > 0 else negative}"
+
+
+def one_line(text: str) -> str:
+    """Collapse whitespace, newlines included, to single spaces."""
+    return " ".join(text.split())

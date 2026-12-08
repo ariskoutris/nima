@@ -6,8 +6,8 @@ import json
 import pytest
 from fakes import FRAME
 
-from nima import model
-from nima.model import ChatSettings, image
+from nima import chat
+from nima.chat import ChatSettings, image
 from nima.tools import MAX_TOOL_ROUNDS, Tool, ToolAnswer, ToolResult, ask
 
 SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY", 512,
@@ -27,7 +27,7 @@ def endpoint(monkeypatch, *responses):
         return io.BytesIO(json.dumps(next(replies)).encode())
 
     monkeypatch.setenv("TEST_KEY", "secret")
-    monkeypatch.setattr(model, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat, "urlopen", fake_urlopen)
     return sent
 
 

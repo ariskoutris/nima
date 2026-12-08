@@ -19,8 +19,9 @@ from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actions import GAME_ACTIONS, GameAction, Stop
 from nima.agent import Agent
 from nima.attempt import review_turns, take_turn
+from nima.chat import read_settings
 from nima.memory import ModelError, Turn
-from nima.model import ChatModel, Model, read_settings
+from nima.model import ChatModel, Model
 from nima.ram_state import check_rom
 from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError
 from nima.run_log import RunLog

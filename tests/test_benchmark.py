@@ -32,7 +32,7 @@ from nima.benchmark import (
     run_case,
     run_chain,
 )
-from nima.model import ChatSettings
+from nima.chat import ChatSettings
 from nima.ram_state import GameRam
 from nima.review import Finding
 from nima.run_log import FORMAT_VERSION

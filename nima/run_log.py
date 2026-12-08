@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
 
 from nima.actions import GameAction, Stop, to_json
-from nima.model import internal_reasoning, token_usage
+from nima.chat import internal_reasoning, token_usage
 from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:

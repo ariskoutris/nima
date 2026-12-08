@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from nima.model import ChatSettings, conversation, decode, first_choice, image, post
+from nima.chat import ChatSettings, conversation, decode, first_choice, image, post
 
 if TYPE_CHECKING:
     from emulator import Frame

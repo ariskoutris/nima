@@ -8,15 +8,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, Protocol, get_args
 
 from nima.actions import name
+from nima.chat import ChatSettings, api_key, image
 from nima.memory import Progress, ReviewInput, Turn, Verdict
-from nima.model import (
-    ChatSettings,
-    api_key,
-    describe,
-    image,
-    nearby,
-    one_line,
-)
+from nima.prompts import describe, nearby, one_line
 from nima.tools import Tool, ToolResult, ask
 
 if TYPE_CHECKING:
