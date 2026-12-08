@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from nima.session import Observation, Transition
     from nima.task_queue import TaskStatus
 
-FORMAT_VERSION = 27  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 28  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 Ending = Literal["stop", "limit", "model_error"]  # how an attempt ended

@@ -217,11 +217,13 @@ def test_stop_pauses_with_its_outcome_without_pressing(start_run):
 
 
 def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
-    reviewer = ScriptedReviewer([Finding("dialogue", "Kecleon: 'Welcome!'")])
+    reviewer = ScriptedReviewer([Finding("dialogue", "Kecleon: 'Welcome!'", "",
+                                         "frames/000001.png", None)])
     run, _ = start_run(ScriptedModel(stop=votes(False, True)), reviewer)
     run.control({"task": "Find exit", "command": "start"})
     state = wait_until(run, lambda state: state["findings"] and idle(state))
-    assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'"}]
+    assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'", "where": "",
+                                  "screenshot": "frames/000001.png", "position": None}]
     [(task, turns, final, _)] = reviewer.reviews
     assert task == "Find exit" and [type(turn.action) for turn in turns] == [Press, Stop]
     assert final.screenshot == f"frames/{len(list((run.output / 'frames').iterdir())) - 1:06d}.png"

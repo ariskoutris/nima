@@ -169,11 +169,16 @@ def test_a_review_row_needs_a_review_or_its_error(tmp_path):
 
 def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    finding = Finding("location", "The door is north.", "around the hall", "frames/000003.png",
+                      (16, 32))
     log.record_review("Find exit", Review("Left the room.", "complete", "Turn 3 shows the door.",
-                                          (Finding("location", "The door is north."),), (1, 3)))
+                                          (finding,), (1, 3)))
     log.record_review("Find exit", ReviewError("TimeoutError: timed out"))
     reviewed, failed = turns(tmp_path)
     assert {"summary": "Left the room.", "verdict": "complete", "shown_turns": [1, 3],
             "error": None}.items() <= reviewed.items()
+    assert reviewed["findings"] == [{"kind": "location", "text": "The door is north.",
+                                     "where": "around the hall",
+                                     "screenshot": "frames/000003.png", "position": [16, 32]}]
     assert {"error": "TimeoutError: timed out", "shown_turns": None,
             "findings": None}.items() <= failed.items()

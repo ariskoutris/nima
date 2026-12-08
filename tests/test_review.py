@@ -32,7 +32,8 @@ FINAL = Observation(FRAME, "frames/000009.png", GameState((100, 100), None, "dow
 PRESS_A = Press("A")
 ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
           "verdict": "complete",
-          "findings": [{"kind": "dialogue", "text": " Lombre: 'Hello\n there.' "}]}
+          "findings": [{"kind": "dialogue", "turn": 1, "where": " around the pond ",
+                        "text": " Lombre: 'Hello\n there.' "}]}
 
 
 def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
@@ -99,7 +100,8 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
              turn("Done.", Stop("complete"), frame=frame(5))]
     result = ChatReviewer(SETTINGS).review("Talk to Lombre", turns, FINAL)
     assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
-                            (Finding("dialogue", "Lombre: 'Hello there.'"),), (1, 3, 5))
+                            (Finding("dialogue", "Lombre: 'Hello there.'", "around the pond",
+                                     "frames/000001.png", (100, 100)),), (1, 3, 5))
     [payload] = sent
     assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
     [tool] = payload["tools"]
@@ -138,6 +140,25 @@ def test_the_progress_comes_before_the_turns_since(monkeypatch):
         "# Task\nTalk to Lombre\n\n# Progress so far\nReview (incomplete): Walked to Lombre.\n"
         "Parts of the task: Talk: nothing shows it.\n\n# Turns since")
     assert content[1]["text"] == "## Turn 1"
+
+
+def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
+    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign."},
+                {"kind": "other", "turn": 0, "where": "", "text": "A menu."}]
+    answering(monkeypatch, ANSWER | {"findings": findings})
+    second = Turn(Observation(FRAME, "frames/000002.png", GameState((120, 80), None, "up")),
+                  Context("Talk to Lombre", "", (), STATE), PRESS_A, "On.", None)
+    result = ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), second], FINAL)
+    assert [(finding.screenshot, finding.position) for finding in result.findings] == [
+        ("frames/000002.png", (120, 80)), (FINAL.screenshot, (100, 100))]
+
+
+@pytest.mark.parametrize("cited", [3, -1, "1"])
+def test_a_finding_citing_no_turn_is_refused(monkeypatch, cited):
+    findings = [{"kind": "other", "turn": cited, "where": "", "text": "A sign."}]
+    answering(monkeypatch, ANSWER | {"findings": findings})
+    with pytest.raises(ValueError, match="invalid finding"):
+        ChatReviewer(SETTINGS).review("Talk to Lombre", [turn(), turn()], FINAL)
 
 
 def test_no_turns_raise_without_a_request(monkeypatch):

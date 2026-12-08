@@ -403,7 +403,8 @@
         ? list(notes, note => [note])
         : element('div', 'Notes the agent keeps during the task will appear here.', 'muted'));
       $('findings').replaceChildren(findings.length
-        ? list(findings, finding => [element('span', `(${finding.kind}) `, 'entry-label'), finding.text])
+        ? list(findings, finding => [element('span', `(${finding.kind}) `, 'entry-label'),
+            finding.where ? `${finding.text} [${finding.where}]` : finding.text])
         : element('div', 'Facts about the game found in a task\'s turns will appear here when it stops.', 'muted'));
     }
 

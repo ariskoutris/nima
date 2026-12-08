@@ -42,9 +42,12 @@ REVIEW_SCHEMA = {
         "verdict": {"type": "string", "enum": list(VERDICTS)},
         "findings": {"type": "array", "items": {
             "type": "object",
+            # Key order makes the model name the turn and the place before the fact.
             "properties": {"kind": {"type": "string", "enum": list(FINDING_KINDS)},
+                           "turn": {"type": "integer"},
+                           "where": {"type": "string"},
                            "text": {"type": "string"}},
-            "required": ["kind", "text"],
+            "required": ["kind", "turn", "where", "text"],
             "additionalProperties": False}}},
     "required": ["summary", "evidence", "verdict", "findings"],
     "additionalProperties": False,
@@ -70,19 +73,31 @@ screenshots and game state show counts, and so does what the reasoning reports r
 the player's conclusions and its claim that the task is done are not evidence.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
-- findings: facts about the game a later player could use, each standing alone. dialogue: who \
-said what, as quoted; location: where a named character or place is, relative to named \
-landmarks; mechanic: how the game responded to an action, only when the turns show it clearly; \
-other: other on-screen text, such as menu choices or prices. Name characters only as the game \
-state names them. Leave out the player's progress, plans and guesses."""
+- findings: facts about the game a later player could use, each standing alone. dialogue: who said \
+what, as quoted; location: where a named character or place is, relative to named landmarks; \
+mechanic: how the game responded to an action, only when the turns show it clearly; other: other \
+on-screen text, such as menu choices or prices. Name characters only as the game state names them. \
+Leave out the player's progress, plans and guesses. Findings come only from the turns and the \
+final screen given here, not from the progress. Each finding also gives turn: the number of the \
+first turn whose screen or game state shows it (a turn's screen is the one before its action, so \
+what an action brings up shows on the next turn), 0 for the final screen only when the final \
+screen itself shows it; and where: the most specific place you are sure the finding applies to, \
+made as general as it needs to be to stay true ("around the harbour town", "north of the harbour \
+town"), or "" when you have no place in mind."""
 
 
 @dataclass(frozen=True)
 class Finding:
-    """A fact about the game, written to stand alone."""
+    """A fact about the game, written to stand alone, with where it applies as far as the review
+    is sure and the screen that shows it."""
 
     kind: FindingKind
     text: str
+    where: str  # "" when the review has no place in mind
+    # The screenshot of the turn that shows it, or of the final screen. A turn's screenshot finds
+    # its row in the run log, which names the task, attempt and turn.
+    screenshot: str
+    position: tuple[int, int] | None  # the player's, on that screen
 
 
 @dataclass(frozen=True)
@@ -227,7 +242,7 @@ class ChatReviewer:
         if not isinstance(answer["findings"], list):
             raise ValueError(f"{model} returned invalid findings: {answer['findings']!r}")
         return Review(summary, answer["verdict"], evidence,
-                      tuple(_finding(item, model) for item in answer["findings"]),
+                      tuple(_finding(item, turns, final, model) for item in answer["findings"]),
                       screenshots.shown)
 
 
@@ -237,12 +252,17 @@ def _text(value: object, field: str, model: str) -> str:
     return value.strip()
 
 
-def _finding(item: object, model: str) -> Finding:
-    if (not isinstance(item, dict) or item.keys() != {"kind", "text"}
+def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str) -> Finding:
+    """A finding from the answer, with the screen of the turn it cites; turn 0 is the final
+    screen."""
+    if (not isinstance(item, dict) or item.keys() != {"kind", "turn", "where", "text"}
             or item["kind"] not in FINDING_KINDS or not isinstance(item["text"], str)
-            or not item["text"].strip()):
+            or not item["text"].strip() or not isinstance(item["where"], str)
+            or type(item["turn"]) is not int or not 0 <= item["turn"] <= len(turns)):
         raise ValueError(f"{model} returned an invalid finding: {item!r}")
-    return Finding(item["kind"], one_line(item["text"]))
+    shown = turns[item["turn"] - 1].observation if item["turn"] else final
+    return Finding(item["kind"], one_line(item["text"]), one_line(item["where"]),
+                   shown.screenshot, shown.game_state.position)
 
 
 def _content(task: str, progress: Progress | None, turns: Sequence[Turn], final: Observation,

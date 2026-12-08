@@ -253,7 +253,8 @@ def test_dialogue_reach_and_stop_are_separate(town):
 def test_each_case_reviews_its_turns_after_the_attempt(town):
     game, seeds, output = town
     case = next(case for case in CASES if case.id == "face_npc_talk")
-    reviewer = ScriptedReviewer([Finding("dialogue", "Lombre: 'Hello.'")])
+    reviewer = ScriptedReviewer([Finding("dialogue", "Lombre: 'Hello.'", "", "frames/000001.png",
+                                         None)])
     result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
                       output / "reviewed")
     [(task, turns, final, _)] = reviewer.reviews
@@ -263,7 +264,8 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     assert result["review_error"] is None
     assert result["verdict"] == "complete" and result["verdict_agrees"]
     assert {"event": "review", "error": None, "verdict": "complete",
-            "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'"}]}.items() <= (
+            "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'", "where": "",
+                          "screenshot": "frames/000001.png", "position": None}]}.items() <= (
         log[-1].items())
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
