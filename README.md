@@ -10,11 +10,15 @@ The agent is given a task and operates in a simple loop:
 
 1. Observe the current game state, consisting of the frame and information derived from RAM (e.g. player position).
 2. Think about what to do next to complete the task.
-3. Choose an action: press a button, wait, or stop and mark the task as complete or failed.
+3. Choose an action: press a button, wait, or stop the task as complete, stuck or no longer valid.
 
-To keep the model's context small, only the five most recent turns are kept in memory. To preserve information that is useful in the long term (e.g. completed parts of a task, failed attempts, useful dialogue), the agent maintains a notepad that it can write to each turn. It can then refer to this notepad in later turns.
+The game keeps running while the model thinks, as it would for a human player.
 
-[WIP] A higher-level orchestrator prioritizes and assigns tasks and reconciles the agent’s notepad entries into long-term memory. This higher level function is necessary to act autonomously for hours, to make decisions informed by past experience and to choose what to explore next.
+To keep the model's context small, only the five most recent turns are kept in memory.
+
+When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and judges whether the task is really done. Its summary becomes the task's progress, which the agent sees on later turns so it can resume where it left off. The review also records facts about the game it saw, for long-term memory.
+
+[WIP] A higher-level orchestrator prioritizes and assigns tasks and turns the reviews' findings into long-term memory. This higher level function is necessary to act autonomously for hours, to make decisions informed by past experience and to choose what to explore next.
 
 ## Setup
 
