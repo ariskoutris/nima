@@ -62,21 +62,29 @@ One term per concept in code, prompts, log fields, flags and docs:
 - note: one line the model adds when it learns something that stays true and needed for the
   task, starting with its kind: Done (a part finished), Failed (an attempt that didn't work),
   Wrong (a belief proved false) or Found (where something still needed is). The current state
-  and next steps belong in the reasoning. Notes are never changed or removed; a repeat of an
-  earlier note, ignoring case and the final period, is dropped. Notes are cleared when the task changes and when the task queue starts a task.
+  and next steps belong in the reasoning. Notes are never changed; a repeat of a note since the
+  last review, ignoring case and the final period, is dropped. Notes last until the task's
+  next review, whose progress takes their place, and are cleared when the task changes and when
+  the task queue starts a task.
 - review: the model request after a task stops, or after each attempt in
-  `task_queue.play_task`, that reads the task's turns as text (game state,
-  reasoning, actions and notes) with screenshots of key turns (the first, those with a note, the
-  last) and the final screen, and may load the screenshots of other turns with a tool. It
-  returns a summary, a verdict and findings (`Reviewer`, `ChatReviewer`).
+  `task_queue.play_task`, that reads the task's progress and the turns since as text (game
+  state, reasoning, actions and notes) with screenshots of key turns (the first, those with a
+  note, the last) and the final screen, and may load the screenshots of other turns with a tool.
+  It returns a summary, evidence, a verdict and findings for the whole task (`Reviewer`,
+  `ChatReviewer`).
+- progress: where a task stands as its latest review judged it: the summary, and the evidence
+  for each part of the task, written without turn numbers (`agent.Progress`). The model sees it
+  on later turns of the task in place of the notes and turns it covers; the next review gets it
+  with only the turns since and rewrites it whole. It is cleared when the task changes.
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
-  evidence from the turns shows every part done; the agent's claim is not evidence.
+  evidence from the turns or the progress shows every part done; the agent's claim is not
+  evidence.
 - finding: a standalone fact about the game recorded by the review of a task's turns, with a
   kind (dialogue, location, mechanic or other). Findings are for long-term memory and are never
   shown to the model during the task.
-- short-term memory: recent reasoning, observations and turns, plus the notes and information
-  retrieved for the current task and the previous task with its last review's verdict and
-  summary. Recent turns outlast a task change, each labelled with the task it served. Reasoning
+- short-term memory: recent reasoning, observations and turns, plus the notes, progress and
+  information retrieved for the current task and the previous task with its last review's
+  verdict and summary. Recent turns outlast a task change, each labelled with the task it served. Reasoning
   is shown only with its turn; a lasting fact later turns need goes into a note.
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
   during play. The agent draws on it to plan new tasks, judge which are feasible and prioritize;
@@ -99,10 +107,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   its run directory, which its log rows carry. limit: an attempt's action budget, a case's own in
   the benchmark. The runner records how an attempt ended (stop, limit or model error); the agent
   is never told its limit.
-- hand-off: an attempt in `task_queue.play_task` with the review of the task's turns after it
+- hand-off: an attempt in `task_queue.play_task` with the review of the task after it
   (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
-  Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory, notes
-  and turns until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review
+  Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory and
+  progress until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review
   ends the task as error.
 - task queue: a file of tasks, one per line, played in order in one session from a save state,
   each from wherever the game is after the one before (`task_queue.play_queue`). It stops at the

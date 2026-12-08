@@ -12,6 +12,7 @@ from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 from emulator import Frame
 from nima import live
 from nima.actions import Press, Stop
+from nima.agent import Progress
 from nima.review import Finding
 from nima.session import Checkpoint
 
@@ -221,7 +222,7 @@ def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
     run.control({"task": "Find exit", "command": "start"})
     state = wait_until(run, lambda state: state["findings"] and idle(state))
     assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'"}]
-    [(task, turns, final)] = reviewer.reviews
+    [(task, turns, final, _)] = reviewer.reviews
     assert task == "Find exit" and [type(turn.action) for turn in turns] == [Press, Stop]
     assert final.screenshot == f"frames/{len(list((run.output / 'frames').iterdir())) - 1:06d}.png"
     review_row = rows(run.output / "turns.jsonl")[-1]
@@ -243,13 +244,28 @@ def test_a_verdict_does_not_join_the_notice_of_a_newer_run(start_run):
     assert state["notice"] == ""
 
 
-def test_running_the_same_task_again_reviews_only_its_new_turns(start_run):
+def test_running_the_same_task_again_reviews_its_new_turns_with_its_progress(start_run):
     reviewer = ScriptedReviewer()
-    run, _ = start_run(ScriptedModel(stop=votes(False, True, False, True)), reviewer)
+    model = ScriptedModel(stop=votes(False, True, False, True))
+    run, _ = start_run(model, reviewer)
     for count in (1, 2):
         run.control({"task": "Find exit", "command": "start"})
         wait_until(run, lambda state, count=count: len(reviewer.reviews) == count and idle(state))
-    assert [len(turns) for _, turns, _ in reviewer.reviews] == [2, 2]
+    progress = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
+    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 2]
+    assert [given for *_, given in reviewer.reviews] == [None, progress]
+    assert model.calls[-1][1].progress == progress
+
+
+def test_turns_a_failed_review_was_given_go_to_the_next_review(start_run):
+    reviewer = ScriptedReviewer(error=TimeoutError("timed out"))
+    run, _ = start_run(ScriptedModel(stop=votes(False, True, False, True)), reviewer)
+    run.control({"task": "Find exit", "command": "start"})
+    wait_until(run, lambda state: state["status"] == "error")
+    reviewer.error = None
+    run.control({"task": "Find exit", "command": "start"})
+    wait_until(run, lambda state: len(reviewer.reviews) == 2 and idle(state))
+    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 4]
 
 
 def test_a_failed_review_shows_its_error(start_run):

@@ -263,16 +263,16 @@ class LiveRun:
 
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
-        result = review(self._reviewer, task, self._agent.turns, final)
-        self._agent.clear_turns()  # running the same task again reviews only its new turns
+        result = review(self._reviewer, task, self._agent.turns, final,
+                        progress=self._agent.progress)
         with self._condition:
             self._log.record_review(task, result)
             match result:
                 case ReviewError(message):
                     self._error = f"Review failed: {message}"
                     self._findings = []
-                case Review(verdict=verdict, summary=summary, findings=findings):
-                    self._agent.record_review(task, verdict, summary)
+                case Review(verdict=verdict, findings=findings):
+                    self._agent.record_review(task, result)
                     if self._notice == notice:
                         self._notice = f"{notice} Review verdict: {verdict}."
                     self._findings = list(findings)

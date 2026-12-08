@@ -10,7 +10,7 @@ from nima.actions import Action, GameAction, Stop
 
 if TYPE_CHECKING:
     from nima.model import Model
-    from nima.review import Verdict
+    from nima.review import Review, Verdict
     from nima.session import GameState, Observation, Transition
 
 MEMORY_TURNS = 5  # not yet tuned
@@ -35,12 +35,14 @@ class MemoryEntry:
 
 
 @dataclass(frozen=True)
-class PreviousTask:
-    """The task before the current one, as its last review judged it."""
+class Progress:
+    """Where a task stands, as its latest review judged it: the summary, and the evidence for
+    each part of the task."""
 
     task: str
     verdict: Verdict
     summary: str
+    evidence: str
 
 
 @dataclass(frozen=True)
@@ -52,7 +54,8 @@ class Context:
     memory: tuple[MemoryEntry, ...]
     game_state: GameState  # with the current frame
     notes: tuple[str, ...] = ()
-    previous_task: PreviousTask | None = None
+    progress: Progress | None = None  # of the current task
+    previous_task: Progress | None = None
 
 
 @dataclass(frozen=True)
@@ -76,8 +79,9 @@ class ModelError:
 class Agent:
     """Agent that interacts with the game to complete the given task.
     Chooses actions with a model and keeps short-term memory, plus the task's turns for its
-    review. Recent turns outlast a task change, each labelled with the task it served; notes
-    and the turns kept for the review belong to one task."""
+    review. Recent turns outlast a task change, each labelled with the task it served. Notes and
+    the turns kept for the review last until the task's next review, whose progress takes their
+    place; progress belongs to one task."""
 
     def __init__(self, model: Model, knowledge: str = "") -> None:
         self._model = model
@@ -86,8 +90,9 @@ class Agent:
         self._memory: deque[MemoryEntry] = deque(maxlen=MEMORY_TURNS)
         self._notes: list[str] = []
         self._turns: list[Turn] = []
-        self._reviewed: PreviousTask | None = None  # the latest review, until its task acts again
-        self._previous: PreviousTask | None = None
+        self._progress: Progress | None = None
+        self._progress_is_last = False  # no turn of the task came after its progress
+        self._previous: Progress | None = None
 
     @property
     def memory(self) -> tuple[MemoryEntry, ...]:
@@ -95,17 +100,18 @@ class Agent:
 
     @property
     def notes(self) -> tuple[str, ...]:
-        """The task's notes, oldest first; a note is never changed or removed."""
+        """The task's notes since its last review, oldest first; a note is never changed."""
         return tuple(self._notes)
 
     @property
-    def turns(self) -> tuple[Turn, ...]:
-        """The task's turns since the last clear_turns, oldest first, for its review."""
-        return tuple(self._turns)
+    def progress(self) -> Progress | None:
+        """The current task's progress, from its latest review."""
+        return self._progress
 
-    def clear_turns(self) -> None:
-        """Forget the turns kept for the review, once they are reviewed."""
-        self._turns.clear()
+    @property
+    def turns(self) -> tuple[Turn, ...]:
+        """The task's turns since its last review, oldest first, for the next review."""
+        return tuple(self._turns)
 
     def set_task(self, task: str) -> None:
         """Start ``task`` unless it is already the current task."""
@@ -113,27 +119,39 @@ class Agent:
             self.start_task(task)
 
     def start_task(self, task: str) -> None:
-        """Start ``task`` afresh, forgetting the notes and turns of the task before it.
+        """Start ``task`` afresh, forgetting the notes, progress and turns of the task before it.
 
         Memory is kept. The previous task is the one before, if a review came after its last
         turn.
         """
-        reviewed = self._reviewed
-        self._previous = reviewed if reviewed and reviewed.task == self._task else None
+        self._previous = self._progress if self._progress_is_last else None
         self._task = task.strip()
         self._notes.clear()
         self._turns.clear()
+        self._progress = None
+        self._progress_is_last = False
 
-    def record_review(self, task: str, verdict: Verdict, summary: str) -> None:
-        """Keep a review of ``task`` to show as the previous task once another task starts."""
-        self._reviewed = PreviousTask(task.strip(), verdict, summary)
+    def record_review(self, task: str, review: Review) -> None:
+        """Keep a review of the current task as its progress, which takes the place of the notes
+        and turns it covered.
+
+        Raises:
+            ValueError: when ``task`` is not the current task.
+        """
+        if task.strip() != self._task:
+            raise ValueError(f"a review of {task!r} is not of the current task {self._task!r}")
+        self._progress = Progress(self._task, review.verdict, review.summary, review.evidence)
+        self._progress_is_last = True
+        self._notes.clear()
+        self._turns.clear()
 
     def clear_memory(self) -> None:
-        """Forget everything from before: memory, notes, turns and reviews."""
+        """Forget everything from before: memory, notes, progress, turns and reviews."""
         self._memory.clear()
         self._notes.clear()
         self._turns.clear()
-        self._reviewed = self._previous = None
+        self._progress = self._previous = None
+        self._progress_is_last = False
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""
@@ -141,7 +159,7 @@ class Agent:
             raise ValueError("give the agent a task before it acts")
         observation = session.observe()
         context = Context(self._task, self._knowledge, self.memory, observation.game_state,
-                          self.notes, self._previous)
+                          self.notes, self._progress, self._previous)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
@@ -160,12 +178,12 @@ class Agent:
         if note:
             self._notes.append(note)
         self._turns.append(turn)
-        self._outdate_review()
+        self._progress_is_last = False
         return turn, transition
 
     def manual(self, session: Session, action: GameAction) -> Transition:
         """Apply an operator's action."""
-        self._outdate_review()
+        self._progress_is_last = False
         return self._apply(session, action, None)
 
     def _apply(self, session: Session, action: GameAction,
@@ -173,11 +191,6 @@ class Agent:
         transition = session.apply(action)
         self._memory.append(MemoryEntry(transition.before, action, reasoning, self._task))
         return transition
-
-    def _outdate_review(self) -> None:
-        """Forget the current task's review once the task acts again: it no longer covers it."""
-        if self._reviewed and self._reviewed.task == self._task:
-            self._reviewed = None
 
 
 def _same(note: str) -> str:

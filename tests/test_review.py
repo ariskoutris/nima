@@ -10,7 +10,7 @@ from fakes import FRAME, ScriptedReviewer
 from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
-from nima.agent import Context, Turn
+from nima.agent import Context, Progress, Turn
 from nima.model import ChatSettings, image
 from nima.review import (
     MAX_SCREENSHOTS_PER_CALL,
@@ -128,6 +128,18 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     assert texts[-1] == "Game state: player position (100, 100) pixels, facing down"
 
 
+def test_the_progress_comes_before_the_turns_since(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
+                        "Talk: nothing shows it.")
+    ChatReviewer(SETTINGS).review("Talk to Lombre", [turn()], FINAL, progress=progress)
+    content = sent[0]["messages"][1]["content"]
+    assert content[0]["text"] == (
+        "# Task\nTalk to Lombre\n\n# Progress so far\nReview (incomplete): Walked to Lombre.\n"
+        "Parts of the task: Talk: nothing shows it.\n\n# Turns since")
+    assert content[1]["text"] == "## Turn 1"
+
+
 def test_no_turns_raise_without_a_request(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     with pytest.raises(ValueError, match="no turns"):
@@ -155,7 +167,7 @@ def test_a_failed_review_becomes_a_review_error():
     reviewer = ScriptedReviewer(error=TimeoutError("timed out"))
     assert review(reviewer, "Talk to Lombre", [turn()], FINAL) == ReviewError(
         "TimeoutError: timed out")
-    assert reviewer.reviews == [("Talk to Lombre", (turn(),), FINAL)]
+    assert reviewer.reviews == [("Talk to Lombre", (turn(),), FINAL, None)]
 
 
 def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):

@@ -19,7 +19,7 @@ from nima.model import (
 from nima.tools import Tool, ToolResult, ask
 
 if TYPE_CHECKING:
-    from nima.agent import Turn
+    from nima.agent import Progress, Turn
     from nima.session import Observation
 
 # The answer holds a whole task's summary, evidence and findings, with dialogue quoted in full;
@@ -51,19 +51,23 @@ REVIEW_SCHEMA = {
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
-You review a player's turns on a task in a video game. You get the task and every turn as \
-text: the game state read from the game (the names and positions of the characters on screen \
-are exact), the player's reasoning, which reports what it read on screen, its action and any \
-note it wrote. Screenshots come with a few key turns, and the final screen \
-shows the game after the last action. Before answering, call screenshots for the other turns \
-whose screens you need, such as text the reasoning only mentions or evidence for a part of the \
-task. Then answer with a JSON object of these fields:
-- summary: what the player did, where it ended and, if the task isn't done, what stands in the \
-way.
-- evidence: for each part of the task, the turn or the final screen that shows it done, or that \
-nothing shows it. What the screenshots and game state show counts, and so does what the \
-reasoning reports reading on screen; the player's conclusions and its claim that the task is \
-done are not evidence.
+You review a player's turns on a task in a video game. You get the task, its progress as an \
+earlier review recorded it when there is one, and every turn since as text: the game state read \
+from the game (the names and positions of the characters on screen are exact), the player's \
+reasoning, which reports what it read on screen, its action and any note it wrote. Screenshots \
+come with a few key turns, and the final screen shows the game after the last action. Before \
+answering, call screenshots for the other turns whose screens you need, such as text the reasoning \
+only mentions or evidence for a part of the task. Your summary and evidence become the task's \
+progress, which the next attempt and review see in place of these turns: keep what the progress \
+you got records unless the turns since show it wrong, add what they show, including what the notes \
+record that is still needed, and refer to what was seen, never to turn numbers. Then answer with a \
+JSON object of these fields:
+- summary: what the player has done on the whole task, where it ended and, if the task isn't \
+done, what stands in the way.
+- evidence: for each part of the task, whether it is done and what on screen or in the game state \
+shows it, or that nothing shows it. Keep the parts as the progress names them. What the \
+screenshots and game state show counts, and so does what the reasoning reports reading on screen; \
+the player's conclusions and its claim that the task is done are not evidence.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
 - findings: facts about the game a later player could use, each standing alone. dialogue: who \
@@ -105,8 +109,10 @@ class ReviewError:
 class Reviewer(Protocol):
     """Judge a task's turns and find facts about the game in them."""
 
-    def review(self, task: str, turns: Sequence[Turn], final: Observation) -> Review:
-        """Review the turns; ``final`` is the game after the last of them.
+    def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
+               progress: Progress | None = None) -> Review:
+        """Review the turns since ``progress``, the task's latest review if any; ``final`` is the
+        game after the last of them. The answer covers the whole task.
 
         Raises:
             Exception: when there are no turns, the answer is missing or invalid, or a tool
@@ -115,11 +121,11 @@ class Reviewer(Protocol):
         ...
 
 
-def review(reviewer: Reviewer, task: str, turns: Sequence[Turn],
-           final: Observation) -> Review | ReviewError:
-    """Review the turns, converting a failure into a ReviewError."""
+def review(reviewer: Reviewer, task: str, turns: Sequence[Turn], final: Observation, *,
+           progress: Progress | None = None) -> Review | ReviewError:
+    """Review the turns since ``progress``, converting a failure into a ReviewError."""
     try:
-        return reviewer.review(task, turns, final)
+        return reviewer.review(task, turns, final, progress=progress)
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
 
@@ -200,7 +206,8 @@ class ChatReviewer:
         # The raw responses of the latest review, kept when it fails, for runners to measure.
         self.last_responses: list[dict] = []
 
-    def review(self, task: str, turns: Sequence[Turn], final: Observation) -> Review:
+    def review(self, task: str, turns: Sequence[Turn], final: Observation, *,
+               progress: Progress | None = None) -> Review:
         self.last_responses = []
         if not turns:
             raise ValueError("no turns to review")
@@ -209,7 +216,7 @@ class ChatReviewer:
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
         answer = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                     _content(task, turns, final, key_turns), REVIEW_SCHEMA, tools,
+                     _content(task, progress, turns, final, key_turns), REVIEW_SCHEMA, tools,
                      self.last_responses).answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
@@ -238,9 +245,13 @@ def _finding(item: object, model: str) -> Finding:
     return Finding(item["kind"], one_line(item["text"]))
 
 
-def _content(task: str, turns: Sequence[Turn], final: Observation,
+def _content(task: str, progress: Progress | None, turns: Sequence[Turn], final: Observation,
              key_turns: Sequence[int]) -> list[dict]:
-    content = [{"type": "text", "text": f"# Task\n{task}"}]
+    text = f"# Task\n{task}"
+    if progress is not None:
+        text += (f"\n\n# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
+                 f"Parts of the task: {progress.evidence}\n\n# Turns since")
+    content = [{"type": "text", "text": text}]
     for number, turn in enumerate(turns, 1):
         content.append({"type": "text", "text": f"## Turn {number}"})
         if number in key_turns:

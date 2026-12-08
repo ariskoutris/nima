@@ -7,7 +7,7 @@ import time
 import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
-from nima.agent import Agent, PreviousTask
+from nima.agent import Agent, Progress
 from nima.attempt import Attempt
 from nima.review import Review
 from nima.run_log import RunLog
@@ -53,20 +53,14 @@ def test_next_step_trusts_only_the_verdict_and_resumes_only_at_the_limit(ended, 
     assert next_step(attempt(ended), review(verdict), attempts) == step
 
 
-def test_a_task_at_its_limit_resumes_with_its_notes_and_memory(tmp_path):
+def test_a_task_at_its_limit_resumes_with_its_memory_and_progress_in_place_of_notes(tmp_path):
     model = ScriptedModel(["A"], notes=["Found: the exit is north."])
     result, agent = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete"]))
     assert result.status == "done"
     assert [hand_off.attempt.number for hand_off in result.hand_offs] == [1, 2]
-    assert agent.notes == ("Found: the exit is north.",)
     _, context, _ = model.calls[2]  # the first turn of attempt 2
-    assert len(context.memory) == 2
-
-
-def test_each_review_reads_all_the_tasks_turns_so_far(tmp_path):
-    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
-    play(tmp_path, ScriptedModel(["A"]), reviewer)
-    assert [len(turns) for _, turns, _ in reviewer.reviews] == [2, 4]
+    assert len(context.memory) == 2 and context.notes == ()
+    assert context.progress is not None
 
 
 def test_a_stuck_stop_with_a_complete_verdict_is_done(tmp_path):
@@ -110,13 +104,25 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     model.call = failing
     result = play_task(agent, session, log, reviewer, "Find exit", numbers, 2)
     assert result.status == "error"
-    assert [len(turns) for _, turns, _ in reviewer.reviews] == [2, 3]
+    assert [len(turns) for _, turns, _, _ in reviewer.reviews] == [2, 1]
     assert result.hand_offs[-1].review.verdict == "complete"
 
 
 def test_next_step_refuses_an_attempt_that_ended_in_a_model_error():
     with pytest.raises(ValueError, match="model error"):
         next_step(attempt("model_error"), review("complete"), 1)
+
+
+def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
+    model = ScriptedModel(["A"])
+    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
+    play(tmp_path, model, reviewer)
+    progress = Progress("Find exit", "incomplete", "Scripted summary.", "Scripted evidence.")
+    assert [context.progress for _, context, _ in model.calls] == [None, None, progress,
+                                                                   progress]
+    (_, first, _, before), (_, second, _, given) = reviewer.reviews
+    assert len(first) == len(second) == 2 and set(first).isdisjoint(second)
+    assert (before, given) == (None, progress)
 
 
 def test_a_failed_review_ends_the_task(tmp_path):
@@ -131,11 +137,11 @@ def test_the_game_is_halted_during_the_review(tmp_path):
     scripted, steps = ScriptedReviewer(), []
 
     class SlowReviewer:
-        def review(self, task, turns, final):
+        def review(self, task, turns, final, *, progress=None):
             before = len(game.steps)
             time.sleep(0.05)
             steps.append((before, len(game.steps)))
-            return scripted.review(task, turns, final)
+            return scripted.review(task, turns, final, progress=progress)
 
     play(tmp_path, ScriptedModel(["A"]), SlowReviewer(), game=game)
     assert steps and all(before == after for before, after in steps)
@@ -171,8 +177,8 @@ def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_
     _, first_of_second_task, _ = model.calls[2]
     assert first_of_second_task.notes == ()
     assert [entry.task for entry in first_of_second_task.memory] == ["Find exit"]
-    assert first_of_second_task.previous_task == PreviousTask(
-        "Find exit", "complete", "Scripted summary.")
+    assert first_of_second_task.previous_task == Progress(
+        "Find exit", "complete", "Scripted summary.", "Scripted evidence.")
     starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
     assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
 

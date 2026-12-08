@@ -206,9 +206,13 @@ def token_usage(response: dict | None) -> dict | None:
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, previous task, knowledge, notes and actions, earlier
-    turns, current frame."""
+    """Build the user message: task, its progress, previous task, knowledge, notes and actions,
+    earlier turns, current frame."""
     text = [f"# Task\n{context.task}"]
+    if context.progress is not None:
+        progress = context.progress
+        text.append(f"# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
+                    f"Parts of the task: {progress.evidence}")
     if context.previous_task is not None:
         previous = context.previous_task
         text.append(f"# Previous task\n{previous.task}\n"

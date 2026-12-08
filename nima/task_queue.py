@@ -72,7 +72,8 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
               between_turns: Callable[[], object] = lambda: None) -> TaskResult:
     """Play ``task`` from wherever the game is, starting it afresh in the agent, until a
     hand-off ends it. Attempts take their numbers from ``numbers``; each saves the game as it
-    ended."""
+    ended. Each review gets the task's progress and the attempt's turns, and its answer becomes
+    the progress."""
     agent.start_task(task)
     hand_offs: list[HandOff] = []
     while True:
@@ -81,10 +82,11 @@ def play_task(agent: Agent, session: GameplaySession, log: RunLog, reviewer: Rev
         session.save_state(f"attempt-{attempt.number:04d}.state")
         reviewed = None  # a model error on the attempt's first turn leaves nothing new
         if attempt.turns:
-            reviewed = review(reviewer, task, agent.turns, session.last_observation)
+            reviewed = review(reviewer, task, agent.turns, session.last_observation,
+                              progress=agent.progress)
             log.record_review(task, reviewed)
             if isinstance(reviewed, Review):
-                agent.record_review(task, reviewed.verdict, reviewed.summary)
+                agent.record_review(task, reviewed)
         hand_offs.append(HandOff(attempt, reviewed))
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)

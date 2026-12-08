@@ -187,14 +187,20 @@ class Reach:
         self._case = case
         self._grader = grader
         self._agent = agent
+        self._seen = 0  # the agent's turns at the last poll
+        self._earlier = 0  # turns already reviewed, which the agent no longer keeps
         self.turn: int | None = None
 
     def __call__(self) -> None:
+        count = len(self._agent.turns)
+        if count < self._seen:  # a review in between cleared the turns it covered
+            self._earlier += self._seen
+        self._seen = count
         success = self._grader.reached()
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.
         elif success and self.turn is None:
-            self.turn = len(self._agent.turns)
+            self.turn = self._earlier + count
 
 
 def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:

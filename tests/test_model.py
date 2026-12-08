@@ -9,7 +9,7 @@ from fakes import FRAME
 from emulator import Frame
 from nima import model
 from nima.actions import Press, Stop
-from nima.agent import Context, MemoryEntry, PreviousTask
+from nima.agent import Context, MemoryEntry, Progress
 from nima.model import (
     ChatModel,
     ChatSettings,
@@ -220,7 +220,7 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
                           "Leave north"),
               MemoryEntry(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
                           "Talk to Mew"))
-    previous = PreviousTask("Leave north", "complete", "Walked off the north edge.")
+    previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
     ChatModel(SETTINGS).call(Context("Talk to Mew", "", memory, UNKNOWN,
                                      previous_task=previous), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
@@ -238,3 +238,15 @@ def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
     ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert "## Turn -1 (operator, no task)" in [part.get("text") for part in user]
+
+
+def test_the_task_progress_follows_the_task(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", **EMPTY, "action": "UP"}))
+    progress = Progress("Talk to the five", "incomplete", "Talked to two.",
+                        "Lombre: done, its box closed. Mew: nothing shows it.")
+    ChatModel(SETTINGS).call(Context("Talk to the five", "", (), UNKNOWN, progress=progress),
+                             FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert user[0]["text"].startswith(
+        "# Task\nTalk to the five\n\n# Progress so far\nReview (incomplete): Talked to two.\n"
+        "Parts of the task: Lombre: done, its box closed. Mew: nothing shows it.\n\n# Your notes")

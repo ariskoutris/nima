@@ -7,11 +7,12 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from fakes import ScriptedModel, ScriptedReviewer, press, rows, votes
+from fakes import ScriptedModel, ScriptedReviewer, press, rows, start, votes
 
 from emulator import GbaEmulator
 from nima import attempt, benchmark
 from nima.actions import Press
+from nima.agent import Agent
 from nima.benchmark import (
     CASES,
     CHAINS,
@@ -24,13 +25,14 @@ from nima.benchmark import (
     Case,
     Chain,
     Grader,
+    Reach,
     build_fixtures,
     run_case,
     run_chain,
 )
 from nima.model import ChatSettings
 from nima.ram_state import GameRam
-from nima.review import Finding
+from nima.review import Finding, Review
 from nima.run_log import FORMAT_VERSION
 from nima.session import GameplaySession, read_ss0, restore
 from nima.task_queue import MAX_ATTEMPTS
@@ -254,7 +256,7 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     reviewer = ScriptedReviewer([Finding("dialogue", "Lombre: 'Hello.'")])
     result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
                       output / "reviewed")
-    [(task, turns, final)] = reviewer.reviews
+    [(task, turns, final, _)] = reviewer.reviews
     assert task == case.task and len(turns) == result["turns"] == 2
     log = rows(output / "reviewed/turns.jsonl")
     assert final.screenshot == log[-2]["screenshot"]  # the game as the attempt ended
@@ -522,3 +524,19 @@ def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monk
                         output / "chain_broken")
     assert results == [{"case": "square_down", "task": "Move one tile down", "status": "error",
                         "error": "player position unavailable"}]
+
+
+def test_reach_counts_the_task_turns_a_review_cleared(tmp_path):
+    agent = Agent(ScriptedModel())
+    agent.set_task("Talk to Granbull")
+    session = start(tmp_path)
+    reached = iter([False, False, False, True])
+    reach = Reach(Case("talk", "square", "", "granbull", 9),
+                  SimpleNamespace(reached=lambda: next(reached)), agent)
+    for _ in range(2):
+        reach()
+        agent.act(session)
+    reach()  # the attempt ends; its review clears the turns
+    agent.record_review("Talk to Granbull", Review("Walked.", "incomplete", "None.", (), ()))
+    reach()
+    assert reach.turn == 2
