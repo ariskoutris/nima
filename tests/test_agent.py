@@ -69,6 +69,14 @@ def test_a_review_takes_the_place_of_the_notes_it_covered(tmp_path):
     assert model.calls[-1][1].notes == () and agent.notes == ("Found: the exit is north.",)
 
 
+def test_a_review_reads_the_knowledge_the_turns_were_played_with(tmp_path):
+    agent = agent_with(ScriptedModel(), knowledge="Dungeon movement is on a grid.")
+    session = start(tmp_path)
+    agent.act(session)
+    assert agent.review_input(session.last_observation).knowledge == (
+        "Dungeon movement is on a grid.")
+
+
 def test_a_model_error_is_no_turn_of_the_task(tmp_path):
     agent = agent_with(ScriptedModel(error=RuntimeError("model down")))
     agent.act(start(tmp_path))

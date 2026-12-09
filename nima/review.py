@@ -48,22 +48,23 @@ REVIEW_SCHEMA = {
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
 You review a player's turns on a task in a video game. You get the task, the previous task with \
-its last review when there is one, the task's progress as an earlier review recorded it when there \
-is one, and every turn since as text: the game state read from the game (the names and positions \
-of the characters on screen are exact), the player's reasoning, which reports what it read on \
-screen, its action and any note it wrote. Screenshots come with a few key turns, and the final \
-screen shows the game after the last action. Before answering, call screenshots for the other \
-turns whose screens you need, such as text the reasoning only mentions or evidence for a part of \
-the task. Your summary and evidence become the task's progress, which the next attempt and review \
-see in place of these turns: keep what the progress you got records unless the turns since show it \
-wrong, add what they show, including what the notes record that is still needed, and refer to what \
-was seen, never to turn numbers. Then answer with a JSON object of these fields:
+its last review when there is one, game knowledge when there is any, the task's progress when \
+there is one, and every turn since as text: the game state read from the game (the names and \
+positions of the characters on screen are exact), the player's reasoning, its action and any note \
+it wrote. Screenshots come with a few key turns, and the final screen shows the game after the \
+last action. Before answering, call screenshots for the other turns whose screens you need to \
+verify a claim. The final screen is already provided. Use the game knowledge to interpret the \
+screens. Reasoning and notes can point to evidence to check. Your summary and evidence become the \
+task's progress. Keep prior claims supported by their recorded evidence and revise them when new \
+observations conflict. Treat any other claim as unconfirmed, but keep what the notes record that \
+is still needed, saying when nothing on screen confirms it. Use screenshots and game state to \
+support new claims, including what the player found and where. The player's conclusions and its \
+claim that the task is done are not evidence. Describe the evidence in words without turn numbers. \
+Then answer with a JSON object of these fields:
 - summary: what the player has done on the whole task, where it ended and, if the task isn't \
 done, what stands in the way.
 - evidence: for each part of the task, whether it is done and what on screen or in the game state \
-shows it, or that nothing shows it. Keep the parts as the progress names them. What the \
-screenshots and game state show counts, and so does what the reasoning reports reading on screen; \
-the player's conclusions and its claim that the task is done are not evidence.
+shows it, or that nothing shows it. Keep the parts as the progress names them.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
 - findings: facts about the game a later player could use, each standing alone. dialogue: who said \
@@ -265,6 +266,8 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
     progress = input.progress
     final = input.final
     text = f"# Task\n{input.task}"
+    if knowledge := input.knowledge:
+        text += f"\n\n# Knowledge\n{knowledge}"
     if previous_task is not None:
         text += (f"\n\n# Previous task\n{previous_task.task}\n"
                  f"Review ({previous_task.verdict}): {previous_task.summary}")

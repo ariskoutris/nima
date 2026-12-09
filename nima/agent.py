@@ -72,7 +72,7 @@ class Agent:
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final)
+        return self._memory.review_input(final, self._knowledge)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.

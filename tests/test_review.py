@@ -43,8 +43,9 @@ def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -
 
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
-                 previous_task: Progress | None = None) -> ReviewInput:
-    return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL)
+                 previous_task: Progress | None = None, knowledge: str = "") -> ReviewInput:
+    return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL,
+                       knowledge)
 
 
 def frame(number: int) -> Frame:
@@ -146,6 +147,17 @@ def test_the_progress_comes_before_the_turns_since(monkeypatch):
         "# Task\nTalk to Lombre\n\n# Progress so far\nReview (incomplete): Walked to Lombre.\n"
         "Parts of the task: Talk: nothing shows it.\n\n# Turns since")
     assert content[1]["text"] == "## Turn 1"
+
+
+def test_review_receives_the_game_knowledge_used_for_the_turns(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    knowledge = "Dungeon movement is on a grid."
+
+    ChatReviewer(SETTINGS).review(review_input([turn()], knowledge=knowledge))
+
+    assert sent[0]["messages"][1]["content"][0]["text"] == (
+        f"# Task\nTalk to Lombre\n\n# Knowledge\n{knowledge}"
+    )
 
 
 def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(monkeypatch):
