@@ -156,7 +156,7 @@ def test_review_receives_the_game_knowledge_used_for_the_turns(monkeypatch):
     ChatReviewer(SETTINGS).review(review_input([turn()], knowledge=knowledge))
 
     assert sent[0]["messages"][1]["content"][0]["text"] == (
-        f"# Task\nTalk to Lombre\n\n# Knowledge\n{knowledge}"
+        f"# Task\nTalk to Lombre\n\n# Knowledge\n{knowledge}\n\n# Turns"
     )
 
 

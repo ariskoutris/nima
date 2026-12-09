@@ -279,7 +279,7 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
     if progress is not None:
         text += (f"\n\n# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
                  f"Parts of the task: {progress.evidence}\n\n# Turns since")
-    elif previous_task is not None:
+    else:
         text += "\n\n# Turns"
     content = [{"type": "text", "text": text}]
     for number, turn in enumerate(input.turns, 1):
