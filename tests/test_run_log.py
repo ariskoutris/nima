@@ -33,7 +33,7 @@ def test_config_snapshots_knowledge(tmp_path):
     RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, Knowledge("Use the map."))
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
-                      "run": {"kind": "test"}, "entries_loaded": 0,
+                      "run": {"kind": "test"}, "entries_loaded": 0, "retractions_loaded": 0,
                       "knowledge": {"file": "knowledge.txt",
                                     "sha256": hashlib.sha256(b"Use the map.").hexdigest()}}
     assert (tmp_path / "knowledge.txt").read_text() == "Use the map."

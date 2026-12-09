@@ -1,11 +1,11 @@
-"""Long-term memory keeps the game facts and the entries learned from reviews."""
+"""Long-term memory keeps the game facts, the entries learned from reviews and their retractions."""
 
 import json
 
 import pytest
 
-from nima.knowledge import Entry, Knowledge, read_entries, to_row
-from nima.review import Finding
+from nima.knowledge import Entry, Knowledge, Retraction, read_learned, to_row
+from nima.review import Contradiction, Finding
 
 STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
                  "frames/000040.png", None)
@@ -32,19 +32,22 @@ def test_the_model_reads_the_facts_then_the_learned_entries():
     assert facts == "# Game facts\n- A talks."
     assert learned.splitlines()[0] == "# Learned in play"
     assert learned.splitlines()[-2:] == [
-        "- in dungeons: The stairs look like a barred white tile.",
-        "- Stepping onto the stairs opens a Stairs menu."]
+        "- [1] in dungeons: The stairs look like a barred white tile.",
+        "- [2] Stepping onto the stairs opens a Stairs menu."]
 
 
 def test_no_facts_and_no_entries_read_as_nothing():
     assert Knowledge().text() == ""
 
 
-def test_entries_read_back_from_their_rows():
+def test_entries_and_retractions_read_back_from_their_rows():
     knowledge = Knowledge()
-    entries = knowledge.learn([STAIRS, MENU], run="runs/a", task="Find", attempt=None)
-    text = "\n".join(json.dumps(to_row(entry)) for entry in entries) + "\n\n"
-    assert read_entries(text) == entries
+    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find", attempt=None)
+    knowledge.retract([Contradiction(1, "The stairs were blue.")], run="runs/a", task="Find",
+                      attempt=None)
+    text = "\n".join(json.dumps(to_row(item)) for item in knowledge.learned) + "\n\n"
+    assert read_learned(text) == knowledge.learned
+    assert Knowledge(learned=read_learned(text)).text() == knowledge.text()
 
 
 @pytest.mark.parametrize("change", [{"kind": "rumour"}, {"text": " "}, {"attempt": "1"},
@@ -53,11 +56,11 @@ def test_a_row_that_is_not_an_entry_is_refused(change):
     row = to_row(Entry("other", "A sign.", "", "runs/a", "Find", 1, "frames/000001.png",
                        None))
     with pytest.raises(ValueError, match="line 1 is not a knowledge entry"):
-        read_entries(json.dumps(row | change))
+        read_learned(json.dumps(row | change))
 
 
 def test_a_finding_repeating_an_entry_is_not_learned_again():
-    knowledge = Knowledge(entries=Knowledge().learn([STAIRS], run="runs/a", task="Find",
+    knowledge = Knowledge(learned=Knowledge().learn([STAIRS], run="runs/a", task="Find",
                                                     attempt=1))
     repeat = Finding("other", "the stairs look like a barred white tile", "", "f.png", None)
     assert knowledge.learn([repeat, MENU, MENU], run="runs/b", task="Find", attempt=2) == (
@@ -67,4 +70,45 @@ def test_a_finding_repeating_an_entry_is_not_learned_again():
 
 def test_a_line_that_is_not_json_names_its_line():
     with pytest.raises(ValueError, match="line 2 is not a knowledge entry"):
-        read_entries("\n{truncated")
+        read_learned("\n{truncated")
+
+
+def test_a_retracted_entry_leaves_the_text_and_keeps_its_number():
+    knowledge = Knowledge("# Game facts")
+    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find", attempt=1)
+    new = knowledge.retract([Contradiction(1, "The stairs were blue."),
+                             Contradiction(1, "Again.")], run="runs/a", task="Find", attempt=2)
+    assert new == (Retraction(1, "The stairs were blue.", "runs/a", "Find", 2),)
+    assert knowledge.shown() == (2,)
+    assert knowledge.text().splitlines()[-1] == f"- [2] {MENU.text}"
+    assert STAIRS.text not in knowledge.text()
+    assert knowledge.retract([Contradiction(1, "Still.")], run="runs/a", task="Find",
+                             attempt=3) == ()
+    knowledge.retract([Contradiction(2, "No menu.")], run="runs/a", task="Find", attempt=3)
+    assert knowledge.text() == "# Game facts"
+
+
+@pytest.mark.parametrize("number", [0, 3])
+def test_retracting_an_entry_that_does_not_exist_raises(number):
+    knowledge = Knowledge()
+    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find", attempt=1)
+    with pytest.raises(ValueError, match=f"no knowledge entry {number}"):
+        knowledge.retract([Contradiction(number, "x")], run="runs/a", task="Find", attempt=2)
+    with pytest.raises(ValueError, match=f"no knowledge entry {number}"):
+        Knowledge(learned=(*knowledge.learned, Retraction(number, "x", "runs/a", "Find", 2)))
+
+
+@pytest.mark.parametrize("change", [{"entry": "1"}, {"entry": True}, {"evidence": None},
+                                    {"attempt": "1"}, {"extra": 1}])
+def test_a_row_that_is_not_a_retraction_is_refused(change):
+    row = to_row(Retraction(1, "A wall.", "runs/a", "Find", 1))
+    with pytest.raises(ValueError, match="line 1 is not a knowledge entry"):
+        read_learned(json.dumps(row | change))
+
+
+def test_a_retracted_fact_can_be_learned_again():
+    knowledge = Knowledge()
+    knowledge.learn([STAIRS], run="runs/a", task="Find", attempt=1)
+    knowledge.retract([Contradiction(1, "Blue.")], run="runs/a", task="Find", attempt=2)
+    assert len(knowledge.learn([STAIRS], run="runs/a", task="Find", attempt=3)) == 1
+    assert knowledge.shown() == (2,)

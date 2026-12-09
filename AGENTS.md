@@ -71,8 +71,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   summary, the task's progress and the turns since as text (game state, reasoning, actions and
   notes) with screenshots of key turns (the first, those with a note, the last) and the final
   screen, and may load the screenshots of other turns with a tool.
-  It returns a summary, evidence, a verdict and findings for the whole task (`Reviewer`,
-  `ChatReviewer`). It reads a snapshot of the memory (`ReviewInput`), and its progress is kept
+  It returns a summary, evidence, a verdict, the entries its turns contradict and findings for
+  the whole task (`Reviewer`, `ChatReviewer`). It reads a snapshot of the memory (`ReviewInput`), and its progress is kept
   only for the task and turns that snapshot holds (`attempt.review_turns`).
 - progress: where a task stands as its latest review judged it: the summary, and the evidence
   for each part of the task, written without turn numbers (`memory.Progress`). The model sees it
@@ -96,15 +96,18 @@ One term per concept in code, prompts, log fields, flags and docs:
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
   during play (`knowledge.Knowledge`). The agent draws on it to plan new tasks, judge which are
   feasible and prioritize; task information comes from here. It starts with prerequisite
-  information such as `knowledge/game-facts.md`, and with entries loaded from an earlier run's
-  `knowledge.jsonl` when a runner is given one. Each run writes the entries it starts with and
-  learns to its own `knowledge.jsonl`. Not "guide". This two-level split is fixed; retrieving
-  only the entries relevant to a task, and retracting wrong ones, are pending.
+  information such as `knowledge/game-facts.md`, and with the entries and retractions of an
+  earlier run's `knowledge.jsonl` when a runner is given one (`--learned`). Each run writes those
+  it starts with and learns to its own `knowledge.jsonl`. Not "guide". This two-level split is
+  fixed; retrieving only the entries relevant to a task is pending.
 - entry: one item of long-term memory learned in play: a review's finding, tagged with the run,
   task and attempt whose review made it (`knowledge.Entry`). Entries are append-only; a finding
-  repeating an entry's text, ignoring case and the final period, is dropped. The model and the
-  review see every entry from the turn after the review that made it, the same task's next
-  attempt included.
+  repeating the text of an entry not retracted, ignoring case and the final period, is dropped.
+  The model and the review see every entry not retracted, numbered in the order learned, from
+  the turn after the review that made it, the same task's next attempt included.
+- retraction: a review's judgement, with evidence, that an entry it was shown is contradicted
+  by its turns (`knowledge.Retraction`), tagged like an entry. The entry keeps its number and
+  its row, and the model and later reviews no longer see it.
 - model: what the agent calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
 - tool: a function a model may call during a request to see more before it answers, such as

@@ -33,6 +33,11 @@ REVIEW_SCHEMA = {
         "summary": {"type": "string"},
         "evidence": {"type": "string"},
         "verdict": {"type": "string", "enum": list(VERDICTS)},
+        "contradicted": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"entry": {"type": "integer"}, "evidence": {"type": "string"}},
+            "required": ["entry", "evidence"],
+            "additionalProperties": False}},
         "findings": {"type": "array", "items": {
             "type": "object",
             # Key order makes the model name the turn and the place before the fact.
@@ -42,7 +47,7 @@ REVIEW_SCHEMA = {
                            "text": {"type": "string"}},
             "required": ["kind", "turn", "where", "text"],
             "additionalProperties": False}}},
-    "required": ["summary", "evidence", "verdict", "findings"],
+    "required": ["summary", "evidence", "verdict", "contradicted", "findings"],
     "additionalProperties": False,
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
@@ -67,6 +72,10 @@ done, what stands in the way.
 shows it, or that nothing shows it. Keep the parts as the progress names them.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
+- contradicted: the game knowledge's learned entries, by their numbers, that a screen or the game \
+state in these turns shows to be wrong, each with what shows it; [] when none. An entry is wrong \
+only when something shown contradicts it, not when the turns merely don't confirm it, and not \
+because it holds only for another place.
 - findings: facts about the game that a later player could use on another visit, each standing \
 alone: what things look like and what they are, how the game responds to an action, what \
 characters say, and where fixed places and characters are. Leave out what holds only for this \
@@ -100,6 +109,14 @@ class Finding:
 
 
 @dataclass(frozen=True)
+class Contradiction:
+    """A learned entry, by its number, that the turns show to be wrong, and what shows it."""
+
+    entry: int
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Review:
     """What a task's turns show. The verdict judges the task from evidence, independently of
     the agent's claim."""
@@ -112,6 +129,7 @@ class Review:
     # screen.
     shown_turns: tuple[int, ...]
     tool_calls: tuple[ToolCall, ...] = ()  # rejected ones included
+    contradicted: tuple[Contradiction, ...] = ()
 
     def progress(self, task: str) -> Progress:
         return Progress(task, self.verdict, self.summary, self.evidence)
@@ -233,7 +251,8 @@ class ChatReviewer:
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
         asked = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                    _content(input, key_turns), REVIEW_SCHEMA, tools, self.last_responses)
+                    _content(input, key_turns), _schema(input.entries), tools,
+                    self.last_responses)
         answer = asked.answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
@@ -244,14 +263,41 @@ class ChatReviewer:
         if not isinstance(answer["findings"], list):
             raise ValueError(f"{model} returned invalid findings: {answer['findings']!r}")
         findings = tuple(_finding(item, turns, input.final, model) for item in answer["findings"])
+        if not isinstance(answer["contradicted"], list):
+            raise ValueError(f"{model} returned invalid contradictions: "
+                             f"{answer['contradicted']!r}")
+        contradicted = tuple(_contradiction(item, input.entries, model)
+                             for item in answer["contradicted"])
         return Review(summary, answer["verdict"], evidence, findings, screenshots.shown,
-                      asked.calls)
+                      asked.calls, contradicted)
 
 
 def _text(value: object, field: str, model: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{model} returned an invalid {field}: {value!r}")
     return value.strip()
+
+
+def _schema(entries: tuple[int, ...]) -> dict:
+    """REVIEW_SCHEMA with contradictions limited to the entries the review is shown."""
+    contradicted = REVIEW_SCHEMA["properties"]["contradicted"]
+    if entries:
+        item = contradicted["items"]
+        properties = item["properties"] | {"entry": {"type": "integer", "enum": list(entries)}}
+        contradicted = contradicted | {"items": item | {"properties": properties}}
+    else:
+        contradicted = contradicted | {"maxItems": 0}
+    properties = REVIEW_SCHEMA["properties"] | {"contradicted": contradicted}
+    return REVIEW_SCHEMA | {"properties": properties}
+
+
+def _contradiction(item: object, entries: tuple[int, ...], model: str) -> Contradiction:
+    """A contradiction from the answer, naming one of the entries the review was shown."""
+    if (not isinstance(item, dict) or item.keys() != {"entry", "evidence"}
+            or item["entry"] not in entries or type(item["entry"]) is not int
+            or not isinstance(item["evidence"], str) or not item["evidence"].strip()):
+        raise ValueError(f"{model} returned an invalid contradiction: {item!r}")
+    return Contradiction(item["entry"], one_line(item["evidence"]))
 
 
 def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str) -> Finding:

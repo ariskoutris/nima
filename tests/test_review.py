@@ -19,6 +19,7 @@ from nima.review import (
     REVIEW_INSTRUCTIONS,
     REVIEW_MAX_TOKENS,
     ChatReviewer,
+    Contradiction,
     Finding,
     Review,
     ReviewError,
@@ -32,7 +33,7 @@ STATE = GameState((100, 100), None, "down", characters=(
 FINAL = Observation(FRAME, "frames/000009.png", GameState((100, 100), None, "down"))
 PRESS_A = Press("A")
 ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
-          "verdict": "complete",
+          "verdict": "complete", "contradicted": [],
           "findings": [{"kind": "dialogue", "turn": 1, "where": " around the pond ",
                         "text": " Lombre: 'Hello\n there.' "}]}
 
@@ -43,9 +44,10 @@ def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -
 
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
-                 previous_task: Progress | None = None, knowledge: str = "") -> ReviewInput:
+                 previous_task: Progress | None = None, knowledge: str = "",
+                 entries: tuple[int, ...] = ()) -> ReviewInput:
     return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL,
-                       knowledge)
+                       knowledge, entries)
 
 
 def frame(number: int) -> Frame:
@@ -117,7 +119,7 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     assert tool["function"]["parameters"]["properties"]["turns"]["items"]["maximum"] == 5
     assert payload["max_tokens"] == REVIEW_MAX_TOKENS
     schema = payload["response_format"]["json_schema"]["schema"]
-    assert schema["required"] == ["summary", "evidence", "verdict", "findings"]
+    assert schema["required"] == ["summary", "evidence", "verdict", "contradicted", "findings"]
     content = payload["messages"][1]["content"]
     headings = [part["text"].split("\n")[0] for part in content if part["type"] == "text"
                 and part["text"].startswith("#")]
@@ -200,6 +202,32 @@ def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
     result = ChatReviewer(SETTINGS).review(review_input([turn(), second]))
     assert [(finding.screenshot, finding.position) for finding in result.findings] == [
         ("frames/000002.png", (120, 80)), (FINAL.screenshot, (100, 100))]
+
+
+def test_the_review_names_the_shown_entries_its_turns_contradict(monkeypatch):
+    contradicted = [{"entry": 3, "evidence": " The turn shows a wall.\n "}]
+    answering(monkeypatch, ANSWER | {"contradicted": contradicted})
+    result = ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
+    assert result.contradicted == (Contradiction(3, "The turn shows a wall."),)
+
+
+def test_the_schema_offers_only_the_shown_entries(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
+    ChatReviewer(SETTINGS).review(review_input([turn()]))
+    shown, none = (payload["response_format"]["json_schema"]["schema"]["properties"]
+                   ["contradicted"] for payload in sent)
+    assert shown["items"]["properties"]["entry"]["enum"] == [1, 3]
+    assert none["maxItems"] == 0
+
+
+@pytest.mark.parametrize("item", [{"entry": 2, "evidence": "x"}, {"entry": 1, "evidence": " "},
+                                  {"entry": "1", "evidence": "x"}, {"entry": True, "evidence": "x"},
+                                  {"entry": 1}])
+def test_a_contradiction_naming_no_shown_entry_is_refused(monkeypatch, item):
+    answering(monkeypatch, ANSWER | {"contradicted": [item]})
+    with pytest.raises(ValueError, match="invalid contradiction"):
+        ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
 
 
 @pytest.mark.parametrize("cited", [3, -1, "1"])

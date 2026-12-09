@@ -20,7 +20,7 @@ from nima.actions import GAME_ACTIONS, GameAction, Stop
 from nima.agent import Agent
 from nima.attempt import review_turns, take_turn
 from nima.chat import read_settings
-from nima.knowledge import Entry, Knowledge, read_entries
+from nima.knowledge import Knowledge, Learned, read_learned
 from nima.memory import ModelError, Turn
 from nima.model import ChatModel, Model
 from nima.ram_state import check_rom
@@ -73,14 +73,14 @@ class LiveRun:
 
     def __init__(self, rom: Path, core: Path, state: Path, output: Path,
                  model: Model, reviewer: Reviewer, hold_ticks: int, release_ticks: int,
-                 knowledge: str = "", entries: tuple[Entry, ...] = ()) -> None:
+                 knowledge: str = "", learned: tuple[Learned, ...] = ()) -> None:
         if output.exists():
             raise FileExistsError(f"session output already exists: {output}")
         self.output = output
         self._rom, self._core = rom, core
         self._checkpoint = read_checkpoint(state)
         self._hold_ticks, self._release_ticks = hold_ticks, release_ticks
-        known = Knowledge(knowledge, entries)
+        known = Knowledge(knowledge, learned)
         self._log = RunLog(output, model,
                            {"kind": "live", "rom": str(rom), "core": str(core),
                             "initial_state": str(state), "hold_ticks": hold_ticks,
@@ -441,8 +441,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
-    parser.add_argument("--entries", type=Path,
-                        help="knowledge.jsonl of an earlier run: entries the agent starts with")
+    parser.add_argument("--learned", type=Path,
+                        help="knowledge.jsonl of an earlier run: the entries and retractions "
+                             "the agent starts with")
     parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)
     parser.add_argument("--release-ticks", type=int, default=RELEASE_TICKS)
@@ -456,7 +457,7 @@ def main() -> None:
     run = LiveRun(args.rom, args.core, args.state, output, model, ChatReviewer(settings),
                   args.hold_ticks, args.release_ticks,
                   args.knowledge.read_text() if args.knowledge else "",
-                  read_entries(args.entries.read_text()) if args.entries else ())
+                  read_learned(args.learned.read_text()) if args.learned else ())
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(run))
     worker = threading.Thread(target=run.run, daemon=True)
     try:

@@ -10,10 +10,10 @@ from nima.memory import ModelError, ShortTermMemory, Turn
 
 if TYPE_CHECKING:
     from nima.actions import GameAction
-    from nima.knowledge import Entry
+    from nima.knowledge import Entry, Retraction
     from nima.memory import MemoryEntry, Progress, ReviewInput
     from nima.model import Model
-    from nima.review import Finding
+    from nima.review import Contradiction, Finding
     from nima.session import Observation, Transition
 
 
@@ -75,7 +75,8 @@ class Agent:
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final, self._knowledge.text())
+        knowledge = self._knowledge
+        return self._memory.review_input(final, knowledge.text(), knowledge.shown())
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -90,6 +91,12 @@ class Agent:
         """Keep a review's findings as knowledge entries, which later turns and reviews see,
         and return the new entries."""
         return self._knowledge.learn(findings, run=run, task=task, attempt=attempt)
+
+    def retract(self, contradicted: tuple[Contradiction, ...], *, run: str, task: str,
+                attempt: int | None) -> tuple[Retraction, ...]:
+        """Retract the entries a review found wrong, so later turns and reviews no longer see
+        them, and return the new retractions."""
+        return self._knowledge.retract(contradicted, run=run, task=task, attempt=attempt)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""

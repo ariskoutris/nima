@@ -34,7 +34,7 @@ def record(memory: ShortTermMemory, note: str | None = None, *, action: Action =
 
 
 def accept(memory: ShortTermMemory, progress: Progress = EXIT_PROGRESS) -> None:
-    memory.accept_review(memory.review_input(FINAL, ""), progress)
+    memory.accept_review(memory.review_input(FINAL, "", ()), progress)
 
 
 def test_memory_outlasts_a_task_change_with_each_turn_labelled_by_its_task(memory):
@@ -94,7 +94,7 @@ def test_a_review_becomes_the_task_progress_until_another_task_starts(memory):
 
 def test_a_review_of_another_task_is_refused(memory):
     record(memory)
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     other_task = Progress("Talk to Granbull", "complete", "Talked.", "Evidence.")
     with pytest.raises(ValueError, match="not of the current task"):
         memory.accept_review(input, other_task)
@@ -178,7 +178,7 @@ def test_repeated_and_empty_notes_are_dropped(memory):
 
 def test_review_removes_exactly_the_pending_prefix_and_records_progress(memory):
     reviewed_turn = record(memory, "Found: a map.")
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     pending_turn = record(memory, "Done: read the map.")
 
     memory.accept_review(replace(input, turns=(replace(reviewed_turn),)), EXIT_PROGRESS)
@@ -186,14 +186,14 @@ def test_review_removes_exactly_the_pending_prefix_and_records_progress(memory):
     assert memory.turns == (pending_turn,)
     assert memory.notes == (pending_turn.note,)
     assert memory.progress == EXIT_PROGRESS
-    assert memory.review_input(FINAL, "").progress == EXIT_PROGRESS
+    assert memory.review_input(FINAL, "", ()).progress == EXIT_PROGRESS
     memory.start_task("Talk to Granbull")
     assert memory.previous_task is None  # a turn came after the review
 
 
 def test_review_rejects_a_nonmatching_prefix(memory):
     record(memory, "Found: a map.")
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     later = record(memory, "Done: read the map.")
     with pytest.raises(ValueError, match="pending turns"):
         memory.accept_review(replace(input, turns=(later,)), EXIT_PROGRESS)
@@ -203,7 +203,7 @@ def test_review_rejects_a_nonmatching_prefix(memory):
 
 def test_review_input_from_an_earlier_start_is_refused_even_for_equal_turns(memory):
     record(memory, action=Stop("complete"))
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     memory.start_task("Find exit")
     assert (record(memory, action=Stop("complete")),) == input.turns
     with pytest.raises(ValueError, match="pending turns"):
@@ -215,7 +215,7 @@ def test_reset_keeps_task_text_and_clears_entries_pending_reviews_and_turn_count
     accept(memory, EXIT_COMPLETE)
     memory.start_task("Talk to Granbull")
     record(memory, "Found: the pond.")
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     progress = Progress("Talk to Granbull", "incomplete", "Found the pond.", "Evidence.")
     record(memory, "Done: read the sign.")
     memory.accept_review(input, progress)
@@ -245,16 +245,16 @@ def test_turn_number_counts_stop_and_reviewed_turns_until_the_next_start(memory)
 
 def test_failed_review_leaves_turns_for_the_next_input(memory):
     first = record(memory, "Found: a map.")
-    input = memory.review_input(FINAL, "")
+    input = memory.review_input(FINAL, "", ())
     result = review(ScriptedReviewer(error=RuntimeError("down")), input)
 
     assert result == ReviewError("RuntimeError: down")
     assert memory.turns == (first,)
     assert memory.notes == (first.note,)
     second = record(memory)
-    assert memory.review_input(FINAL, "").turns == (first, second)
+    assert memory.review_input(FINAL, "", ()).turns == (first, second)
 
 
 def test_review_input_requires_pending_turns(memory):
     with pytest.raises(ValueError, match="no turns to review"):
-        memory.review_input(FINAL, "")
+        memory.review_input(FINAL, "", ())

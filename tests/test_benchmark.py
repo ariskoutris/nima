@@ -673,8 +673,8 @@ def test_benchmark_loads_entries_from_an_earlier_run(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, "report", Mock())
     monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
                                       "--output", str(tmp_path / "run"),
-                                      "--entries", str(entries)])
+                                      "--learned", str(entries)])
     benchmark.main()
     assert run.call_args.args[7] == (entry,)
     config = json.loads((tmp_path / "run/config.json").read_text())
-    assert config["entries"] == str(entries) and str(entries) in config["hashes"]
+    assert config["learned"] == str(entries) and str(entries) in config["hashes"]

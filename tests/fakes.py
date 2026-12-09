@@ -11,7 +11,7 @@ from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
-from nima.review import Finding, Review
+from nima.review import Contradiction, Finding, Review
 from nima.session import HOLD_TICKS, RELEASE_TICKS, GameplaySession, perform
 
 FRAME = Frame(16, 16, bytes(16 * 16 * 4))
@@ -66,17 +66,19 @@ class ScriptedModel:
 
 
 class ScriptedReviewer:
-    """Return a review with the next of ``verdicts`` (the last repeats), or raise ``error``, and
-    record each review input. With a ``gate``, each review sets
-    ``entered`` and then waits for the gate."""
+    """Return a review with the next of ``verdicts`` (the last repeats), ``findings`` and
+    ``contradicted``, or raise ``error``, and record each review input. With a ``gate``, each
+    review sets ``entered`` and then waits for the gate."""
 
     def __init__(self, findings: Sequence[Finding] = (),
                  verdicts: Sequence[Verdict] = ("complete",),
                  error: Exception | None = None, *,
-                 gate: threading.Event | None = None) -> None:
+                 gate: threading.Event | None = None,
+                 contradicted: Sequence[Contradiction] = ()) -> None:
         if not verdicts:
             raise ValueError("give the scripted reviewer at least one verdict")
         self.findings = tuple(findings)
+        self.contradicted = tuple(contradicted)
         self.verdicts = tuple(verdicts)
         self.error = error
         self.gate = gate
@@ -94,7 +96,7 @@ class ScriptedReviewer:
             raise self.error
         verdict = self.verdicts[min(len(self.reviews), len(self.verdicts)) - 1]
         return Review("Scripted summary.", verdict, "Scripted evidence.", self.findings,
-                      tuple(range(1, len(input.turns) + 1)))
+                      tuple(range(1, len(input.turns) + 1)), (), self.contradicted)
 
 
 def votes(*answers: bool) -> Callable[[], bool]:

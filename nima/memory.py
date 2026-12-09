@@ -77,6 +77,7 @@ class ReviewInput:
     previous_task: Progress | None
     final: Observation
     knowledge: str  # what the turns were played with
+    entries: tuple[int, ...]  # the numbers of the learned entries the knowledge shows
 
 
 class ShortTermMemory:
@@ -177,7 +178,8 @@ class ShortTermMemory:
         self._entries.append(MemoryEntry(transition.before, action, None, self._task))
         self._last_was_review = False
 
-    def review_input(self, final: Observation, knowledge: str) -> ReviewInput:
+    def review_input(self, final: Observation, knowledge: str,
+                     entries: tuple[int, ...]) -> ReviewInput:
         """Capture the pending turns and their context for a review.
 
         Raises:
@@ -186,7 +188,7 @@ class ShortTermMemory:
         if not self._pending:
             raise ValueError("no turns to review")
         return ReviewInput(self._task_id, self._task, self.turns, self._progress,
-                           self._previous_task, final, knowledge)
+                           self._previous_task, final, knowledge, entries)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep progress for the task and drop the turns it covers.
