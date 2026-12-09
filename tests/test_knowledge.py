@@ -112,3 +112,13 @@ def test_a_retracted_fact_can_be_learned_again():
     knowledge.retract([Contradiction(1, "Blue.")], run="runs/a", task="Find", attempt=2)
     assert len(knowledge.learn([STAIRS], run="runs/a", task="Find", attempt=3)) == 1
     assert knowledge.shown() == (2,)
+
+
+def test_the_model_can_read_only_some_learned_entries_with_their_numbers():
+    knowledge = Knowledge("# Game facts")
+    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find the stairs", attempt=1)
+    knowledge.retract([Contradiction(1, "No.")], run="runs/a", task="x", attempt=2)
+    assert knowledge.shown((1, 2)) == (2,) and knowledge.shown(()) == ()
+    assert knowledge.text((2,)).splitlines()[-1] == (
+        "- [2] Stepping onto the stairs opens a Stairs menu.")
+    assert knowledge.text(()) == "# Game facts"

@@ -9,6 +9,8 @@ from nima import chat
 from nima.attempt import Attempt, HandOff
 from nima.chat import ChatSettings
 from nima.orchestrator import (
+    RETRIEVE_ABOVE,
+    RETRIEVE_MAX,
     Abandon,
     Add,
     ChatOrchestrator,
@@ -46,7 +48,7 @@ FIRST = (Cite("attempt", 1),)
 
 
 def stall(task=1, cites=FIRST, next=None):
-    return Choice("Why.", Stall(task, "Money is 0.", cites), next, "")
+    return Choice("Why.", Stall(task, "Money is 0.", cites), next, "", None)
 
 
 def test_a_task_list_needs_a_task():
@@ -84,7 +86,7 @@ def test_an_update_applies_only_to_a_task_in_a_state_it_changes():
     for update in (Stall(1, "x", (Cite("attempt", 1),)), Abandon(1, "x", (Cite("attempt", 1),)),
                    Reopen(1, "x", (Cite("attempt", 1),))):
         with pytest.raises(ValueError, match="it is done"):
-            tasks.check(Choice("Why.", update, None, ""), entries=())
+            tasks.check(Choice("Why.", update, None, "", None), entries=())
     with pytest.raises(ValueError, match="no task 3"):
         tasks.check(stall(task=3), entries=())
 
@@ -94,7 +96,7 @@ def test_the_next_task_must_be_open_once_the_update_applies():
     with pytest.raises(ValueError, match="task 1 is stalled"):
         tasks.check(stall(next=1), entries=())
     with pytest.raises(ValueError, match="task 5 is not in the list"):
-        tasks.check(Choice("Why.", None, 5, ""), entries=())
+        tasks.check(Choice("Why.", None, 5, "", None), entries=())
 
 
 def test_a_choice_that_breaks_a_rule_changes_nothing():
@@ -109,9 +111,9 @@ def test_a_reopen_must_cite_something_newer_than_the_set_aside():
     tasks.apply(stall(next=2), entries=(1,))
     tasks.record(2, hand_off(2, verdict="complete"), max_attempts=3, newest_entry=1)
     with pytest.raises(ValueError, match="an attempt after 1 or an entry after 0"):
-        tasks.check(Choice("Why.", Reopen(1, "x", (Cite("attempt", 1),)), 1, ""),
+        tasks.check(Choice("Why.", Reopen(1, "x", (Cite("attempt", 1),)), 1, "", None),
                     entries=(1,))
-    tasks.apply(Choice("Why.", Reopen(1, "Store done.", (Cite("attempt", 2),)), 1, ""),
+    tasks.apply(Choice("Why.", Reopen(1, "Store done.", (Cite("attempt", 2),)), 1, "", None),
                 entries=(1,))
     assert (tasks.task(1).state, tasks.task(1).reason) == ("open", "Store done.")
 
@@ -119,7 +121,7 @@ def test_a_reopen_must_cite_something_newer_than_the_set_aside():
 def test_a_reopened_task_is_capped_only_after_its_attempts_since():
     tasks = played(hand_off(1), hand_off(2), hand_off(3))
     tasks.record(2, hand_off(4, verdict="complete"), max_attempts=3, newest_entry=0)
-    tasks.apply(Choice("Why.", Reopen(1, "x", (Cite("attempt", 4),)), 1, ""), entries=())
+    tasks.apply(Choice("Why.", Reopen(1, "x", (Cite("attempt", 4),)), 1, "", None), entries=())
     tasks.record(1, hand_off(5), max_attempts=3, newest_entry=0)
     assert tasks.task(1).state == "open"
 
@@ -127,7 +129,8 @@ def test_a_reopened_task_is_capped_only_after_its_attempts_since():
 def test_abandon_ends_a_stalled_task():
     tasks = played(hand_off(1, "stop"))
     tasks.apply(stall(), entries=())
-    tasks.apply(Choice("Why.", Abandon(1, "Never sold here.", (Cite("attempt", 1),)), None, ""),
+    tasks.apply(Choice("Why.", Abandon(1, "Never sold here.", (Cite("attempt", 1),)), None, "",
+                       None),
                 entries=())
     assert tasks.task(1).state == "abandoned"
 
@@ -171,7 +174,8 @@ def test_the_chat_orchestrator_reads_a_choice_and_limits_ids_to_the_list(monkeyp
     tasks = played(hand_off(1, "stop"))
     orchestrator = ChatOrchestrator(SETTINGS)
     choice = orchestrator.choose(OrchestratorInput(tasks.tasks, "", (), 1))
-    assert choice == Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None, "")
+    assert choice == Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None,
+                            "", None)
     schema = sent[0]["response_format"]["json_schema"]["schema"]
     assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2, 3]  # 3 if one is added
     assert orchestrator.last_response is not None
@@ -230,7 +234,7 @@ def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
 
 
 def add(text, cites=FIRST, next=None):
-    return Choice("Why.", Add(text, "Attempt 1 shows it.", cites), next, "")
+    return Choice("Why.", Add(text, "Attempt 1 shows it.", cites), next, "", None)
 
 
 def test_an_added_task_is_open_top_level_and_can_be_chosen_at_once():
@@ -285,8 +289,38 @@ def test_reopening_an_added_task_may_not_exceed_the_open_added_limit():
     tasks = played(hand_off(1))
     tasks.apply(add("Talk to Persian", next=3), entries=())
     tasks.record(3, hand_off(2), max_attempts=3, newest_entry=0)
-    tasks.apply(Choice("No lead.", Stall(3, "No lead.", (Cite("attempt", 2),)), None, ""), ())
+    tasks.apply(Choice("No lead.", Stall(3, "No lead.", (Cite("attempt", 2),)), None, "", None), ())
     tasks.apply(add("Talk to Kecleon"), entries=())
     tasks.apply(add("Talk to Gulpin"), entries=())
     with pytest.raises(RuleBreak, match="more than 2 added tasks open"):
-        tasks.check(Choice("x", Reopen(3, "x", (Cite("attempt", 2),)), None, ""), entries=())
+        tasks.check(Choice("x", Reopen(3, "x", (Cite("attempt", 2),)), None, "", None), entries=())
+
+
+MANY = tuple(range(1, RETRIEVE_ABOVE + 2))
+
+
+def test_entries_are_chosen_only_above_the_threshold_and_at_most_retrieve_max():
+    tasks = played(hand_off(1))
+    with pytest.raises(RuleBreak, match="only above"):
+        tasks.check(Choice("x", None, 1, "", (1,)), entries=(1,))
+    with pytest.raises(RuleBreak, match="at most"):
+        tasks.check(Choice("x", None, 1, "", MANY[:RETRIEVE_MAX + 1]), entries=MANY)
+    with pytest.raises(RuleBreak, match=r"entries \[99\] are not shown"):
+        tasks.check(Choice("x", None, 1, "", (99,)), entries=MANY)
+    with pytest.raises(RuleBreak, match="choose the entries the actor reads"):
+        tasks.check(Choice("x", None, 1, "", None), entries=MANY)
+    tasks.check(Choice("x", None, 1, "", (3, 5)), entries=MANY)
+
+
+def test_above_the_threshold_the_answer_must_choose_entries(monkeypatch):
+    sent = []
+    answering(monkeypatch, {"reasoning": "x", "next": 1, "guidance": "", "update": None,
+                            "entries": [5, 3, 5]}, sent)
+    tasks = played()
+    choice = ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", MANY, None))
+    assert choice.entries == (5, 3)
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert "entries" in schema["required"]
+    assert schema["properties"]["entries"]["maxItems"] == RETRIEVE_MAX
+    with pytest.raises(ValueError, match="invalid choice"):
+        ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (1,), None))

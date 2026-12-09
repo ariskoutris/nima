@@ -73,7 +73,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   of a listed task or a guess; not repeating a listed task; at most `MAX_OPEN_ADDED` added
   tasks open at once). Each cites the attempts or entries that show it. Its answer format
   offers each update only for tasks in a state it applies to. A choice that breaks a rule is
-  asked again once with the rule, then ends the run as an error.
+  asked again once with the rule, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
+  entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
 - guidance: short lines the orchestrator writes for the task it chooses, drawn only from reviews
   and knowledge entries, never from the actor's stop reasoning (where things are, what failed
   and why, what worked). The actor sees it with the task until the next choice, and the review
@@ -122,12 +123,15 @@ One term per concept in code, prompts, log fields, flags and docs:
   information such as `knowledge/game-facts.md`, and with the entries and retractions of an
   earlier run's `knowledge.jsonl` when a runner is given one (`--learned`). Each run writes those
   it starts with and learns to its own `knowledge.jsonl`. Not "guide". This two-level split is
-  fixed; retrieving only the entries relevant to a task is pending.
+  fixed.
 - entry: one item of long-term memory learned in play: a review's finding, tagged with the run,
   task and attempt whose review made it (`knowledge.Entry`). Entries are append-only; a finding
   repeating the text of an entry not retracted, ignoring case and the final period, is dropped.
   The model and the review see every entry not retracted, numbered in the order learned, from
-  the turn after the review that made it, the same task's next attempt included.
+  the turn after the review that made it, the same task's next attempt included. In a task
+  list run with more than `RETRIEVE_ABOVE` such entries, the model reads only those the
+  orchestrator retrieves for the task plus those the task's own reviews learned; reviews still
+  read every entry.
 - retraction: a review's judgement, with evidence, that an entry it was shown is contradicted
   by its turns (`knowledge.Retraction`), tagged like an entry. The entry keeps its number and
   its row, and the model and later reviews no longer see it.
@@ -156,7 +160,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   or task as error.
 - task file: one task per line, the task list a run starts with, played in one session from a
   save state (`play_tasks.play_tasks`). The run ends when the orchestrator chooses no task,
-  after `MAX_RUN_ATTEMPTS` attempts, or at the first error.
+  after `MAX_RUN_ATTEMPTS` attempts (as none open when no task is left open), or at the first
+  error.
 - case: one benchmark task, played with the normal attempt limit and cap. chain: benchmark cases
   played in order in one session from one save state, graded from wherever the case before left
   the game.

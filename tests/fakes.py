@@ -11,7 +11,7 @@ from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
-from nima.orchestrator import Choice, OrchestratorInput
+from nima.orchestrator import RETRIEVE_MAX, Choice, OrchestratorInput, retrieves
 from nima.ram_state import (
     DUNGEON,
     DUNGEON_MENU_WINDOWS,
@@ -95,7 +95,8 @@ class ScriptedOrchestrator:
         if self.choices:
             return self.choices.pop(0)
         opened = [task.id for task in input.tasks if task.state == "open"]
-        return Choice("Scripted.", None, opened[0] if opened else None, "")
+        entries = input.entries[:RETRIEVE_MAX] if retrieves(input.entries) else None
+        return Choice("Scripted.", None, opened[0] if opened else None, "", entries)
 
 
 class ScriptedReviewer:

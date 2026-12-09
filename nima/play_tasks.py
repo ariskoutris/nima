@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 # tasks can end before every given task has had all its attempts.
 MAX_RUN_ATTEMPTS = 12
 
-RunEnding = Literal["none_chosen", "attempt_cap", "error"]
+RunEnding = Literal["none_chosen", "none_open", "attempt_cap", "error"]
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,9 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
     numbers = itertools.count(1)
     current = last = None
     played = 0
+    # The entries each task's own reviews learned, which the actor reads on that task whatever
+    # the orchestrator chooses.
+    own: dict[int, set[int]] = {}
 
     def end(ended: RunEnding, error: str | None = None) -> RunResult:
         result = RunResult(ended, error, tasks.tasks, played)
@@ -118,7 +121,11 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
             actor.start_task(task.text, task.progress())
             current = task.id
         actor.set_guidance(choice.guidance)
+        actor.retrieve(None if choice.entries is None
+                       else tuple(sorted({*choice.entries, *own.get(task.id, ())})))
+        before = set(known.shown())
         hand_off = play_hand_off(actor, session, log, reviewer, task.text, next(numbers), limit)
+        own.setdefault(task.id, set()).update(set(known.shown()) - before)
         played, last = played + 1, hand_off.attempt.number
         tasks.record(task.id, hand_off, MAX_ATTEMPTS, max(known.shown(), default=0))
         if hand_off.attempt.ended == "model_error":
@@ -126,6 +133,8 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
         if isinstance(hand_off.review, ReviewError):
             return end("error", f"review error: {hand_off.review.message}")
         report(RunResult(None, None, tasks.tasks, played), output)
+    if not any(task.state == "open" for task in tasks.tasks):
+        return end("none_open")
     return end("attempt_cap")
 
 

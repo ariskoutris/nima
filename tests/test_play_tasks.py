@@ -73,8 +73,8 @@ def test_the_orchestrator_sees_each_hand_off_and_the_attempt_that_just_ended(tmp
 
 
 def test_a_stalled_task_is_skipped_and_the_run_ends_when_none_is_open(tmp_path):
-    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "")
-    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, ""), stall])
+    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "", None)
+    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, "", None), stall])
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "complete"]), orchestrator)
     assert [(task.state, task.reason) for task in result.tasks] == [
@@ -88,9 +88,9 @@ def test_a_stalled_task_is_skipped_and_the_run_ends_when_none_is_open(tmp_path):
 def test_returning_to_a_task_restores_its_last_progress(tmp_path):
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete", "complete"])
-    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, ""),
-                                         Choice("Other first.", None, 2, ""),
-                                         Choice("Back.", None, 1, "")])
+    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, "", None),
+                                         Choice("Other first.", None, 2, "", None),
+                                         Choice("Back.", None, 1, "", None)])
     result = run(tmp_path, model, reviewer, orchestrator, limit=1)
     assert [task.state for task in result.tasks] == ["done", "done"]
     _, back, _ = model.calls[2]
@@ -101,9 +101,9 @@ def test_returning_to_a_task_restores_its_last_progress(tmp_path):
 
 def test_a_capped_task_reopened_after_a_newer_attempt_gets_its_attempts_again(tmp_path):
     reviewer = ScriptedReviewer(verdicts=["incomplete"] * 3 + ["complete", "complete"])
-    reopen = Choice("Granbull talked.", Reopen(1, "Attempt 4.", (Cite("attempt", 4),)), 1, "")
-    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "")] * 3
-                                        + [Choice("Next.", None, 2, ""), reopen])
+    reopen = Choice("Granbull talked.", Reopen(1, "Attempt 4.", (Cite("attempt", 4),)), 1, "", None)
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "", None)] * 3
+                                        + [Choice("Next.", None, 2, "", None), reopen])
     result = run(tmp_path, ScriptedModel(["A"]), reviewer, orchestrator, limit=1)
     assert orchestrator.inputs[3].tasks[0].state == "capped"
     assert [task.state for task in result.tasks] == ["done", "done"]
@@ -111,11 +111,11 @@ def test_a_capped_task_reopened_after_a_newer_attempt_gets_its_attempts_again(tm
 
 
 def test_reopening_with_nothing_newer_than_the_stall_is_refused(tmp_path):
-    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "")
-    reopen = Choice("Try again.", Reopen(1, "Again.", (Cite("attempt", 1),)), 1, "")
+    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "", None)
+    reopen = Choice("Try again.", Reopen(1, "Again.", (Cite("attempt", 1),)), 1, "", None)
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "incomplete"]),
-        ScriptedOrchestrator([Choice("Go.", None, 1, ""), stall, reopen, reopen]))
+        ScriptedOrchestrator([Choice("Go.", None, 1, "", None), stall, reopen, reopen]))
     assert result.ended == "error"
     assert "must cite an attempt after 1 or an entry after 0" in result.error
 
@@ -133,9 +133,10 @@ def test_a_limit_below_one_is_refused(tmp_path):
 
 
 def test_a_rule_broken_twice_ends_the_run_in_error_without_changing_the_list(tmp_path):
-    stall = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "")
+    stall = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "", None)
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
-        verdicts=["incomplete"]), ScriptedOrchestrator([Choice("Go.", None, 1, ""), stall, stall]))
+        verdicts=["incomplete"]),
+        ScriptedOrchestrator([Choice("Go.", None, 1, "", None), stall, stall]))
     assert result.ended == "error" and "must cite" in result.error
     assert result.tasks[0].state == "open"
     errors = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][-2:]
@@ -143,9 +144,9 @@ def test_a_rule_broken_twice_ends_the_run_in_error_without_changing_the_list(tmp
 
 
 def test_a_broken_rule_is_asked_again_with_the_rule(tmp_path):
-    uncited = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "")
-    cited = Choice("Cited.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None, "")
-    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, ""), uncited, cited])
+    uncited = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "", None)
+    cited = Choice("Cited.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None, "", None)
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "", None), uncited, cited])
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete"]), orchestrator, tasks=("Find exit",))
     assert (result.ended, result.tasks[0].state) == ("none_chosen", "stalled")
@@ -241,7 +242,8 @@ def test_a_review_contradicting_an_entry_it_was_not_shown_ends_the_run_in_error(
 def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(tmp_path):
     model = ScriptedModel(["A"])
     orchestrator = ScriptedOrchestrator([
-        Choice("Go.", None, 1, "The shop is west of the plaza."), Choice("Again.", None, 1, "")])
+        Choice("Go.", None, 1, "The shop is west of the plaza.", None),
+        Choice("Again.", None, 1, "", None)])
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
     run(tmp_path, model, reviewer, orchestrator, tasks=("Find exit",), limit=1)
     assert [context.guidance for _, context, _ in model.calls] == [
@@ -251,8 +253,8 @@ def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(
 
 def test_an_added_task_is_played_and_written_to_the_task_list(tmp_path):
     added = Choice("Persian holds the money.", Add("Talk to Persian", "Attempt 1 shows him.",
-                                                   (Cite("attempt", 1),)), 2, "")
-    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, ""), added])
+                                                   (Cite("attempt", 1),)), 2, "", None)
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "", None), added])
     result = run(tmp_path, ScriptedModel(stop=votes(True)),
                  ScriptedReviewer(verdicts=["incomplete", "complete", "complete"]), orchestrator,
                  tasks=("Store money",))
@@ -262,3 +264,38 @@ def test_an_added_task_is_played_and_written_to_the_task_list(tmp_path):
     assert saved["tasks"][1]["cites"] == [{"kind": "attempt", "number": 1}]
     logged_add = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][1]
     assert logged_add["choice"]["update"]["task"] == 2
+
+
+def test_the_actor_and_its_review_read_only_the_entries_chosen_for_the_task(tmp_path):
+    learned = tuple(Entry("other", f"Fact {number}.", "", "runs/earlier", "Old", 1,
+                          "frames/000001.png", None) for number in range(1, 33))
+    model = ScriptedModel(stop=votes(True))
+    reviewer = ScriptedReviewer(verdicts=["complete"])
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "", (2, 7))])
+    play_tasks(Game(), ("Find exit",), model, reviewer, orchestrator, Checkpoint(b"state"),
+               tmp_path / "run", limit=2, learned=learned)
+    knowledge = model.calls[0][1].knowledge
+    assert "- [2] Fact 2." in knowledge and "- [7] Fact 7." in knowledge
+    assert "Fact 3." not in knowledge
+    assert len(reviewer.reviews[0].entries) == 32  # the review reads every entry
+    assert len(orchestrator.inputs[0].entries) == 32
+
+
+def test_an_entry_a_task_learned_stays_with_its_next_attempts_whatever_is_chosen(tmp_path):
+    learned = tuple(Entry("other", f"Fact {number}.", "", "runs/earlier", "Old", 1,
+                          "frames/000001.png", None) for number in range(1, 32))
+    model = ScriptedModel(["A"])
+    reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "", (2,)),
+                                         Choice("Again.", None, 1, "", (2,))])
+    play_tasks(Game(), ("Find exit",), model, reviewer, orchestrator, Checkpoint(b"state"),
+               tmp_path / "run", limit=1, learned=learned)
+    assert "- [32]" not in model.calls[0][1].knowledge
+    assert f"- [32] in dungeons: {STAIRS.text}" in model.calls[1][1].knowledge
+    assert "Fact 3." not in model.calls[1][1].knowledge
+
+
+def test_a_run_whose_last_allowed_attempt_ends_every_task_says_none_is_open(tmp_path):
+    result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(),
+                 tasks=("Find exit",), max_run_attempts=1)
+    assert result.ended == "none_open"

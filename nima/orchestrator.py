@@ -16,6 +16,10 @@ CiteKind = Literal["attempt", "entry"]
 Origin = Literal["given", "added"]  # from the task file, or added by the orchestrator
 # Added tasks still open at once; more would let guesses crowd out the given tasks.
 MAX_OPEN_ADDED = 2
+# Above this many shown entries the orchestrator picks, for the next task, at most
+# RETRIEVE_MAX of them for the actor; below it the actor reads every entry.
+RETRIEVE_ABOVE = 30
+RETRIEVE_MAX = 15
 ORCHESTRATOR_MAX_TOKENS = 8192
 # A choice that breaks a rule goes back to the orchestrator with the rule this many times
 # before the run ends in error, as a rejected tool call does.
@@ -58,7 +62,10 @@ progress.
 playing it should know: where the places and characters it needs are, what failed and why, \
 what worked. Short lines of facts a review's summary or evidence or an entry shows; never \
 the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. "" \
-when nothing would help or next is null."""
+when nothing would help or next is null.
+- entries, when the answer format asks for it: the numbers of the learned entries the actor \
+needs for the next task, at most {RETRIEVE_MAX}; the actor reads only these besides the game \
+facts."""
 
 
 @dataclass(frozen=True)
@@ -117,6 +124,8 @@ class Choice:
     update: Update | None
     next: int | None
     guidance: str  # for the next task; "" for none
+    # The learned entries the actor reads for the next task; None for all of them.
+    entries: tuple[int, ...] | None
 
 
 @dataclass(frozen=True)
@@ -231,6 +240,17 @@ class TaskList:
         if choice.update is not None:
             id, state = self._check_update(choice.update, entries)
             states[id] = state
+        if choice.entries is None and retrieves(entries):
+            raise RuleBreak(f"with more than {RETRIEVE_ABOVE} entries, choose the entries the "
+                            "actor reads")
+        if choice.entries is not None:
+            if not retrieves(entries):
+                raise RuleBreak(f"entries are chosen only above {RETRIEVE_ABOVE} shown entries")
+            if len(choice.entries) > RETRIEVE_MAX:
+                raise RuleBreak(f"choose at most {RETRIEVE_MAX} entries, not "
+                                f"{len(choice.entries)}")
+            if unknown := sorted(set(choice.entries) - set(entries)):
+                raise RuleBreak(f"entries {unknown} are not shown")
         if choice.next is not None and states.get(choice.next) != "open":
             raise RuleBreak(f"the next task must be open: task {choice.next} is "
                              f"{states.get(choice.next, 'not in the list')}")
@@ -408,12 +428,18 @@ def _schema(input: OrchestratorInput) -> dict:
     next_task: list[dict] = [{"type": "null"}]
     if choosable:
         next_task.insert(0, {"type": "integer", "enum": choosable})
-    return {"type": "object", "additionalProperties": False,
-            "required": ["reasoning", "update", "next", "guidance"],
-            "properties": {"reasoning": {"type": "string"},
-                           "update": {"anyOf": updates},
-                           "next": {"anyOf": next_task},
-                           "guidance": {"type": "string"}}}
+    schema = {"type": "object", "additionalProperties": False,
+              "required": ["reasoning", "update", "next", "guidance"],
+              "properties": {"reasoning": {"type": "string"},
+                             "update": {"anyOf": updates},
+                             "next": {"anyOf": next_task},
+                             "guidance": {"type": "string"}}}
+    if retrieves(input.entries):
+        schema["required"].append("entries")
+        schema["properties"]["entries"] = {
+            "type": "array", "maxItems": RETRIEVE_MAX,
+            "items": {"type": "integer", "enum": list(input.entries)}}
+    return schema
 
 
 class ChatOrchestrator:
@@ -430,24 +456,33 @@ class ChatOrchestrator:
         content = [{"type": "text", "text": render(input)}]
         self.last_response = post(self._settings, self._api_key,
                                   conversation(INSTRUCTIONS, content), _schema(input))
-        return parse(decode(self.last_response, self._settings.name), self._settings.name)
+        return parse(decode(self.last_response, self._settings.name), self._settings.name,
+                     input.entries)
 
 
-def parse(answer: object, model: str) -> Choice:
-    """Read a choice from the decoded answer.
+def parse(answer: object, model: str, shown: tuple[int, ...]) -> Choice:
+    """Read a choice from the decoded answer, which chooses entries when the ``shown`` entries
+    are more than RETRIEVE_ABOVE.
 
     Raises:
         ValueError: when the answer doesn't have the schema's shape.
     """
-    if (not isinstance(answer, dict)
-            or answer.keys() != {"reasoning", "update", "next", "guidance"}):
+    retrieving = retrieves(shown)
+    keys = {"reasoning", "update", "next", "guidance"} | ({"entries"} if retrieving else set())
+    if not isinstance(answer, dict) or answer.keys() != keys:
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
+    chosen = None
+    if retrieving:
+        chosen = answer["entries"]
+        if not isinstance(chosen, list) or not all(isinstance(n, int) for n in chosen):
+            raise ValueError(f"{model} returned invalid entries: {chosen!r}")
+        chosen = tuple(dict.fromkeys(chosen))
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
     if (not isinstance(reasoning, str) or not isinstance(answer["guidance"], str)
             or not (next_task is None or isinstance(next_task, int))):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
-                  next_task, answer["guidance"].strip())
+                  next_task, answer["guidance"].strip(), chosen)
 
 
 def _update(update: object, model: str) -> Update:
@@ -474,6 +509,11 @@ def _update(update: object, model: str) -> Update:
             return Reopen(update["task"], reason, tuple(cites))
         case _:
             return Abandon(update["task"], reason, tuple(cites))
+
+
+def retrieves(entries: tuple[int, ...]) -> bool:
+    """Whether the orchestrator chooses the entries the actor reads, given those shown."""
+    return len(entries) > RETRIEVE_ABOVE
 
 
 def can_add(tasks: tuple[Task, ...]) -> bool:

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 39  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 40  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -162,6 +162,7 @@ class RunLog:
                 fields = {"error": None, "choice": {
                     "reasoning": result.reasoning, "next": result.next,
                     "guidance": result.guidance,
+                    "entries": None if result.entries is None else list(result.entries),
                     "update": None if update is None else {
                         "kind": type(update).__name__.lower(), **dataclasses.asdict(update),
                         **({"task": len(input.tasks) + 1} if isinstance(update, Add) else {})}}}

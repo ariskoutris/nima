@@ -78,11 +78,12 @@ class Knowledge:
     def retractions(self) -> tuple[Retraction, ...]:
         return tuple(self._retractions)
 
-    def shown(self) -> tuple[int, ...]:
-        """The numbers of the entries the model reads: those not retracted."""
+    def shown(self, among: tuple[int, ...] | None = None) -> tuple[int, ...]:
+        """The numbers of the entries the model reads: those not retracted, and only those
+        ``among`` when given."""
         retracted = {retraction.entry for retraction in self._retractions}
         return tuple(number for number in range(1, len(self._entries) + 1)
-                     if number not in retracted)
+                     if number not in retracted and (among is None or number in among))
 
     def retract(self, contradicted: Iterable[Contradiction], *, run: str, task: str,
                 attempt: int | None) -> tuple[Retraction, ...]:
@@ -125,10 +126,11 @@ class Knowledge:
         self._entries.extend(new)
         return tuple(new)
 
-    def text(self) -> str:
-        """What the model reads: the facts, then the entries not retracted."""
+    def text(self, among: tuple[int, ...] | None = None) -> str:
+        """What the model reads: the facts, then the entries not retracted, only those
+        ``among`` when given."""
         parts = [self._facts] if self._facts else []
-        if shown := self.shown():
+        if shown := self.shown(among):
             lines = [_line(number, self._entries[number - 1]) for number in shown]
             parts.append("\n".join([LEARNED_HEADING, *lines]))
         return "\n\n".join(parts)

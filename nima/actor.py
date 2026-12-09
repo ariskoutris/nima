@@ -31,6 +31,7 @@ class Actor:
     def __init__(self, model: Model, knowledge: Knowledge | None = None) -> None:
         self._model = model
         self._knowledge = knowledge if knowledge is not None else Knowledge()
+        self._retrieved: tuple[int, ...] | None = None  # the entries it reads; None for all
         self._memory = ShortTermMemory()
 
     @property
@@ -65,6 +66,12 @@ class Actor:
         """Start ``task`` afresh, keeping recent turns and any review recorded last, with the
         progress of a task played before."""
         self._memory.start_task(task, progress)
+
+    def retrieve(self, entries: tuple[int, ...] | None) -> None:
+        """Read only these learned entries from now on, besides the game facts; None for all.
+        Reviews still read every entry, so they don't record again what the actor wasn't
+        shown."""
+        self._retrieved = entries
 
     def set_guidance(self, guidance: str) -> None:
         """Give the current task the orchestrator's guidance, replacing any before."""
@@ -108,7 +115,8 @@ class Actor:
         if not self._memory.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
-        context = self._memory.context(self._knowledge.text(), observation.game_state)
+        context = self._memory.context(self._knowledge.text(self._retrieved),
+                                       observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
