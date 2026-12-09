@@ -23,6 +23,7 @@ DUNGEON_MENU_RELEASE_TICKS = 16
 TEXT_WAIT_LIMIT = 300  # most ticks spent waiting for one page of text to print
 # Near a Raticate in Normal Maze the leader could act again 17 ticks after a plain step, 191
 # after an attack with four messages and 288 after a step the Raticate answered with an attack.
+# After confirming the stairs on B1F, the leader stood on B2F and could act after 271 ticks.
 DUNGEON_TURN_WAIT_LIMIT = 600
 # Menus that follow dialogue (e.g. the shop's choices) open a few ticks after the last glyph.
 MENU_AFTER_TEXT_TICKS = 12
@@ -264,7 +265,7 @@ class GameplaySession:
                              MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS)
 
     def _wait_for_leader(self) -> None:
-        self._idle_until(lambda: not self._ram.leader_acting(), DUNGEON_TURN_WAIT_LIMIT)
+        self._idle_until(self._ram.leader_ready, DUNGEON_TURN_WAIT_LIMIT)
 
     def apply(self, action: GameAction) -> Transition:
         """Perform ``action`` and capture the result once the game takes input again."""

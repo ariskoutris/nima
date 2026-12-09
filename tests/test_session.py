@@ -23,7 +23,9 @@ from nima.ram_state import (
 )
 from nima.session import (
     DUNGEON_MENU_RELEASE_TICKS,
+    DUNGEON_TURN_WAIT_LIMIT,
     HOLD_TICKS,
+    RELEASE_TICKS,
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
@@ -109,29 +111,30 @@ def test_apply_needs_an_observation_first(tmp_path):
         session.apply(Press("A"))
 
 
-class Dungeon(Game):
-    """A dungeon whose leader acts until ``acting_until`` and whose menu stays open until
-    ``menu_until``, in ticks since the start."""
+class Dungeon:
+    """A fake dungeon over a Game: the leader is on the floor from tick ``placed``, acts in
+    ticks ``acting`` and a menu stays open until ``menu_until``, counted from the start."""
 
     DUNGEON, LEADER, INFO = 0x02000000, 0x02020000, 0x02020100
 
-    def __init__(self, acting_until: int = 0, menu_until: int = 0) -> None:
-        super().__init__()
-        self.acting_until, self.menu_until = acting_until, menu_until
+    def __init__(self, placed: int = 0, acting: range = range(0),
+                 menu_until: int = 0) -> None:
+        self.game = Game()
+        self.placed, self.acting, self.menu_until = placed, acting, menu_until
 
-    def ticks(self) -> int:
-        return sum(count for count, _ in self.steps)
+    def __getattr__(self, name: str):
+        return getattr(self.game, name)
 
     def read_memory(self, address: int, size: int) -> bytes:
-        ticks = self.ticks()
+        ticks = sum(count for count, _ in self.game.steps)
         values = {
             MAIN_LOOP: 1,
             DUNGEON: self.DUNGEON,
-            self.DUNGEON + TEAM_POKEMON: self.LEADER,
+            self.DUNGEON + TEAM_POKEMON: self.LEADER if ticks >= self.placed else 0,
             self.LEADER: ENTITY_MONSTER,
             self.LEADER + ENTITY_INFO: self.INFO,
             self.INFO + INFO_IS_LEADER: 1,
-            self.INFO + INFO_ACTION: 2 if 0 < ticks < self.acting_until else 0,
+            self.INFO + INFO_ACTION: 2 if ticks in self.acting else 0,
             DUNGEON_WINDOW_KIND: min(DUNGEON_MENU_WINDOWS) if ticks < self.menu_until else 0,
         }
         return values.get(address, 0).to_bytes(size, "little")
@@ -139,21 +142,35 @@ class Dungeon(Game):
 
 def test_dungeon_capture_waits_until_the_leader_can_act_again(tmp_path: Path) -> None:
     # The enemy's reply and its battle messages come after the step itself has ended.
-    done = Frame(16, 16, b"\xff" * len(FRAME.rgba))
-
-    class Battle(Dungeon):
-        def screenshot(self) -> Frame:
-            return done if self.ticks() >= 40 else FRAME
-
-    game = Battle(acting_until=40)
+    game = Dungeon(acting=range(1, 40))
     session = GameplaySession(game, tmp_path)
     session.observe()
     transition = session.apply(Press("RIGHT"))
 
     assert transition.tick_after == 40
-    assert transition.after.frame == done
     assert session.observe() == transition.after
     assert [buttons for _, buttons in game.steps if buttons] == [("RIGHT",)]
+
+
+def test_observing_waits_out_a_turn_already_playing(tmp_path: Path) -> None:
+    session = GameplaySession(Dungeon(acting=range(40)), tmp_path)
+    session.observe()
+    assert session.tick == 40
+
+
+def test_observing_waits_for_the_leader_on_a_new_floor(tmp_path: Path) -> None:
+    # Taking the stairs leaves no leader until the next floor has loaded.
+    session = GameplaySession(Dungeon(placed=50), tmp_path)
+    session.observe()
+    assert session.tick == 50
+
+
+def test_a_turn_that_never_ends_is_captured_at_the_wait_limit(tmp_path: Path) -> None:
+    session = GameplaySession(Dungeon(acting=range(1, 10**6)), tmp_path)
+    session.observe()
+    transition = session.apply(Press("A"))
+    assert transition.tick_after - transition.tick_before == (
+        HOLD_TICKS + RELEASE_TICKS + DUNGEON_TURN_WAIT_LIMIT)
 
 
 def test_a_press_in_a_dungeon_menu_waits_for_the_next_window(tmp_path: Path) -> None:

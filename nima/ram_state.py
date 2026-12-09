@@ -152,10 +152,13 @@ class GameRam:
     def text_printing(self) -> bool:
         return self.textbox_type() in (1, 4) and self._value(TEXT_PHASE, "<I") == 1
 
-    def leader_acting(self) -> bool:
-        """Return whether the dungeon turn the leader started is still playing out."""
+    def leader_ready(self) -> bool:
+        """Return whether the game can take the leader's input: always outside dungeons, and
+        in a dungeon once the leader is on the floor and its last turn has played out."""
+        if self.mode() != "dungeon":
+            return True
         leader = self._dungeon_leader()
-        return leader is not None and self._value(leader[1] + INFO_ACTION, "<H") != 0
+        return leader is not None and self._value(leader[1] + INFO_ACTION, "<H") == 0
 
     def textbox_text(self) -> str:
         """Return the open textbox's whole page, complete even while it prints; "" when closed."""
