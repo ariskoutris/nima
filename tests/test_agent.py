@@ -5,12 +5,13 @@ from fakes import Game, ScriptedModel, start, votes
 
 from nima.actions import Press, Stop, Wait
 from nima.agent import Agent
+from nima.knowledge import Knowledge
 from nima.memory import MEMORY_TURNS, Context, ModelError, Progress
 from nima.session import GameState
 
 
 def agent_with(model, task="Find exit", knowledge=""):
-    agent = Agent(model, knowledge)
+    agent = Agent(model, Knowledge(knowledge))
     agent.set_task(task)
     return agent
 

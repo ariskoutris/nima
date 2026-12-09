@@ -13,17 +13,19 @@ from typing import TYPE_CHECKING, Mapping
 
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
+from nima.knowledge import Knowledge, to_row
 from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:
     from emulator import Frame
     from nima.actions import Outcome
     from nima.attempt import Ending, TaskStatus
+    from nima.knowledge import Entry
     from nima.memory import Context, ModelError, Turn
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 30  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 31  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -49,14 +51,17 @@ class LoggedModel:
 
 
 class RunLog:
-    """Write config.json once, then append rows to turns.jsonl and model_calls.jsonl.
+    """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl and
+    knowledge.jsonl.
 
     turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
-    saw and answered, linked to its turn row by ``turn``.
+    saw and answered, linked to its turn row by ``turn``; knowledge.jsonl holds the knowledge
+    entries the run started with, then each one it learned.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
-                 knowledge: str = "") -> None:
+                 knowledge: Knowledge | None = None) -> None:
+        knowledge = knowledge if knowledge is not None else Knowledge()
         output.mkdir(parents=True, exist_ok=True)
         self._output = output
         self._calls: list[dict] = []
@@ -67,14 +72,19 @@ class RunLog:
         self._recent: deque[dict] = deque(maxlen=RECENT_ROWS)
         self._recent_id = 0
         snapshot = None
-        if knowledge:
-            data = knowledge.encode("utf-8")
+        if knowledge.facts:
+            data = knowledge.facts.encode("utf-8")
             (output / "knowledge.txt").write_bytes(data)
             snapshot = {"file": "knowledge.txt", "sha256": hashlib.sha256(data).hexdigest()}
+        self.record_entries(knowledge.entries)
         (output / "config.json").write_text(json.dumps({
             "format_version": FORMAT_VERSION, "model": model.name,
-            "knowledge": snapshot, "run": dict(run),
+            "knowledge": snapshot, "entries_loaded": len(knowledge.entries), "run": dict(run),
         }, indent=2) + "\n")
+
+    @property
+    def directory(self) -> Path:
+        return self._output
 
     def recent(self) -> list[dict]:
         """Return turns and manual actions since the last reset, newest first, with feed IDs."""
@@ -150,6 +160,12 @@ class RunLog:
                                        **dataclasses.asdict(result)})
             case _:
                 raise TypeError(f"not a review: {result!r}")
+
+    def record_entries(self, entries: tuple[Entry, ...]) -> None:
+        """Append knowledge entries to knowledge.jsonl, creating it even when there are none."""
+        with (self._output / "knowledge.jsonl").open("a") as log:
+            for entry in entries:
+                log.write(json.dumps(to_row(entry)) + "\n")
 
     def _remember(self, row: dict) -> None:
         self._recent_id += 1

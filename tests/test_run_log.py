@@ -8,6 +8,7 @@ from fakes import ScriptedModel, rows, start, votes
 
 from nima.actions import Press
 from nima.agent import Agent
+from nima.knowledge import Knowledge
 from nima.review import Finding, Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
 
@@ -21,17 +22,17 @@ def model_calls(tmp_path):
 
 
 def setup(tmp_path, model, knowledge=""):
-    log = RunLog(tmp_path / "run", model, {"kind": "test"}, knowledge)
-    agent = Agent(log.model, knowledge)
+    log = RunLog(tmp_path / "run", model, {"kind": "test"}, Knowledge(knowledge))
+    agent = Agent(log.model, Knowledge(knowledge))
     agent.set_task("Find exit")
     return log, agent, start(tmp_path / "run")
 
 
 def test_config_snapshots_knowledge(tmp_path):
-    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, "Use the map.")
+    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, Knowledge("Use the map."))
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
-                      "run": {"kind": "test"},
+                      "run": {"kind": "test"}, "entries_loaded": 0,
                       "knowledge": {"file": "knowledge.txt",
                                     "sha256": hashlib.sha256(b"Use the map.").hexdigest()}}
     assert (tmp_path / "knowledge.txt").read_text() == "Use the map."

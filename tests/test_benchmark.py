@@ -33,6 +33,7 @@ from nima.benchmark import (
     run_chain,
 )
 from nima.chat import ChatSettings
+from nima.knowledge import Entry, to_row
 from nima.ram_state import GameRam
 from nima.review import Finding
 from nima.run_log import FORMAT_VERSION
@@ -634,3 +635,46 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
     for number, expected in zip(range(4, 9), [None, 5, 5, None, 8], strict=True):
         reach(number)
         assert reach.turn == expected
+
+
+def test_each_case_starts_from_the_loaded_entries_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
+    case = Case("unreachable", "square", "Find Mew", "impossible")
+    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 1,
+                   "frames/000001.png", None)
+    learned = Finding("other", "Mew isn't in the square.", "", "frames/000001.png", None)
+    models = []
+    for name in ("one", "two"):
+        models.append(model := ScriptedModel(stop=lambda: True))
+        run_case(Game(), case, model, ScriptedReviewer([learned]),
+                 {"square": Checkpoint(b"state")}, tmp_path / name, "", (loaded,))
+    for model in models:
+        knowledge = model.calls[0][1].knowledge
+        assert "A opens doors." in knowledge and learned.text not in knowledge
+    assert len(rows(tmp_path / "two/knowledge.jsonl")) == 2
+
+
+def test_benchmark_loads_entries_from_an_earlier_run(tmp_path, monkeypatch):
+    rom, core, entries = tmp_path / "game.gba", tmp_path / "core", tmp_path / "knowledge.jsonl"
+    entry = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 1, "frames/1.png",
+                  (3, 4))
+    entries.write_text(json.dumps(to_row(entry)) + "\n")
+    for path in (rom, core, *(tmp_path / f"{name}.ss0" for name in benchmark.CHECKPOINT_NAMES)):
+        path.write_bytes(b"test")
+    monkeypatch.setattr(benchmark, "CHECKPOINTS", tmp_path)
+    monkeypatch.setattr(benchmark, "CASES", (Case("one", "square", "Move", "down"),))
+    monkeypatch.setattr(benchmark, "GbaEmulator", MagicMock())
+    monkeypatch.setattr(benchmark, "check_rom", Mock())
+    monkeypatch.setattr(benchmark, "build_fixtures", Mock(return_value={}))
+    monkeypatch.setattr(benchmark, "ChatModel", Mock(return_value=object()))
+    monkeypatch.setattr(benchmark, "ChatReviewer", Mock(return_value=object()))
+    run = Mock(return_value={"status": "capped", "actions": 0})
+    monkeypatch.setattr(benchmark, "run_case", run)
+    monkeypatch.setattr(benchmark, "report", Mock())
+    monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
+                                      "--output", str(tmp_path / "run"),
+                                      "--entries", str(entries)])
+    benchmark.main()
+    assert run.call_args.args[7] == (entry,)
+    config = json.loads((tmp_path / "run/config.json").read_text())
+    assert config["entries"] == str(entries) and str(entries) in config["hashes"]

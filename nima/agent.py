@@ -5,12 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from nima.actions import Stop
+from nima.knowledge import Knowledge
 from nima.memory import ModelError, ShortTermMemory, Turn
 
 if TYPE_CHECKING:
     from nima.actions import GameAction
+    from nima.knowledge import Entry
     from nima.memory import MemoryEntry, Progress, ReviewInput
     from nima.model import Model
+    from nima.review import Finding
     from nima.session import Observation, Transition
 
 
@@ -23,11 +26,11 @@ class Session(Protocol):
 
 
 class Agent:
-    """Choose and apply game actions with a model and short-term memory."""
+    """Choose and apply game actions with a model, short-term memory and knowledge."""
 
-    def __init__(self, model: Model, knowledge: str = "") -> None:
+    def __init__(self, model: Model, knowledge: Knowledge | None = None) -> None:
         self._model = model
-        self._knowledge = knowledge.strip()
+        self._knowledge = knowledge if knowledge is not None else Knowledge()
         self._memory = ShortTermMemory()
 
     @property
@@ -72,7 +75,7 @@ class Agent:
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final, self._knowledge)
+        return self._memory.review_input(final, self._knowledge.text())
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -82,12 +85,18 @@ class Agent:
         """
         self._memory.accept_review(input, progress)
 
+    def learn(self, findings: tuple[Finding, ...], *, run: str, task: str,
+              attempt: int | None) -> tuple[Entry, ...]:
+        """Keep a review's findings as knowledge entries, which later turns and reviews see,
+        and return the new entries."""
+        return self._knowledge.learn(findings, run=run, task=task, attempt=attempt)
+
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""
         if not self._memory.task:
             raise ValueError("give the agent a task before it acts")
         observation = session.observe()
-        context = self._memory.context(self._knowledge, observation.game_state)
+        context = self._memory.context(self._knowledge.text(), observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:

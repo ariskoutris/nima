@@ -116,14 +116,17 @@ def review_turns(agent: Agent, reviewer: Reviewer, log: RunLog, final: Observati
                  attempt: int | None, *,
                  lock: AbstractContextManager[object] | None = None) -> Review | ReviewError:
     """Review the agent's turns since its last review, log the result and, on success, keep
-    it as the task's progress. ``lock`` is held while logging and updating memory, not while
-    the reviewer runs."""
+    it as the task's progress and its findings as knowledge entries, which the agent sees from
+    its next turn. ``lock`` is held while logging and updating memory, not while the reviewer
+    runs."""
     input = agent.review_input(final)
     result = review(reviewer, input)
     with lock or nullcontext():
         log.record_review(input.task, result, attempt)
         if isinstance(result, Review):
             agent.accept_review(input, result.progress(input.task))
+            log.record_entries(agent.learn(result.findings, run=str(log.directory.resolve()),
+                                           task=input.task, attempt=attempt))
     return result
 
 

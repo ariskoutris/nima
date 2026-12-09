@@ -10,8 +10,9 @@ from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.agent import Agent
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_task
+from nima.knowledge import Entry
 from nima.memory import Progress, ReviewInput
-from nima.review import Review, ReviewError
+from nima.review import Finding, Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession
 from nima.task_queue import play_queue, read_tasks
@@ -268,3 +269,46 @@ def test_the_report_lists_each_task_and_its_attempts(tmp_path):
     saved = json.loads((tmp_path / "run/results.json").read_text())
     assert [len(task["hand_offs"]) for task in saved] == [2, 3]
     assert saved[0]["hand_offs"][1]["review"]["verdict"] == "complete"
+
+
+STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
+                 "frames/000002.png", None)
+
+
+def test_a_reviews_findings_reach_the_next_attempt_and_its_review(tmp_path):
+    model = ScriptedModel(["A"])
+    reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
+    play(tmp_path, model, reviewer)
+    learned = "in dungeons: The stairs look like a barred white tile."
+    assert [learned in context.knowledge for _, context, _ in model.calls] == [
+        False, False, True, True]
+    first, second = reviewer.reviews
+    assert learned not in first.knowledge
+    assert learned in second.knowledge
+
+
+def test_the_run_logs_each_entry_once_with_the_run_task_and_attempt_that_made_it(tmp_path):
+    reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
+    play(tmp_path, ScriptedModel(["A"]), reviewer)
+    assert rows(tmp_path / "run/knowledge.jsonl") == [
+        {"kind": "other", "text": STAIRS.text, "where": "in dungeons",
+         "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1,
+         "screenshot": "frames/000002.png", "position": None}]
+
+
+def test_a_queue_starts_with_loaded_entries_and_carries_what_it_learns(tmp_path):
+    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 3,
+                   "frames/000009.png", None)
+    model = ScriptedModel(stop=votes(True, True))
+    results = play_queue(Game(), ("Find exit", "Talk to Granbull"), model,
+                         ScriptedReviewer([STAIRS]), Checkpoint(b"state"), tmp_path / "run",
+                         "# Game facts", limit=2, entries=(loaded,))
+    assert [result.status for result in results] == ["done", "done"]
+    first, second = (context.knowledge for _, context, _ in model.calls)
+    assert first.startswith("# Game facts\n\n# Learned in play")
+    assert "- A opens doors." in first and STAIRS.text not in first
+    assert STAIRS.text in second
+    assert [row["run"] for row in rows(tmp_path / "run/knowledge.jsonl")] == [
+        "runs/earlier", str((tmp_path / "run").resolve())]
+    config = json.loads((tmp_path / "run/config.json").read_text())
+    assert config["entries_loaded"] == 1

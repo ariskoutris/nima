@@ -15,6 +15,7 @@ from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
 from nima.agent import Agent
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 from nima.chat import read_settings
+from nima.knowledge import Entry, Knowledge, read_entries
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model
 from nima.prompts import INSTRUCTIONS
@@ -234,16 +235,19 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 
 
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
-             checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "") -> dict:
-    """Play the case as a normal task and grade it across all attempts."""
+             checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
+             entries: tuple[Entry, ...] = ()) -> dict:
+    """Play the case as a normal task and grade it across all attempts. The agent starts with
+    ``entries`` and learns from the case's reviews only."""
+    known = Knowledge(knowledge, entries)
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_case", "case": case.id, "start": case.start,
                   "criterion": case.criterion, "attempt_limit": ATTEMPT_LIMIT,
                   "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
-                 knowledge)
-    agent = Agent(log.model, knowledge)
+                 known)
+    agent = Agent(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     reach = Reach(case, Grader(case, session.ram_state()), session)
@@ -276,17 +280,20 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
 
 
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
-              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "") -> list[dict]:
+              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
+              entries: tuple[Entry, ...] = ()) -> list[dict]:
     """Play the chain's cases as a task queue in one session, grading each from wherever the
-    case before left the game, until all are played or one ends in an error."""
+    case before left the game, until all are played or one ends in an error. Entries learned
+    in a case carry to the cases after it."""
+    known = Knowledge(knowledge, entries)
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_chain", "chain": chain.id, "start": chain.start,
                   "cases": [case.id for case in chain.cases], "attempt_limit": ATTEMPT_LIMIT,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
-                 knowledge)
-    agent = Agent(log.model, knowledge)
+                 known)
+    agent = Agent(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoints[chain.start])
     numbers = itertools.count(1)
@@ -369,6 +376,8 @@ def main() -> None:
                         help="run directory (default: timestamped directory in runs/benchmarks)")
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
+    parser.add_argument("--entries", type=Path,
+                        help="knowledge.jsonl of an earlier run: entries the agent starts with")
     played = parser.add_mutually_exclusive_group()
     played.add_argument("--case", action="append", choices=[case.id for case in CASES])
     played.add_argument("--chain", choices=[chain.id for chain in CHAINS],
@@ -381,12 +390,14 @@ def main() -> None:
     chain = next((chain for chain in CHAINS if chain.id == args.chain), None)
     selected = (list(chain.cases) if chain else
                 [case for case in CASES if args.case is None or case.id in args.case])
+    knowledge = args.knowledge.read_text() if args.knowledge else ""
+    entries = read_entries(args.entries.read_text()) if args.entries else ()
     args.output.mkdir(parents=True, exist_ok=False)
     if chain is None:
         (args.output / "cases").mkdir()
-    knowledge = args.knowledge.read_text() if args.knowledge else ""
     files = (args.rom, args.core, *(CHECKPOINTS / f"{name}.ss0" for name in CHECKPOINT_NAMES),
-             *((args.knowledge,) if args.knowledge else ()))
+             *((args.knowledge,) if args.knowledge else ()),
+             *((args.entries,) if args.entries else ()))
     hashes = {str(path): sha256(path) for path in files}
     (args.output / "config.json").write_text(json.dumps({
         "format_version": FORMAT_VERSION, "layout": "benchmark", "grader": "pmd-red-ram-v1",
@@ -395,19 +406,21 @@ def main() -> None:
         "chain": args.chain, "cases": [asdict(c) for c in selected],
         "attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS,
         "hashes": hashes, "knowledge": str(args.knowledge) if args.knowledge else None,
+        "entries": str(args.entries) if args.entries else None,
         "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS,
         "realtime_tick_seconds": TICK_SECONDS,  # the game runs on while the model thinks
     }, indent=2) + "\n")
     with GbaEmulator(args.rom, args.core) as game:
         checkpoints = build_fixtures(game, args.output)
         if chain:
-            run_chain(game, chain, model, reviewer, checkpoints, args.output / "chain", knowledge)
+            run_chain(game, chain, model, reviewer, checkpoints, args.output / "chain",
+                      knowledge, entries)
             return
         results = []
         for case in selected:
             print(case.id, flush=True)
             result = run_case(game, case, model, reviewer, checkpoints,
-                              args.output / "cases" / case.id, knowledge)
+                              args.output / "cases" / case.id, knowledge, entries)
             results.append(result)
             report(results, args.output)
             print(f"  {result['status']} after {result['actions']} actions", flush=True)

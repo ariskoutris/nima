@@ -86,18 +86,25 @@ One term per concept in code, prompts, log fields, flags and docs:
   as far as the review is sure ("" when it has no place in mind), and the screenshot and position
   of the turn that shows it, or of the final screen; a turn's screenshot finds its row in the run
   log, which names the task, attempt and turn. What holds only for this visit, such as a dungeon
-  floor's layout, stays in the summary and evidence. Findings are for long-term memory and are
-  never shown to the model during the task.
+  floor's layout, stays in the summary and evidence. Each finding becomes an entry in long-term
+  memory.
 - short-term memory: recent reasoning, observations and turns, plus the notes, progress and
   information retrieved for the current task and the previous task with its last review's
   verdict and summary (`ShortTermMemory`). Recent turns outlast a task change, each labelled
   with the task it served. Reasoning is shown only with its turn; a lasting fact later turns
   need goes into a note.
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
-  during play. The agent draws on it to plan new tasks, judge which are feasible and prioritize;
-  task information comes from here. It starts with prerequisite information such as
-  `knowledge/game-facts.md`. Not "guide". The memory design is pending; this two-level
-  split is fixed.
+  during play (`knowledge.Knowledge`). The agent draws on it to plan new tasks, judge which are
+  feasible and prioritize; task information comes from here. It starts with prerequisite
+  information such as `knowledge/game-facts.md`, and with entries loaded from an earlier run's
+  `knowledge.jsonl` when a runner is given one. Each run writes the entries it starts with and
+  learns to its own `knowledge.jsonl`. Not "guide". This two-level split is fixed; retrieving
+  only the entries relevant to a task, and retracting wrong ones, are pending.
+- entry: one item of long-term memory learned in play: a review's finding, tagged with the run,
+  task and attempt whose review made it (`knowledge.Entry`). Entries are append-only; a finding
+  repeating an entry's text, ignoring case and the final period, is dropped. The model and the
+  review see every entry from the turn after the review that made it, the same task's next
+  attempt included.
 - model: what the agent calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
 - tool: a function a model may call during a request to see more before it answers, such as
