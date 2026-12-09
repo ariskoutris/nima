@@ -13,7 +13,7 @@ from nima.review import Review
 
 TaskState = Literal["open", "done", "capped", "stalled", "abandoned"]
 CiteKind = Literal["attempt", "entry"]
-ORCHESTRATOR_MAX_TOKENS = 4096
+ORCHESTRATOR_MAX_TOKENS = 8192
 # A choice that breaks a rule goes back to the orchestrator with the rule this many times
 # before the run ends in error, as a rejected tool call does.
 MAX_REJECTED_CHOICES = 1
@@ -45,7 +45,12 @@ may have unblocked. cites must include an attempt or entry newer than the task s
 entries that show it, at least one.
 - next: the id of the open task to play next, or null when no open task can be attempted. \
 Choose the same task again when its last attempt ran out of actions while still making \
-progress."""
+progress.
+- guidance: for the next task, what the reviews and the knowledge entries show that the actor \
+playing it should know: where the places and characters it needs are, what failed and why, \
+what worked. Short lines of facts a review's summary or evidence or an entry shows; never \
+the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. "" \
+when nothing would help or next is null."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +103,7 @@ class Choice:
     reasoning: str
     update: Update | None
     next: int | None
+    guidance: str  # for the next task; "" for none
 
 
 @dataclass(frozen=True)
@@ -351,10 +357,11 @@ def _schema(input: OrchestratorInput) -> dict:
     if choosable:
         next_task.insert(0, {"type": "integer", "enum": choosable})
     return {"type": "object", "additionalProperties": False,
-            "required": ["reasoning", "update", "next"],
+            "required": ["reasoning", "update", "next", "guidance"],
             "properties": {"reasoning": {"type": "string"},
                            "update": {"anyOf": updates},
-                           "next": {"anyOf": next_task}}}
+                           "next": {"anyOf": next_task},
+                           "guidance": {"type": "string"}}}
 
 
 class ChatOrchestrator:
@@ -380,13 +387,15 @@ def parse(answer: object, model: str) -> Choice:
     Raises:
         ValueError: when the answer doesn't have the schema's shape.
     """
-    if not isinstance(answer, dict) or answer.keys() != {"reasoning", "update", "next"}:
+    if (not isinstance(answer, dict)
+            or answer.keys() != {"reasoning", "update", "next", "guidance"}):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
-    if not isinstance(reasoning, str) or not (next_task is None or isinstance(next_task, int)):
+    if (not isinstance(reasoning, str) or not isinstance(answer["guidance"], str)
+            or not (next_task is None or isinstance(next_task, int))):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
-                  next_task)
+                  next_task, answer["guidance"].strip())
 
 
 def _update(update: object, model: str) -> Update:

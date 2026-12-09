@@ -66,6 +66,10 @@ class Actor:
         progress of a task played before."""
         self._memory.start_task(task, progress)
 
+    def set_guidance(self, guidance: str) -> None:
+        """Give the current task the orchestrator's guidance, replacing any before."""
+        self._memory.set_guidance(guidance)
+
     def reset(self) -> None:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""
         self._memory.reset()

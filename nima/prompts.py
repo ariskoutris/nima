@@ -8,7 +8,8 @@ if TYPE_CHECKING:
     from nima.session import GameState
 
 INSTRUCTIONS = """\
-You play a video game. Each turn you get a task; once your earlier turns on it have been \
+You play a video game. Each turn you get a task; sometimes guidance on it, drawn from \
+earlier attempts and knowledge; once your earlier turns on it have been \
 reviewed, its progress so far as the review judged it; the previous task with its review when \
 there is one; knowledge; your notes; your last few turns (oldest first, each followed by its \
 result, labelled with its task when that was an earlier one); and the current screenshot with \

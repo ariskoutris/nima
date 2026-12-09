@@ -71,6 +71,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   the attempts or entries that show it. Its answer format offers each update only for tasks in
   a state it applies to. A choice that breaks a rule is asked again once with the rule, then
   ends the run as an error.
+- guidance: short lines the orchestrator writes for the task it chooses, drawn only from reviews
+  and knowledge entries, never from the actor's stop reasoning (where things are, what failed
+  and why, what worked). The actor sees it with the task until the next choice, and the review
+  of those turns sees it as a claim to check; it is cleared when a task starts.
 - action: one `Press(button)`, `Wait()` or `Stop(outcome)`, the closed set in `actions.py`.
   `GameAction` (Press, Wait) is what the game performs; Stop ends the task with its outcome:
   complete, stuck, or invalid (the task no longer makes sense). The why is in that turn's
@@ -131,8 +135,8 @@ One term per concept in code, prompts, log fields, flags and docs:
 - tool: a function a model may call during a request to see more before it answers, such as
   the review's screenshots (`Tool`, `tools.ask`). The actor has none; its actions are the closed
   set.
-- context: what the model acts on each turn besides the current frame: the task, knowledge,
-  RAM-derived game state and short-term memory (`memory.Context`).
+- context: what the model acts on each turn besides the current frame: the task, its guidance,
+  knowledge, RAM-derived game state and short-term memory (`memory.Context`).
 - RAM-derived game state: the limited facts read from RAM that the model gets with a frame
   (`session.GameState`). A saved emulator state is a save state.
 - frame: an image in memory. screenshot: its saved PNG. tick: one emulated GBA frame; counts

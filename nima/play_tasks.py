@@ -117,6 +117,7 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
         if task.id != current:
             actor.start_task(task.text, task.progress())
             current = task.id
+        actor.set_guidance(choice.guidance)
         hand_off = play_hand_off(actor, session, log, reviewer, task.text, next(numbers), limit)
         played, last = played + 1, hand_off.attempt.number
         tasks.record(task.id, hand_off, MAX_ATTEMPTS, max(known.shown(), default=0))

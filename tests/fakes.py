@@ -95,7 +95,7 @@ class ScriptedOrchestrator:
         if self.choices:
             return self.choices.pop(0)
         opened = [task.id for task in input.tasks if task.state == "open"]
-        return Choice("Scripted.", None, opened[0] if opened else None)
+        return Choice("Scripted.", None, opened[0] if opened else None, "")
 
 
 class ScriptedReviewer:

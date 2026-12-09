@@ -47,6 +47,7 @@ class Context:
     notes: tuple[str, ...] = ()
     progress: Progress | None = None  # of the current task
     previous_task: Progress | None = None
+    guidance: str = ""  # what the orchestrator drew for the task from its attempts and knowledge
 
 
 @dataclass(frozen=True)
@@ -80,10 +81,12 @@ class ReviewInput:
     final: Observation
     knowledge: str  # what the turns were played with
     entries: tuple[int, ...]  # the numbers of the learned entries the knowledge shows
+    guidance: str  # what the turns were played with; "" for none
 
 
 class ShortTermMemory:
-    """Short-term memory: recent turns, and the current task's turns, notes and progress.
+    """Short-term memory: recent turns, and the current task's turns, notes, progress and
+    guidance. Guidance is replaced by each new guidance and cleared when a task starts.
 
     Recent turns outlast a task change, each labelled with the task it served. The turns
     since the task's last review, with their notes, stay pending until a review of exactly
@@ -100,6 +103,7 @@ class ShortTermMemory:
         self._previous_task: Progress | None = None
         self._last_was_review = False
         self._turn_number = 0
+        self._guidance = ""
 
     @property
     def task(self) -> str:
@@ -158,7 +162,12 @@ class ShortTermMemory:
         self._previous_task = None
         self._clear_task()
 
+    def set_guidance(self, guidance: str) -> None:
+        """Give the current task the orchestrator's guidance, replacing any before."""
+        self._guidance = guidance.strip()
+
     def _clear_task(self) -> None:
+        self._guidance = ""
         self._task_id += 1
         self._pending.clear()
         self._progress = None
@@ -167,7 +176,7 @@ class ShortTermMemory:
 
     def context(self, knowledge: str, game_state: GameState) -> Context:
         return Context(self._task, knowledge, self.recent, game_state, self.notes,
-                       self._progress, self._previous_task)
+                       self._progress, self._previous_task, self._guidance)
 
     def accept_note(self, note: str | None) -> str | None:
         """Return a nonempty note if its text is new among the pending turns."""
@@ -199,7 +208,8 @@ class ShortTermMemory:
         if not self._pending:
             raise ValueError("no turns to review")
         return ReviewInput(self._task_id, self._task, self.turns, self._progress,
-                           self._previous_task, final, knowledge, entries)
+                           self._previous_task, final, knowledge, entries,
+                           self._guidance)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep progress for the task and drop the turns it covers.

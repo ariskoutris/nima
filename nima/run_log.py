@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 37  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 38  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -160,6 +160,7 @@ class RunLog:
                 update = result.update
                 fields = {"error": None, "choice": {
                     "reasoning": result.reasoning, "next": result.next,
+                    "guidance": result.guidance,
                     "update": None if update is None else {
                         "kind": type(update).__name__.lower(), **dataclasses.asdict(update)}}}
             case _:
@@ -200,7 +201,7 @@ class RunLog:
         """Write the model calls made since the last turn, then the turn row."""
         self._turns += 1
         calls, self._calls[:] = self._calls.copy(), []
-        model_input = {"task": context.task,
+        model_input = {"task": context.task, "guidance": context.guidance,
                        "notes": list(context.notes),
                        "screenshot": observation.screenshot,
                        "game_state": dataclasses.asdict(context.game_state),

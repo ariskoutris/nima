@@ -46,9 +46,9 @@ def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
                  previous_task: Progress | None = None, knowledge: str = "",
-                 entries: tuple[int, ...] = ()) -> ReviewInput:
+                 entries: tuple[int, ...] = (), guidance: str = "") -> ReviewInput:
     return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL,
-                       knowledge, entries)
+                       knowledge, entries, guidance)
 
 
 def frame(number: int) -> Frame:
@@ -160,6 +160,14 @@ def test_review_receives_the_game_knowledge_used_for_the_turns(monkeypatch):
 
     assert sent[0]["messages"][1]["content"][0]["text"] == (
         f"# Task\nTalk to Lombre\n\n# Knowledge\n{knowledge}\n\n# Turns"
+    )
+
+
+def test_review_receives_the_guidance_the_turns_were_played_with(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    ChatReviewer(SETTINGS).review(review_input([turn()], guidance="Lombre is north."))
+    assert sent[0]["messages"][1]["content"][0]["text"] == (
+        "# Task\nTalk to Lombre\n\n# Guidance the player was given\nLombre is north.\n\n# Turns"
     )
 
 

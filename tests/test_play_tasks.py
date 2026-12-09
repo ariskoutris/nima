@@ -73,8 +73,8 @@ def test_the_orchestrator_sees_each_hand_off_and_the_attempt_that_just_ended(tmp
 
 
 def test_a_stalled_task_is_skipped_and_the_run_ends_when_none_is_open(tmp_path):
-    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2)
-    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1), stall])
+    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "")
+    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, ""), stall])
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "complete"]), orchestrator)
     assert [(task.state, task.reason) for task in result.tasks] == [
@@ -88,9 +88,9 @@ def test_a_stalled_task_is_skipped_and_the_run_ends_when_none_is_open(tmp_path):
 def test_returning_to_a_task_restores_its_last_progress(tmp_path):
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete", "complete"])
-    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1),
-                                         Choice("Other first.", None, 2),
-                                         Choice("Back.", None, 1)])
+    orchestrator = ScriptedOrchestrator([Choice("Start.", None, 1, ""),
+                                         Choice("Other first.", None, 2, ""),
+                                         Choice("Back.", None, 1, "")])
     result = run(tmp_path, model, reviewer, orchestrator, limit=1)
     assert [task.state for task in result.tasks] == ["done", "done"]
     _, back, _ = model.calls[2]
@@ -101,9 +101,9 @@ def test_returning_to_a_task_restores_its_last_progress(tmp_path):
 
 def test_a_capped_task_reopened_after_a_newer_attempt_gets_its_attempts_again(tmp_path):
     reviewer = ScriptedReviewer(verdicts=["incomplete"] * 3 + ["complete", "complete"])
-    reopen = Choice("Granbull talked.", Reopen(1, "Attempt 4.", (Cite("attempt", 4),)), 1)
-    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1)] * 3
-                                        + [Choice("Next.", None, 2), reopen])
+    reopen = Choice("Granbull talked.", Reopen(1, "Attempt 4.", (Cite("attempt", 4),)), 1, "")
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, "")] * 3
+                                        + [Choice("Next.", None, 2, ""), reopen])
     result = run(tmp_path, ScriptedModel(["A"]), reviewer, orchestrator, limit=1)
     assert orchestrator.inputs[3].tasks[0].state == "capped"
     assert [task.state for task in result.tasks] == ["done", "done"]
@@ -111,11 +111,11 @@ def test_a_capped_task_reopened_after_a_newer_attempt_gets_its_attempts_again(tm
 
 
 def test_reopening_with_nothing_newer_than_the_stall_is_refused(tmp_path):
-    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2)
-    reopen = Choice("Try again.", Reopen(1, "Again.", (Cite("attempt", 1),)), 1)
+    stall = Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), 2, "")
+    reopen = Choice("Try again.", Reopen(1, "Again.", (Cite("attempt", 1),)), 1, "")
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "incomplete"]),
-        ScriptedOrchestrator([Choice("Go.", None, 1), stall, reopen, reopen]))
+        ScriptedOrchestrator([Choice("Go.", None, 1, ""), stall, reopen, reopen]))
     assert result.ended == "error"
     assert "must cite an attempt after 1 or an entry after 0" in result.error
 
@@ -133,9 +133,9 @@ def test_a_limit_below_one_is_refused(tmp_path):
 
 
 def test_a_rule_broken_twice_ends_the_run_in_error_without_changing_the_list(tmp_path):
-    stall = Choice("Uncited.", Stall(1, "No reason shown.", ()), None)
+    stall = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "")
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
-        verdicts=["incomplete"]), ScriptedOrchestrator([Choice("Go.", None, 1), stall, stall]))
+        verdicts=["incomplete"]), ScriptedOrchestrator([Choice("Go.", None, 1, ""), stall, stall]))
     assert result.ended == "error" and "must cite" in result.error
     assert result.tasks[0].state == "open"
     errors = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][-2:]
@@ -143,9 +143,9 @@ def test_a_rule_broken_twice_ends_the_run_in_error_without_changing_the_list(tmp
 
 
 def test_a_broken_rule_is_asked_again_with_the_rule(tmp_path):
-    uncited = Choice("Uncited.", Stall(1, "No reason shown.", ()), None)
-    cited = Choice("Cited.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None)
-    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1), uncited, cited])
+    uncited = Choice("Uncited.", Stall(1, "No reason shown.", ()), None, "")
+    cited = Choice("Cited.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None, "")
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, ""), uncited, cited])
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete"]), orchestrator, tasks=("Find exit",))
     assert (result.ended, result.tasks[0].state) == ("none_chosen", "stalled")
@@ -236,3 +236,14 @@ def test_a_review_contradicting_an_entry_it_was_not_shown_ends_the_run_in_error(
     result = run(tmp_path, ScriptedModel(["A"]), reviewer, tasks=("Find exit",), limit=1)
     assert result.ended == "error" and "contradicted entries not shown" in result.error
     assert rows(tmp_path / "run/knowledge.jsonl") == []
+
+
+def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(tmp_path):
+    model = ScriptedModel(["A"])
+    orchestrator = ScriptedOrchestrator([
+        Choice("Go.", None, 1, "The shop is west of the plaza."), Choice("Again.", None, 1, "")])
+    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
+    run(tmp_path, model, reviewer, orchestrator, tasks=("Find exit",), limit=1)
+    assert [context.guidance for _, context, _ in model.calls] == [
+        "The shop is west of the plaza.", ""]
+    assert [input.guidance for input in reviewer.reviews] == ["The shop is west of the plaza.", ""]

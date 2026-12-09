@@ -77,9 +77,11 @@ class ChatModel:
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, its progress, previous task, knowledge, notes and actions,
-    earlier turns, current frame."""
+    """Build the user message: task, its guidance and progress, previous task, knowledge, notes
+    and actions, earlier turns, current frame."""
     text = [f"# Task\n{context.task}"]
+    if context.guidance:
+        text.append(f"# Guidance\n{context.guidance}")
     if context.progress is not None:
         progress = context.progress
         text.append(f"# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"

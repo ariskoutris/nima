@@ -53,8 +53,9 @@ REVIEW_SCHEMA = {
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
 You review a player's turns on a task in a video game. You get the task, the previous task with \
-its last review when there is one, game knowledge when there is any, the task's progress when \
-there is one, and every turn since as text: the game state read from the game (the names and \
+its last review when there is one, game knowledge when there is any, guidance the player was \
+given when there was any (a claim to check, not evidence), the task's progress when there is \
+one, and every turn since as text: the game state read from the game (the names and \
 positions of the characters on screen are exact), the player's reasoning, its action and any note \
 it wrote. Screenshots come with a few key turns, and the final screen shows the game after the \
 last action. Before answering, call screenshots for the other turns whose screens you need to \
@@ -325,6 +326,8 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
     text = f"# Task\n{input.task}"
     if knowledge := input.knowledge:
         text += f"\n\n# Knowledge\n{knowledge}"
+    if input.guidance:
+        text += f"\n\n# Guidance the player was given\n{input.guidance}"
     if previous_task is not None:
         text += (f"\n\n# Previous task\n{previous_task.task}\n"
                  f"Review ({previous_task.verdict}): {previous_task.summary}")

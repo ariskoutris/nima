@@ -258,3 +258,12 @@ def test_failed_review_leaves_turns_for_the_next_input(memory):
 def test_review_input_requires_pending_turns(memory):
     with pytest.raises(ValueError, match="no turns to review"):
         memory.review_input(FINAL, "", ())
+
+
+def test_guidance_is_kept_for_its_task_and_cleared_when_a_task_starts():
+    memory = ShortTermMemory()
+    memory.start_task("Buy a berry")
+    memory.set_guidance(" The shop is west. ")
+    assert memory.context("", STATE).guidance == "The shop is west."
+    memory.start_task("Store money")
+    assert memory.context("", STATE).guidance == ""

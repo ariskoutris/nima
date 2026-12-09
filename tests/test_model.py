@@ -246,6 +246,16 @@ def test_the_task_progress_follows_the_task(monkeypatch):
         "Parts of the task: Lombre: done, its box closed. Mew: nothing shows it.\n\n# Your notes")
 
 
+def test_guidance_follows_the_task(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", **EMPTY, "action": "UP"}))
+    ChatModel(SETTINGS).call(Context("Buy a berry", "", (), UNKNOWN,
+                                     guidance="The shop is west of the plaza."), FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert user[0]["text"].startswith(
+        "# Task\nBuy a berry\n\n# Guidance\nThe shop is west of the plaza."
+        "\n\n# Your notes")
+
+
 def test_an_action_the_session_did_not_send_says_so(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "A menu.", **EMPTY, "action": "B"}))
     memory = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",

@@ -70,7 +70,7 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
     unknown = {"position": None, "tile": None, "direction": None, "characters": [],
                "species": None}
     assert second["input"] == {
-        "task": "Find exit", "notes": [],
+        "task": "Find exit", "guidance": "", "notes": [],
         "screenshot": "frames/000001.png", "game_state": unknown,
         "memory": [{"screenshot": "frames/000000.png", "game_state": unknown,
                     "action": {"type": "press", "button": "A"}, "reasoning": "Scripted.",
