@@ -74,7 +74,7 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
         "screenshot": "frames/000001.png", "game_state": unknown,
         "memory": [{"screenshot": "frames/000000.png", "game_state": unknown,
                     "action": {"type": "press", "button": "A"}, "reasoning": "Scripted.",
-                    "task": "Find exit"}],
+                    "task": "Find exit", "sent": True}],
         "progress": None, "previous_task": None}
 
 

@@ -186,7 +186,7 @@ class RunLog:
                                    "game_state": dataclasses.asdict(entry.observation.game_state),
                                    "action": to_json(entry.action),
                                    "reasoning": entry.reasoning,
-                                   "task": entry.task}
+                                   "task": entry.task, "sent": entry.sent}
                                   for entry in context.memory],
                        "progress": (dataclasses.asdict(context.progress)
                                     if context.progress else None),
