@@ -303,6 +303,9 @@ def test_invalid_screenshot_arguments_are_rejected_back_to_the_model(monkeypatch
     assert sent[1]["messages"][-1]["content"].startswith(
         "Error: invalid screenshots arguments")
     assert result.shown_turns == (1, 6)  # only the key turns
+    [call] = result.tool_calls
+    assert call.name == "screenshots" and call.arguments == arguments
+    assert call.error.startswith("invalid screenshots arguments")
 
 
 def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):

@@ -222,6 +222,17 @@ def test_a_second_rejected_call_turns_tools_off_and_the_model_answers(monkeypatc
                             ToolCall("lookup", {"query": "the door"}, "no such fact"))
 
 
+def test_rejections_in_one_round_all_say_the_same(monkeypatch):
+    both = calling(("call-a", "lookup", {"query": "the exit"}),
+                   ("call-b", "lookup", {"query": "the door"}))
+    sent = endpoint(monkeypatch, both, answer())
+    ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, [LOOKUP], [])
+    assert [message["content"] for message in sent[1]["messages"]
+            if message["role"] == "tool"] == [
+        "Error: no such fact. Answer now without calling tools."] * 2
+    assert sent[1]["tool_choice"] == "none"
+
+
 def test_a_rejection_in_the_last_round_with_tools_says_to_answer_without_them(monkeypatch):
     rounds = [calling((f"call-{n}", "lookup", {"query": "x"})) for n in range(MAX_TOOL_ROUNDS)]
     sent = endpoint(monkeypatch, *rounds, answer())

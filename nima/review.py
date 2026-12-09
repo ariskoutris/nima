@@ -134,7 +134,7 @@ class Reviewer(Protocol):
 
         Raises:
             Exception: when there are no turns, the answer is missing or invalid, or a tool
-                call is invalid or over a budget.
+                call is malformed or made after tools were turned off.
         """
         ...
 

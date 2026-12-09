@@ -100,20 +100,24 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         # The assistant message goes back unmodified, so a reasoning model continues from it.
         messages.append(message)
         shown: list[dict] = []
+        results: list[tuple[str, ToolCall, ToolResult | None]] = []
         for call_id, name, arguments in requested:
             try:
                 result = by_name[name].run(arguments)
             except ValueError as error:
-                calls.append(ToolCall(name, arguments, str(error)))
-                rejected += 1
-                if rejected > MAX_REJECTED_CALLS or round_ == MAX_TOOL_ROUNDS - 1:
-                    tools_off = True
-                    result = ToolResult(f"Error: {error}. Answer now without calling tools.")
-                else:
-                    result = ToolResult(f"Error: {error}. Call {name} again with valid "
-                                        "arguments.")
+                results.append((call_id, ToolCall(name, arguments, str(error)), None))
             else:
-                calls.append(ToolCall(name, arguments, None))
+                results.append((call_id, ToolCall(name, arguments, None), result))
+        rejected += sum(result is None for _, _, result in results)
+        # Decided for the whole round, so every rejection in it says the same.
+        tools_off = rejected > MAX_REJECTED_CALLS or (
+            rejected > 0 and round_ == MAX_TOOL_ROUNDS - 1)
+        for call_id, call, result in results:
+            calls.append(call)
+            if result is None:
+                advice = ("Answer now without calling tools." if tools_off
+                          else f"Call {call.name} again with valid arguments.")
+                result = ToolResult(f"Error: {call.error}. {advice}")
             messages.append({"role": "tool", "tool_call_id": call_id, "content": result.text})
             for label, frame in result.images:
                 shown += [{"type": "text", "text": label}, image(frame)]
