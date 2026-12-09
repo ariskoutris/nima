@@ -10,15 +10,15 @@ from emulator import Frame
 from nima import chat
 from nima.actions import Press, Stop
 from nima.chat import ChatSettings, internal_reasoning, read_settings, scaled, token_usage
-from nima.memory import Context, MemoryEntry, Progress
+from nima.memory import Context, Progress, RecentTurn
 from nima.model import ChatModel, Reply
 from nima.prompts import INSTRUCTIONS
 from nima.session import Character, GameState, Observation
 
 UNKNOWN = GameState(None, None, None)
-MEMORY = (MemoryEntry(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
+MEMORY = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
                       "Walk up to the door.", "Find the exit"),
-          MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("A"), None,
+          RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("A"), None,
                       "Find the exit"))
 SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY", 512,
                         {"reasoning": {"effort": "low"}})
@@ -178,7 +178,7 @@ def test_scaled_repeats_each_pixel_across_and_down():
 
 def test_game_state_follows_each_screenshot_it_belongs_to(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Blocked.", **EMPTY, "action": "DOWN"}))
-    memory = (MemoryEntry(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
+    memory = (RecentTurn(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
                           Press("LEFT"), "Step left.", "Find the exit"),)
     context = Context("Find the exit", "", memory, GameState(None, (4, 7), "west"))
     ChatModel(SETTINGS).call(context, FRAME)
@@ -208,11 +208,11 @@ def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
 def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the_task(
         monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Go back.", **EMPTY, "action": "DOWN"}))
-    memory = (MemoryEntry(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
+    memory = (RecentTurn(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
                           "Leave north"),
-              MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None,
+              RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None,
                           "Leave north"),
-              MemoryEntry(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
+              RecentTurn(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
                           "Talk to Mew"))
     previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
     ChatModel(SETTINGS).call(Context("Talk to Mew", "", memory, UNKNOWN,
@@ -228,7 +228,7 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
 
 def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Go.", **EMPTY, "action": "UP"}))
-    memory = (MemoryEntry(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
+    memory = (RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
     ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert "## Turn -1 (operator, no task)" in [part.get("text") for part in user]
@@ -248,7 +248,7 @@ def test_the_task_progress_follows_the_task(monkeypatch):
 
 def test_an_action_the_session_did_not_send_says_so(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "A menu.", **EMPTY, "action": "B"}))
-    memory = (MemoryEntry(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
+    memory = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
                           "Find the exit", sent=False),)
     ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]

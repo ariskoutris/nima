@@ -15,7 +15,7 @@ Verdict = Literal["complete", "incomplete"]
 
 
 @dataclass(frozen=True)
-class MemoryEntry:
+class RecentTurn:
     """An earlier turn and the task it served. Reasoning is None when the operator acted."""
 
     observation: Observation
@@ -42,7 +42,7 @@ class Context:
 
     task: str
     knowledge: str
-    memory: tuple[MemoryEntry, ...]
+    memory: tuple[RecentTurn, ...]
     game_state: GameState  # with the current frame
     notes: tuple[str, ...] = ()
     progress: Progress | None = None  # of the current task
@@ -94,7 +94,7 @@ class ShortTermMemory:
     def __init__(self) -> None:
         self._task_id = 0
         self._task = ""
-        self._entries: deque[MemoryEntry] = deque(maxlen=MEMORY_TURNS)
+        self._recent: deque[RecentTurn] = deque(maxlen=MEMORY_TURNS)
         self._pending: list[Turn] = []
         self._progress: Progress | None = None
         self._previous_task: Progress | None = None
@@ -106,8 +106,8 @@ class ShortTermMemory:
         return self._task
 
     @property
-    def entries(self) -> tuple[MemoryEntry, ...]:
-        return tuple(self._entries)
+    def recent(self) -> tuple[RecentTurn, ...]:
+        return tuple(self._recent)
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -145,7 +145,7 @@ class ShortTermMemory:
 
     def reset(self) -> None:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""
-        self._entries.clear()
+        self._recent.clear()
         self._previous_task = None
         self._clear_task()
 
@@ -157,7 +157,7 @@ class ShortTermMemory:
         self._turn_number = 0
 
     def context(self, knowledge: str, game_state: GameState) -> Context:
-        return Context(self._task, knowledge, self.entries, game_state, self.notes,
+        return Context(self._task, knowledge, self.recent, game_state, self.notes,
                        self._progress, self._previous_task)
 
     def accept_note(self, note: str | None) -> str | None:
@@ -171,13 +171,13 @@ class ShortTermMemory:
         self._pending.append(turn)
         if transition is not None:
             action = cast("GameAction", turn.action)  # Only a game action has a transition.
-            self._entries.append(MemoryEntry(transition.before, action, turn.reasoning,
+            self._recent.append(RecentTurn(transition.before, action, turn.reasoning,
                                              self._task, transition.sent))
         self._last_was_review = False
         self._turn_number += 1
 
     def record_manual(self, action: GameAction, transition: Transition) -> None:
-        self._entries.append(MemoryEntry(transition.before, action, None, self._task))
+        self._recent.append(RecentTurn(transition.before, action, None, self._task))
         self._last_was_review = False
 
     def review_input(self, final: Observation, knowledge: str,

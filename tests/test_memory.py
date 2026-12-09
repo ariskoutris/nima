@@ -6,7 +6,7 @@ import pytest
 from fakes import FRAME, ScriptedReviewer
 
 from nima.actions import Action, Press, Stop
-from nima.memory import MEMORY_TURNS, MemoryEntry, Progress, ShortTermMemory, Turn
+from nima.memory import MEMORY_TURNS, Progress, RecentTurn, ShortTermMemory, Turn
 from nima.review import ReviewError, review
 from nima.session import GameState, Observation, Transition
 
@@ -42,7 +42,7 @@ def test_memory_outlasts_a_task_change_with_each_turn_labelled_by_its_task(memor
     memory.set_task("Talk to Granbull")
     turn = record(memory)
     assert [entry.task for entry in turn.context.memory] == ["Find exit"]
-    assert [entry.task for entry in memory.entries] == ["Find exit", "Talk to Granbull"]
+    assert [recent.task for recent in memory.recent] == ["Find exit", "Talk to Granbull"]
 
 
 def test_the_previous_task_is_the_last_review_of_the_task_before(memory):
@@ -76,7 +76,7 @@ def test_a_manual_action_after_a_review_leaves_no_previous_task(memory):
     accept(memory)
     memory.record_manual(Press("B"), TRANSITION)
 
-    assert memory.entries[-1] == MemoryEntry(SCREEN, Press("B"), None, "Find exit")
+    assert memory.recent[-1] == RecentTurn(SCREEN, Press("B"), None, "Find exit")
     assert memory.turns == () and memory.turn_number == 1
     assert memory.progress == EXIT_PROGRESS
     memory.start_task("Talk to Granbull")
@@ -119,7 +119,7 @@ def test_a_task_left_before_its_review_has_no_previous_task(memory):
 def test_starting_the_same_task_again_forgets_its_notes_but_not_memory(memory):
     record(memory, "Done: a line.")
     memory.start_task("Find exit")
-    assert memory.notes == () and memory.turns == () and len(memory.entries) == 1
+    assert memory.notes == () and memory.turns == () and len(memory.recent) == 1
 
 
 def test_reset_forgets_the_previous_task(memory):
@@ -151,7 +151,7 @@ def test_the_task_keeps_its_turns_for_the_review(memory):
     assert memory.turns == ()
     record(memory)
     accept(memory, Progress("Talk to Granbull", "incomplete", "Looked around.", "Evidence."))
-    assert memory.turns == () and len(memory.entries) == 1
+    assert memory.turns == () and len(memory.recent) == 1
 
 
 def test_turn_holds_what_the_actor_produced_and_whether_its_action_was_sent():
@@ -224,7 +224,7 @@ def test_reset_keeps_task_text_and_clears_entries_pending_reviews_and_turn_count
     memory.reset()
 
     assert memory.task == "Talk to Granbull"
-    assert memory.entries == memory.turns == memory.notes == ()
+    assert memory.recent == memory.turns == memory.notes == ()
     assert memory.progress is memory.previous_task is None
     assert memory.turn_number == 0
     memory.start_task("Shop")

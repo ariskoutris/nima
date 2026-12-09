@@ -98,21 +98,21 @@ def _content(context: Context, frame: Frame) -> list[dict]:
     if context.memory:
         text.append("# Earlier turns (oldest first)")
     content = [{"type": "text", "text": "\n\n".join(text)}]
-    for age, entry in zip(range(len(context.memory), 0, -1), context.memory, strict=True):
-        after = [f"Game state: {prompts.describe(entry.observation.game_state)}"]
+    for age, recent in zip(range(len(context.memory), 0, -1), context.memory, strict=True):
+        after = [f"Game state: {prompts.describe(recent.observation.game_state)}"]
         labels = []
-        if entry.reasoning is None:
+        if recent.reasoning is None:
             labels.append("operator")
         else:
-            after.append(f"Reasoning: {entry.reasoning}")
-        if not entry.task:
+            after.append(f"Reasoning: {recent.reasoning}")
+        if not recent.task:
             labels.append("no task")
-        elif entry.task != context.task:
-            labels.append(f"earlier task: {entry.task}")
+        elif recent.task != context.task:
+            labels.append(f"earlier task: {recent.task}")
         heading = f"## Turn -{age}" + (f" ({', '.join(labels)})" if labels else "")
-        after.append(f"Action: {name(entry.action)}"
-                     + ("" if entry.sent else f" ({prompts.NOT_SENT})"))
-        content += [{"type": "text", "text": heading}, chat.image(entry.observation.frame),
+        after.append(f"Action: {name(recent.action)}"
+                     + ("" if recent.sent else f" ({prompts.NOT_SENT})"))
+        content += [{"type": "text", "text": heading}, chat.image(recent.observation.frame),
                     {"type": "text", "text": "\n".join(after)}]
     current = [{"type": "text", "text": "# Current screenshot"}, chat.image(frame)]
     state = context.game_state

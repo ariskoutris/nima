@@ -11,7 +11,7 @@ from nima.memory import ModelError, ShortTermMemory, Turn
 if TYPE_CHECKING:
     from nima.actions import GameAction
     from nima.knowledge import Entry, Retraction
-    from nima.memory import MemoryEntry, Progress, ReviewInput
+    from nima.memory import Progress, RecentTurn, ReviewInput
     from nima.model import Model
     from nima.review import Contradiction, Finding
     from nima.session import Observation, Transition
@@ -34,8 +34,8 @@ class Actor:
         self._memory = ShortTermMemory()
 
     @property
-    def memory(self) -> tuple[MemoryEntry, ...]:
-        return self._memory.entries
+    def memory(self) -> tuple[RecentTurn, ...]:
+        return self._memory.recent
 
     @property
     def notes(self) -> tuple[str, ...]:

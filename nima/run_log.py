@@ -182,12 +182,12 @@ class RunLog:
                        "notes": list(context.notes),
                        "screenshot": observation.screenshot,
                        "game_state": dataclasses.asdict(context.game_state),
-                       "memory": [{"screenshot": entry.observation.screenshot,
-                                   "game_state": dataclasses.asdict(entry.observation.game_state),
-                                   "action": to_json(entry.action),
-                                   "reasoning": entry.reasoning,
-                                   "task": entry.task, "sent": entry.sent}
-                                  for entry in context.memory],
+                       "memory": [{"screenshot": recent.observation.screenshot,
+                                   "game_state": dataclasses.asdict(recent.observation.game_state),
+                                   "action": to_json(recent.action),
+                                   "reasoning": recent.reasoning,
+                                   "task": recent.task, "sent": recent.sent}
+                                  for recent in context.memory],
                        "progress": (dataclasses.asdict(context.progress)
                                     if context.progress else None),
                        "previous_task": (dataclasses.asdict(context.previous_task)
