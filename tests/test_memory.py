@@ -154,9 +154,9 @@ def test_the_task_keeps_its_turns_for_the_review(memory):
     assert memory.turns == () and len(memory.entries) == 1
 
 
-def test_turn_holds_only_what_the_agent_produced():
+def test_turn_holds_what_the_agent_produced_and_whether_its_action_was_sent():
     assert {field.name for field in fields(Turn)} == {
-        "observation", "context", "action", "reasoning", "note"}
+        "observation", "context", "action", "reasoning", "note", "sent"}
 
 
 def test_notes_come_from_pending_turns_in_order(memory):

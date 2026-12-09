@@ -109,12 +109,13 @@ class Agent:
         except Exception as exc:
             return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
         note = self._memory.accept_note(reply.note)
-        turn = Turn(observation, context, reply.action, reply.reasoning, note)
         match reply.action:
             case Stop():
                 transition = None
             case action:
                 transition = session.apply(action)
+        sent = transition is None or transition.sent
+        turn = Turn(observation, context, reply.action, reply.reasoning, note, sent)
         self._memory.record_turn(turn, transition)
         return turn, transition
 

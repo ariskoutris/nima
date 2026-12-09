@@ -6,20 +6,13 @@ import zlib
 from pathlib import Path
 
 import pytest
-from fakes import FRAME, Game
+from fakes import FRAME, Dungeon, Game
 
 from emulator import Frame
-from nima.actions import Press
+from nima.actions import Press, Wait
 from nima.ram_state import (
-    DUNGEON,
     DUNGEON_MENU_WINDOWS,
     DUNGEON_WINDOW_KIND,
-    ENTITY_INFO,
-    ENTITY_MONSTER,
-    INFO_ACTION,
-    INFO_IS_LEADER,
-    MAIN_LOOP,
-    TEAM_POKEMON,
 )
 from nima.session import (
     CURSOR_BLINK_TICKS,
@@ -113,35 +106,6 @@ def test_apply_needs_an_observation_first(tmp_path):
         session.apply(Press("A"))
 
 
-class Dungeon:
-    """A fake dungeon over a Game: the leader is on the floor from tick ``placed``, acts in
-    ticks ``acting`` and a menu stays open until ``menu_until``, counted from the start."""
-
-    DUNGEON, LEADER, INFO = 0x02000000, 0x02020000, 0x02020100
-
-    def __init__(self, placed: int = 0, acting: range = range(0),
-                 menu_until: int = 0) -> None:
-        self.game = Game()
-        self.placed, self.acting, self.menu_until = placed, acting, menu_until
-
-    def __getattr__(self, name: str):
-        return getattr(self.game, name)
-
-    def read_memory(self, address: int, size: int) -> bytes:
-        ticks = sum(count for count, _ in self.game.steps)
-        values = {
-            MAIN_LOOP: 1,
-            DUNGEON: self.DUNGEON,
-            self.DUNGEON + TEAM_POKEMON: self.LEADER if ticks >= self.placed else 0,
-            self.LEADER: ENTITY_MONSTER,
-            self.LEADER + ENTITY_INFO: self.INFO,
-            self.INFO + INFO_IS_LEADER: 1,
-            self.INFO + INFO_ACTION: 2 if ticks in self.acting else 0,
-            DUNGEON_WINDOW_KIND: min(DUNGEON_MENU_WINDOWS) if ticks < self.menu_until else 0,
-        }
-        return values.get(address, 0).to_bytes(size, "little")
-
-
 def test_dungeon_capture_waits_until_the_leader_can_act_again(tmp_path: Path) -> None:
     # The enemy's reply and its battle messages come after the step itself has ended.
     game = Dungeon(acting=range(1, 40))
@@ -232,3 +196,65 @@ def test_a_tick_failure_is_raised_at_halt(tmp_path):
     time.sleep(5 * TICK_SECONDS)
     with pytest.raises(RuntimeError, match="core crashed"):
         realtime.halt()
+
+
+def test_a_press_is_not_sent_into_a_window_that_opened_after_the_observation(tmp_path):
+    # The dungeon menu opens by itself while the model is still deciding.
+    game = Dungeon(menu_from=100, menu_until=10**6)
+    session = GameplaySession(game, tmp_path)
+    before = session.observe()
+    session.idle(200)
+    transition = session.apply_if_unchanged(Press("UP"))
+    assert not transition.sent and transition.before == before
+    assert transition.after == session.last_observation != before
+    assert transition.action_number == session.action_count == 1
+    assert [buttons for _, buttons in game.steps if buttons] == []
+
+
+def test_a_press_is_sent_when_no_window_changed(tmp_path):
+    game = Dungeon()
+    session = GameplaySession(game, tmp_path)
+    session.observe()
+    session.idle(200)
+    transition = session.apply_if_unchanged(Press("UP"))
+    assert transition.sent and session.action_count == 1
+    assert [buttons for _, buttons in game.steps if buttons] == [("UP",)]
+
+
+def test_a_realtime_action_is_not_sent_into_a_window_that_opened_while_deciding(tmp_path):
+    session = GameplaySession(Dungeon(menu_from=3, menu_until=10**6), tmp_path)
+    realtime = RealtimeSession(session)
+    realtime.observe()
+    time.sleep(20 * TICK_SECONDS)
+    assert not realtime.apply(Press("UP")).sent
+
+
+def test_a_wait_is_applied_whatever_window_opened(tmp_path):
+    session = GameplaySession(Dungeon(menu_from=100, menu_until=10**6), tmp_path)
+    session.observe()
+    session.idle(200)
+    transition = session.apply_if_unchanged(Wait())
+    assert transition.sent and transition.tick_after - transition.tick_before >= HOLD_TICKS
+
+
+class SwappedWindow(Dungeon):
+    """A dungeon whose open window turns into another kind of menu from tick ``swap``."""
+
+    def __init__(self, swap: int) -> None:
+        super().__init__(menu_until=10**6)
+        self.swap = swap
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        ticks = sum(count for count, _ in self.game.steps)
+        if address == DUNGEON_WINDOW_KIND and ticks >= self.swap:
+            return max(DUNGEON_MENU_WINDOWS).to_bytes(size, "little")
+        return super().read_memory(address, size)
+
+
+def test_a_press_is_not_sent_into_another_kind_of_menu(tmp_path):
+    game = SwappedWindow(swap=100)
+    session = GameplaySession(game, tmp_path)
+    session.observe()
+    session.idle(200)
+    assert not session.apply_if_unchanged(Press("A")).sent
+    assert [buttons for _, buttons in game.steps if buttons] == []

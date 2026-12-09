@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, get_args
 from nima.actions import name
 from nima.chat import ChatSettings, api_key, image
 from nima.memory import Progress, ReviewInput, Turn, Verdict
-from nima.prompts import describe, nearby, one_line
+from nima.prompts import NOT_SENT, describe, nearby, one_line
 from nima.tools import Tool, ToolCall, ToolResult, ask
 
 if TYPE_CHECKING:
@@ -334,7 +334,8 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
         if number in key_turns:
             content.append(image(turn.observation.frame))
         lines = [*_state(turn.observation), f"Reasoning: {turn.reasoning}",
-                 f"Action: {name(turn.action)}"]
+                 f"Action: {name(turn.action)}"
+                 + ("" if turn.sent else f" ({NOT_SENT})")]
         if turn.note:
             lines.append(f"Note: {turn.note}")
         content.append({"type": "text", "text": "\n".join(lines)})

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 33  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 34  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -221,4 +221,5 @@ def _append(path: Path, row: dict) -> dict:
 def _transition_fields(transition: Transition) -> dict:
     return {"screenshot": transition.before.screenshot, "after": transition.after.screenshot,
             "index": transition.index, "action_number": transition.action_number,
-            "tick_before": transition.tick_before, "tick_after": transition.tick_after}
+            "tick_before": transition.tick_before, "tick_after": transition.tick_after,
+            "sent": transition.sent}

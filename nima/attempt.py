@@ -103,7 +103,8 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
             case Turn():
                 log.record_turn(result, transition)
                 turns += 1
-                actions += 1
+                # A press the session did not send spends none of the budget.
+                actions += transition is not None and transition.sent
     if ended != "limit":
         session.observe()  # the game ran on while the model thought
         between_turns(agent.turn_number)

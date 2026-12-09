@@ -4,6 +4,7 @@ summary, verdict and findings."""
 import io
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 from fakes import FRAME, ScriptedReviewer
@@ -369,3 +370,12 @@ def test_no_tool_is_offered_when_every_turn_was_shown(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     result = ChatReviewer(SETTINGS).review(review_input([turn(), turn()]))
     assert "tools" not in sent[0] and result.shown_turns == (1, 2)
+
+
+def test_the_review_reads_which_actions_were_not_sent(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    unsent = replace(turn(), sent=False)
+    ChatReviewer(SETTINGS).review(review_input([unsent]))
+    texts = [part.get("text") or "" for part in sent[0]["messages"][1]["content"]]
+    assert any("Action: A (not sent: the screen changed before it arrived)" in text
+               for text in texts)

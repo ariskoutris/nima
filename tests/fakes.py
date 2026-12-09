@@ -11,6 +11,17 @@ from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
+from nima.ram_state import (
+    DUNGEON,
+    DUNGEON_MENU_WINDOWS,
+    DUNGEON_WINDOW_KIND,
+    ENTITY_INFO,
+    ENTITY_MONSTER,
+    INFO_ACTION,
+    INFO_IS_LEADER,
+    MAIN_LOOP,
+    TEAM_POKEMON,
+)
 from nima.review import Contradiction, Finding, Review
 from nima.session import HOLD_TICKS, RELEASE_TICKS, GameplaySession, perform
 
@@ -165,3 +176,35 @@ def rows(path: Path) -> list[dict]:
 def press(game, action: str) -> None:
     """Perform a named action on a real emulator with the benchmark's timing."""
     perform(game, GAME_ACTIONS[action], HOLD_TICKS, RELEASE_TICKS)
+
+
+class Dungeon:
+    """A fake dungeon over a Game: the leader is on the floor from tick ``placed``, acts in
+    ticks ``acting`` and a menu is open from ``menu_from`` until ``menu_until``, counted from
+    the start."""
+
+    DUNGEON, LEADER, INFO = 0x02000000, 0x02020000, 0x02020100
+
+    def __init__(self, placed: int = 0, acting: range = range(0),
+                 menu_until: int = 0, menu_from: int = 0) -> None:
+        self.game = Game()
+        self.placed, self.acting = placed, acting
+        self.menu_from, self.menu_until = menu_from, menu_until
+
+    def __getattr__(self, name: str):
+        return getattr(self.game, name)
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        ticks = sum(count for count, _ in self.game.steps)
+        values = {
+            MAIN_LOOP: 1,
+            DUNGEON: self.DUNGEON,
+            self.DUNGEON + TEAM_POKEMON: self.LEADER if ticks >= self.placed else 0,
+            self.LEADER: ENTITY_MONSTER,
+            self.LEADER + ENTITY_INFO: self.INFO,
+            self.INFO + INFO_IS_LEADER: 1,
+            self.INFO + INFO_ACTION: 2 if ticks in self.acting else 0,
+            DUNGEON_WINDOW_KIND: (min(DUNGEON_MENU_WINDOWS)
+                                  if self.menu_from <= ticks < self.menu_until else 0),
+        }
+        return values.get(address, 0).to_bytes(size, "little")

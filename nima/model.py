@@ -110,7 +110,8 @@ def _content(context: Context, frame: Frame) -> list[dict]:
         elif entry.task != context.task:
             labels.append(f"earlier task: {entry.task}")
         heading = f"## Turn -{age}" + (f" ({', '.join(labels)})" if labels else "")
-        after.append(f"Action: {name(entry.action)}")
+        after.append(f"Action: {name(entry.action)}"
+                     + ("" if entry.sent else f" ({prompts.NOT_SENT})"))
         content += [{"type": "text", "text": heading}, chat.image(entry.observation.frame),
                     {"type": "text", "text": "\n".join(after)}]
     current = [{"type": "text", "text": "# Current screenshot"}, chat.image(frame)]

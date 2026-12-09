@@ -49,6 +49,7 @@ def test_turn_rows_carry_the_task_and_action(tmp_path):
     assert action["action"] == {"type": "press", "button": "A"}
     assert {"time", "screenshot", "after", "index",
             "action_number", "tick_before", "tick_after"} <= action.keys()
+    assert action["sent"] is True
     assert not {"memory", "response"} & action.keys()
 
 

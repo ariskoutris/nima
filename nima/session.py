@@ -87,6 +87,9 @@ class Transition:
     action_number: int
     tick_before: int
     tick_after: int
+    # False when the press was not sent because the window it would reach changed after
+    # ``before``.
+    sent: bool = True
 
 
 def read_ss0(path: Path | bytes) -> Checkpoint:
@@ -171,6 +174,7 @@ class GameplaySession:
         self.tick = 0
         self._last_observation: Observation | None = None
         self._observed_tick = 0
+        self._observed_window: tuple[str, int | None] | None = None
         self._ram = GameRam(emulator)
 
     @property
@@ -232,6 +236,7 @@ class GameplaySession:
         frame.save_png(self.output / screenshot)
         self._last_observation = Observation(frame, screenshot, self.game_state())
         self._observed_tick = self.tick
+        self._observed_window = self._window()
         return self._last_observation
 
     def idle(self, ticks: int = 1) -> None:
@@ -285,6 +290,32 @@ class GameplaySession:
         return Transition(before, after, self.image_index - 1,
                           self.action_count, tick_before, self.tick)
 
+    def apply_if_unchanged(self, action: GameAction) -> Transition:
+        """Perform ``action`` as ``apply`` does, unless it is a press and the window it would
+        reach changed since the last observation; then send nothing and capture the screen as
+        it is now.
+
+        The press was chosen for the last observation's screen. Sent into a window that
+        appeared since, it would act on a screen the agent never saw. A wait sends no input,
+        so it is always applied.
+        """
+        if not isinstance(action, Press) or self._window() == self._observed_window:
+            return self.apply(action)
+        before, index, tick_before = self.last_observation, self.image_index, self.tick
+        after = self.observe()
+        self.action_count += 1
+        return Transition(before, after, index, self.action_count, tick_before, self.tick,
+                          sent=False)
+
+    def _window(self) -> tuple[str, int | None]:
+        """What a press would reach: the game's mode and the kind of its open window, the
+        dungeon window's in dungeons and the textbox's type elsewhere. A new textbox of the
+        same type as the one it replaced looks the same."""
+        mode = self._ram.mode()
+        if mode == "dungeon":
+            return mode, self._ram.dungeon_window()
+        return mode, self._ram.textbox_type()
+
     def save_state(self, filename: str) -> None:
         """Write the core state to states/<filename>, replacing any earlier file atomically."""
         states = self.output / "states"
@@ -299,7 +330,8 @@ class RealtimeSession:
     next action.
 
     The game doesn't wait for the model, so an action meets the game as it is when the
-    reply arrives, not as the model saw it.
+    reply arrives, not as the model saw it; when a window opened or closed meanwhile, the
+    action is not sent (``GameplaySession.apply_if_unchanged``).
     """
 
     def __init__(self, session: GameplaySession) -> None:
@@ -318,7 +350,7 @@ class RealtimeSession:
 
     def apply(self, action: GameAction) -> Transition:
         self.halt()
-        return self._session.apply(action)
+        return self._session.apply_if_unchanged(action)
 
     def halt(self) -> None:
         """Stop the game after its current tick.

@@ -71,6 +71,10 @@ ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
 }
 
 
+# Said of a press the session did not send because the screen changed while it was chosen.
+NOT_SENT = "not sent: the screen changed before it arrived"
+
+
 def describe(state: GameState) -> str:
     """Describe a game state in one line, leaving out what isn't known."""
     parts = []

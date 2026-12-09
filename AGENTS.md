@@ -21,6 +21,10 @@ experiments and deletion over backwards compatibility.
 - The session also uses RAM to time captures. It waits until text finishes
   printing and returns menu frames with the cursor visible. It never skips cutscenes or advances
   dialogue; the agent chooses WAIT.
+- The game runs in real time while the model decides. When the window a press would reach (the
+  game's mode and its open menu or textbox) changes before the press arrives, the session
+  doesn't send it: the turn records it as not sent, it spends none of the attempt's limit, and
+  the next turn sees the new screen. A wait is always applied.
 - Full RAM state from the session goes to the operator (live view) and to `benchmark.py` for
   grading; the agent and its model get only the limited RAM-derived game state information.
 - Game handling covers a kind of behaviour (all text boxes, all menus), never one screen or game

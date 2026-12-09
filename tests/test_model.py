@@ -244,3 +244,13 @@ def test_the_task_progress_follows_the_task(monkeypatch):
     assert user[0]["text"].startswith(
         "# Task\nTalk to the five\n\n# Progress so far\nReview (incomplete): Talked to two.\n"
         "Parts of the task: Lombre: done, its box closed. Mew: nothing shows it.\n\n# Your notes")
+
+
+def test_an_action_the_session_did_not_send_says_so(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "A menu.", **EMPTY, "action": "B"}))
+    memory = (MemoryEntry(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
+                          "Find the exit", sent=False),)
+    ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert ("Action: UP (not sent: the screen changed before it arrived)"
+            in user[3]["text"])

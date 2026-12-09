@@ -226,6 +226,10 @@ class GameRam:
                 return True
         return False
 
+    def dungeon_window(self) -> int:
+        """Return the kind of window open in a dungeon, 0 for none."""
+        return self._value(DUNGEON_WINDOW_KIND, "<I")
+
     def menu_open(self) -> bool:
         """Return whether the current window can contain a menu cursor."""
         mode = self.mode()

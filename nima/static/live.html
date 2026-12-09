@@ -364,7 +364,7 @@
         element('span', `${item.source === 'manual' ? 'Manual' : 'Agent'} · ${item.model_ms} ms${item.event === 'stop' ? '' : ` · tick ${item.tick_before}`}`, 'muted'));
       const action = element('div', undefined, 'action-strip');
       action.append(element('span', 'Action', 'eyebrow'),
-        element('span', item.event === 'stop' ? `STOP · ${item.outcome.toUpperCase()}` : actionName(item.action), `choice ${item.source === 'manual' ? 'manual-choice' : ''}`));
+        element('span', item.event === 'stop' ? `STOP · ${item.outcome.toUpperCase()}` : actionName(item.action) + (item.sent === false ? ' · not sent' : ''), `choice ${item.source === 'manual' ? 'manual-choice' : ''}`));
       message.append(header);
       if (item.task) message.append(element('div', `Task: ${item.task}`, 'detail'));
       message.append(action, element('p', item.reasoning || (item.source === 'manual'

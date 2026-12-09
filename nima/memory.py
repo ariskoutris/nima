@@ -22,6 +22,7 @@ class MemoryEntry:
     action: GameAction
     reasoning: str | None
     task: str
+    sent: bool = True  # False when the session did not send the press
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Turn:
     action: Action
     reasoning: str
     note: str | None  # the note this turn added: None for none, or a repeat of an earlier note
+    sent: bool = True  # False when the session did not send the press
 
 
 @dataclass(frozen=True)
@@ -170,7 +172,7 @@ class ShortTermMemory:
         if transition is not None:
             action = cast("GameAction", turn.action)  # Only a game action has a transition.
             self._entries.append(MemoryEntry(transition.before, action, turn.reasoning,
-                                             self._task))
+                                             self._task, transition.sent))
         self._last_was_review = False
         self._turn_number += 1
 

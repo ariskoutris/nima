@@ -6,15 +6,15 @@ import time
 from pathlib import Path
 
 import pytest
-from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
+from fakes import Dungeon, Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.agent import Agent
-from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_task
+from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
 from nima.knowledge import Entry
 from nima.memory import Progress, ReviewInput
 from nima.review import Contradiction, Finding, Review, ReviewError
 from nima.run_log import RunLog
-from nima.session import Checkpoint, GameplaySession
+from nima.session import TICK_SECONDS, Checkpoint, GameplaySession
 from nima.task_queue import play_queue, read_tasks
 
 
@@ -329,3 +329,24 @@ def test_a_contradicted_entry_leaves_the_next_attempt_and_is_logged_retracted(tm
     assert rows(tmp_path / "run/knowledge.jsonl")[1:] == [
         {"entry": 1, "evidence": "A did nothing at the door.",
          "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1}]
+
+
+class SlowModel(ScriptedModel):
+    """A scripted model that takes a few ticks of real time to answer."""
+
+    def call(self, context, frame):
+        time.sleep(10 * TICK_SECONDS)
+        return super().call(context, frame)
+
+
+def test_a_press_the_session_did_not_send_spends_none_of_the_limit(tmp_path):
+    # The menu opens while the first reply is awaited, so that press is not sent.
+    game, log, agent, session = setup(tmp_path, SlowModel(["UP"]), Dungeon(menu_from=1,
+                                                                           menu_until=10**6))
+    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=2)
+    assert (attempt.turns, attempt.actions) == (3, 2)
+    assert [row["sent"] for row in rows(tmp_path / "run/turns.jsonl")
+            if row["event"] == "action"] == [False, True, True]
+    assert [buttons for _, buttons in game.steps if buttons] == [("UP",), ("UP",)]
+    first = agent.memory[0]
+    assert not first.sent
