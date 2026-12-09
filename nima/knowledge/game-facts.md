@@ -10,6 +10,11 @@
   move or act when the leader spends a dungeon turn, for example by stepping or attacking.
   WAIT sends no buttons, so idling on the dungeon floor does not spend a turn or make other
   Pokémon move.
+- A dungeon floor's rooms and corridors share one ground texture, which differs from dungeon
+  to dungeon; everything else is wall, drawn with a border of a different texture where it
+  meets the floor. The leader and its teammates always stand on floor, so the ground under
+  them shows what floor looks like here: ground that looks different, even flat and open, is
+  wall.
 - In a dungeon, stepping toward a teammate swaps places with it. Stepping toward an enemy
   doesn't move you or spend a turn: it only turns you to face the enemy. A attacks the Pokémon
   you face, and the enemy can attack back on its turn.
