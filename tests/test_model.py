@@ -63,6 +63,7 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
     assert payload["reasoning"]["effort"] == "low"  # the settings' request extras
     system, user = payload["messages"]
     assert system["content"] == INSTRUCTIONS
+    assert "outcome you've already observed" in system["content"]
     assert "# Task\nFind the exit" in user["content"][0]["text"]
     assert ("# Knowledge\nAvoid walls\n\n# Your notes\n- Done: left the bedroom.\n"
             "- Failed: the east door is locked.\n\n# Actions" in user["content"][0]["text"])

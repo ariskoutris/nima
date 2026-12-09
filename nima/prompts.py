@@ -20,8 +20,11 @@ screen shows, including any dialogue or menu text; what your last action changed
 that confirms or breaks something you assumed; then your next action. Your reasoning is shown \
 to you for a few turns only.
 - note: your notes are your memory of this task beyond the last few turns, until your turns \
-are reviewed; the progress then takes their place. "" on most \
-turns. Otherwise one line that starts with its kind: "Done:" a part of the task finished, on \
+are reviewed; the progress then takes their place. Write a note only when you can point to an \
+outcome you've already observed. Say what you tried and what happened. Keep an untested route \
+or explanation in your reasoning until you check it. If a note conflicts with what you see now, \
+check what actually happened before relying on it. Use "" on most turns. Otherwise write one \
+line that starts with its kind: "Done:" a part of the task finished, on \
 the turn the screen shows it finished, saying what showed it, also when an operator turn \
 finished it; "Failed:" an attempt that didn't \
 work, saying what you did and what happened, as an event and not as a rule; "Wrong:" something \
