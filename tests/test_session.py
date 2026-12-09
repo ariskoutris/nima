@@ -174,6 +174,13 @@ def test_a_dungeon_window_waiting_for_input_ends_the_wait_for_the_leader(tmp_pat
     assert session.tick == MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS
 
 
+def test_a_dungeon_window_left_open_does_not_cut_the_leaders_turn_short(tmp_path: Path) -> None:
+    # With the leader on the floor, its turn decides, whatever the window kind still says.
+    session = GameplaySession(Dungeon(acting=range(40), menu_until=40), tmp_path)
+    session.observe()
+    assert session.tick == 40
+
+
 def test_a_turn_that_never_ends_is_captured_at_the_wait_limit(tmp_path: Path) -> None:
     session = GameplaySession(Dungeon(acting=range(1, 10**6)), tmp_path)
     session.observe()
