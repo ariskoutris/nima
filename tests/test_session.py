@@ -22,9 +22,11 @@ from nima.ram_state import (
     TEAM_POKEMON,
 )
 from nima.session import (
+    CURSOR_BLINK_TICKS,
     DUNGEON_MENU_RELEASE_TICKS,
     DUNGEON_TURN_WAIT_LIMIT,
     HOLD_TICKS,
+    MENU_AFTER_TEXT_TICKS,
     RELEASE_TICKS,
     TICK_SECONDS,
     Checkpoint,
@@ -163,6 +165,13 @@ def test_observing_waits_for_the_leader_on_a_new_floor(tmp_path: Path) -> None:
     session = GameplaySession(Dungeon(placed=50), tmp_path)
     session.observe()
     assert session.tick == 50
+
+
+def test_a_dungeon_window_waiting_for_input_ends_the_wait_for_the_leader(tmp_path: Path) -> None:
+    # A prompt can wait for input while no leader is on the floor, as after the team faints.
+    session = GameplaySession(Dungeon(placed=10**6, menu_until=10**6), tmp_path)
+    session.observe()
+    assert session.tick == MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS
 
 
 def test_a_turn_that_never_ends_is_captured_at_the_wait_limit(tmp_path: Path) -> None:

@@ -154,8 +154,9 @@ class GameRam:
 
     def leader_ready(self) -> bool:
         """Return whether the game can take the leader's input: always outside dungeons, and
-        in a dungeon once the leader is on the floor and its last turn has played out."""
-        if self.mode() != "dungeon":
+        in a dungeon while a menu or textbox waits for input, or once the leader is on the
+        floor and its last turn has played out."""
+        if self.mode() != "dungeon" or self.menu_open() or self.textbox_type() not in (None, 0):
             return True
         leader = self._dungeon_leader()
         return leader is not None and self._value(leader[1] + INFO_ACTION, "<H") == 0
