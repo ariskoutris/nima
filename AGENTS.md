@@ -23,7 +23,7 @@ experiments and deletion over backwards compatibility.
   dialogue; the agent chooses WAIT.
 - The game runs in real time while the model decides. When the window a press would reach (the
   game's mode and its open menu or textbox) changes before the press arrives, the session
-  doesn't send it: the turn records it as not sent, it spends none of the attempt's limit, and
+  doesn't send it: the turn records it as not sent, it spends none of the attempt's limit (up to a limit's worth of them), and
   the next turn sees the new screen. A wait is always applied.
 - Full RAM state from the session goes to the operator (live view) and to `benchmark.py` for
   grading; the agent and its model get only the limited RAM-derived game state information.

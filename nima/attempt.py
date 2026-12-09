@@ -84,7 +84,7 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
     started = time.monotonic()
     ended: Ending = "limit"
     outcome = error = None
-    actions = turns = 0
+    actions = turns = unsent = 0
     while True:
         between_turns(agent.turn_number)
         if actions >= limit:
@@ -103,8 +103,10 @@ def play_attempt(agent: Agent, session: GameplaySession, log: RunLog, *, number:
             case Turn():
                 log.record_turn(result, transition)
                 turns += 1
-                # A press the session did not send spends none of the budget.
-                actions += transition is not None and transition.sent
+                # A press the session did not send spends none of the budget, up to the
+                # limit's worth of them, so a window that keeps changing still ends the attempt.
+                unsent += transition is not None and not transition.sent
+                actions += transition is not None and (transition.sent or unsent > limit)
     if ended != "limit":
         session.observe()  # the game ran on while the model thought
         between_turns(agent.turn_number)

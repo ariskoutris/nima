@@ -12,6 +12,7 @@ from nima.agent import Agent
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
 from nima.knowledge import Entry
 from nima.memory import Progress, ReviewInput
+from nima.ram_state import DUNGEON_MENU_WINDOWS, DUNGEON_WINDOW_KIND
 from nima.review import Contradiction, Finding, Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import TICK_SECONDS, Checkpoint, GameplaySession
@@ -350,3 +351,37 @@ def test_a_press_the_session_did_not_send_spends_none_of_the_limit(tmp_path):
     assert [buttons for _, buttons in game.steps if buttons] == [("UP",), ("UP",)]
     first = agent.memory[0]
     assert not first.sent
+
+
+class ChangingMenu(Dungeon):
+    """A dungeon with a menu open whose kind changes each time the model is called."""
+
+    def __init__(self) -> None:
+        super().__init__(menu_until=10**6)
+        self.kinds = itertools.cycle(sorted(DUNGEON_MENU_WINDOWS))
+        self.kind = next(self.kinds)
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        if address != DUNGEON_WINDOW_KIND:
+            return super().read_memory(address, size)
+        return self.kind.to_bytes(size, "little")
+
+
+class MenuChangingModel(ScriptedModel):
+    """A scripted model during whose call the dungeon's menu becomes another."""
+
+    def __init__(self, actions, game: ChangingMenu) -> None:
+        super().__init__(actions)
+        self.game = game
+
+    def call(self, context, frame):
+        self.game.kind = next(self.game.kinds)
+        return super().call(context, frame)
+
+
+def test_unsent_presses_beyond_the_limit_spend_it(tmp_path):
+    dungeon = ChangingMenu()
+    game, log, agent, session = setup(tmp_path, MenuChangingModel(["UP"], dungeon), dungeon)
+    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=2)
+    assert attempt.ended == "limit" and (attempt.turns, attempt.actions) == (4, 2)
+    assert not any(buttons for _, buttons in game.steps)
