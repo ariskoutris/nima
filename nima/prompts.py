@@ -61,7 +61,6 @@ ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
     "RIGHT": "press right on the D-pad",
     "A": "press A",
     "B": "press B",
-    "SELECT": "press SELECT",
     "WAIT": "press nothing and let the game run",
     "STOP_COMPLETE": "end the task because it is complete",
     "STOP_STUCK": "end the task because you are stuck",

@@ -31,7 +31,7 @@ GameAction = Press | Wait  # what the game performs
 Action = GameAction | Stop
 
 GAME_ACTIONS: dict[str, GameAction] = {
-    **{button: Press(button) for button in ("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "SELECT")},
+    **{button: Press(button) for button in ("UP", "DOWN", "LEFT", "RIGHT", "A", "B")},
     "WAIT": Wait(),
 }
 STOPS: dict[str, Stop] = {f"STOP_{outcome.upper()}": Stop(outcome)

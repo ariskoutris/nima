@@ -28,6 +28,12 @@ def test_names_round_trip_serialize_and_have_descriptions():
     assert to_json(Wait()) == {"type": "wait"}
 
 
+def test_agent_presses_only_the_d_pad_a_and_b():
+    # SELECT's only dungeon use the agent could make is the full-screen map, which it plays without.
+    buttons = {action.button for action in GAME_ACTIONS.values() if isinstance(action, Press)}
+    assert buttons == {"UP", "DOWN", "LEFT", "RIGHT", "A", "B"}
+
+
 def test_session_presses_and_waits(tmp_path):
     game = Game()
     session = start(tmp_path, game)
