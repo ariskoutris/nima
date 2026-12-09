@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 # Responses with tool calls before the model must answer, so a request makes at most
 # MAX_TOOL_ROUNDS + 1 responses.
 MAX_TOOL_ROUNDS = 3
+# Tool calls a request may have rejected before the next rejection fails it. glm-5.3-flash
+# sometimes sent the screenshots tool's turn numbers as one string, such as "2, 12, 16", against
+# the schema (seen in 2 reviews on 2026-12-09); the error lets it call again.
+MAX_REJECTED_CALLS = 1
 
 
 @dataclass(frozen=True)
@@ -28,7 +32,8 @@ class ToolResult:
 @dataclass(frozen=True)
 class Tool:
     """A function the model may call. ``parameters`` only describes the arguments to the model:
-    ``run`` checks the arguments it gets and raises ValueError when they are invalid."""
+    ``run`` checks the arguments it gets and raises ValueError, whose message the model is
+    shown, when they are invalid."""
 
     name: str
     description: str
@@ -53,10 +58,12 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
 
     Each raw response is appended to ``responses`` as it arrives, so the rounds before a
     failure are kept. After MAX_TOOL_ROUNDS responses with tool calls, the model must answer.
+    A tool's rejection of its arguments goes back to the model as the call's result, up to
+    MAX_REJECTED_CALLS times.
 
     Raises:
-        ValueError: when two tools share a name, a response is malformed or a tool rejects
-            its arguments.
+        ValueError: when two tools share a name, a response is malformed or tools reject more
+            than MAX_REJECTED_CALLS calls.
     """
     by_name = {tool.name: tool for tool in tools}
     if len(by_name) < len(tools):
@@ -66,6 +73,7 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         for tool in tools]
     messages = conversation(system, content)
     calls: list[tuple[str, dict]] = []
+    rejected = 0
     for round_ in range(MAX_TOOL_ROUNDS + 1):
         choice = "auto" if round_ < MAX_TOOL_ROUNDS else "none"
         response = post(settings, key, messages, schema, definitions, choice)
@@ -79,8 +87,14 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         messages.append(message)
         shown: list[dict] = []
         for call_id, name, arguments in requested:
-            result = by_name[name].run(arguments)
             calls.append((name, arguments))
+            try:
+                result = by_name[name].run(arguments)
+            except ValueError as error:
+                rejected += 1
+                if rejected > MAX_REJECTED_CALLS:
+                    raise
+                result = ToolResult(f"Error: {error}. Call {name} again with valid arguments.")
             messages.append({"role": "tool", "tool_call_id": call_id, "content": result.text})
             for label, frame in result.images:
                 shown += [{"type": "text", "text": label}, image(frame)]

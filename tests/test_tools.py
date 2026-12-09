@@ -180,9 +180,28 @@ def test_an_answer_that_is_not_json_raises(monkeypatch):
         ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, tools([]), [])
 
 
-def test_a_tool_error_propagates_and_keeps_the_responses(monkeypatch):
+def test_a_rejected_call_is_shown_to_the_model_which_may_call_again(monkeypatch):
+    sent = endpoint(monkeypatch, calling(("call-a", "lookup", {"query": 7})),
+                    calling(("call-b", "lookup", {"query": "the exit"})), answer())
+
+    def lookup(arguments):
+        if not isinstance(arguments["query"], str):
+            raise ValueError("query must be text")
+        return ToolResult(f"Found {arguments['query']}.")
+
+    result = ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA,
+                 [Tool("lookup", "Look a fact up.", {"type": "object"}, lookup)], [])
+    assert result.answer == {"answer": "The exit is north."}
+    assert sent[1]["messages"][-1] == {
+        "role": "tool", "tool_call_id": "call-a",
+        "content": "Error: query must be text. Call lookup again with valid arguments."}
+    assert sent[2]["messages"][-1]["content"] == "Found the exit."
+
+
+def test_a_second_rejected_call_fails_the_request_and_keeps_the_responses(monkeypatch):
     first = calling(("call-a", "lookup", {"query": "the exit"}))
-    endpoint(monkeypatch, first)
+    second = calling(("call-b", "lookup", {"query": "the door"}))
+    endpoint(monkeypatch, first, second)
     responses = []
 
     def refuse(arguments):
@@ -191,7 +210,7 @@ def test_a_tool_error_propagates_and_keeps_the_responses(monkeypatch):
     with pytest.raises(ValueError, match="no such fact"):
         ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA,
             [Tool("lookup", "Look a fact up.", {"type": "object"}, refuse)], responses)
-    assert responses == [first]
+    assert responses == [first, second]
 
 
 def test_an_empty_arguments_string_is_a_call_without_arguments(monkeypatch):

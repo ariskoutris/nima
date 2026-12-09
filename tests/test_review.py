@@ -297,13 +297,12 @@ def test_loading_only_shown_turns_sends_no_screenshots(monkeypatch):
 @pytest.mark.parametrize("arguments", [
     {}, {"turns": [2], "why": "dialogue"}, {"turns": []}, {"turns": "2"}, {"turns": [True]},
     {"turns": [2.0]}, {"turns": [0]}, {"turns": [7]}])
-def test_invalid_screenshot_arguments_raise(monkeypatch, arguments):
-    first = loading(arguments)
-    responding(monkeypatch, first)
-    reviewer = ChatReviewer(SETTINGS)
-    with pytest.raises(ValueError, match="screenshots"):
-        reviewer.review(review_input(numbered_turns(6)))
-    assert reviewer.last_responses == [first]
+def test_invalid_screenshot_arguments_are_rejected_back_to_the_model(monkeypatch, arguments):
+    sent = responding(monkeypatch, loading(arguments), answered())
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(6)))
+    assert sent[1]["messages"][-1]["content"].startswith(
+        "Error: invalid screenshots arguments")
+    assert result.shown_turns == (1, 6)  # only the key turns
 
 
 def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):
@@ -312,9 +311,10 @@ def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):
     responding(monkeypatch, loading({"turns": [1, *allowed, count]}), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     assert result.shown_turns == (1, *allowed, count)  # turns 1 and the last were shown
-    responding(monkeypatch, loading({"turns": [*allowed, count - 1]}))
-    with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_CALL} new"):
-        ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
+    sent = responding(monkeypatch, loading({"turns": [*allowed, count - 1]}), answered())
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
+    assert f"at most {MAX_SCREENSHOTS_PER_CALL} new" in sent[1]["messages"][-1]["content"]
+    assert result.shown_turns == (1, count)
 
 
 def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatch):
@@ -325,10 +325,13 @@ def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatc
     responding(monkeypatch, loading(*calls), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
-    responding(monkeypatch, loading(calls[0]), loading(calls[1]),
-               loading(calls[2], {"turns": [count - 1]}))
-    with pytest.raises(ValueError, match=f"at most {MAX_SCREENSHOTS_PER_REVIEW} in all"):
-        ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
+    sent = responding(monkeypatch, loading(calls[0]), loading(calls[1]),
+                      loading(calls[2], {"turns": [count - 1]}), answered())
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
+    rejection = next(message for message in sent[3]["messages"]
+                     if message.get("tool_call_id") == "call-1")
+    assert f"at most {MAX_SCREENSHOTS_PER_REVIEW} in all" in rejection["content"]
+    assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
 
 
 def test_no_tool_is_offered_when_every_turn_was_shown(monkeypatch):
