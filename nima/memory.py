@@ -132,11 +132,20 @@ class ShortTermMemory:
         """The turns recorded since the task last started or memory was reset."""
         return self._turn_number
 
-    def start_task(self, task: str) -> None:
-        """Start ``task`` afresh, keeping recent turns and any review recorded last."""
+    def start_task(self, task: str, progress: Progress | None = None) -> None:
+        """Start ``task`` afresh, keeping recent turns and any review recorded last.
+        ``progress`` is where a task played before stands, as its latest review judged it.
+
+        Raises:
+            ValueError: when the progress names a different task.
+        """
+        task = task.strip()
+        if progress is not None and progress.task != task:
+            raise ValueError(f"progress of {progress.task!r} is not of the task {task!r}")
         self._previous_task = self._progress if self._last_was_review else None
-        self._task = task.strip()
+        self._task = task
         self._clear_task()
+        self._progress = progress
 
     def set_task(self, task: str) -> None:
         """Start the task if its stripped text differs from the current task."""

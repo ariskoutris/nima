@@ -8,7 +8,7 @@ experiments and deletion over backwards compatibility.
 - Lint: `uv run ruff check` (`--fix` sorts imports)
 - Play: `uv run --env-file .env -m nima.live`
 - Benchmark: `uv run --env-file .env -m nima.benchmark [--case ID | --chain ID]`
-- Task queue: `uv run --env-file .env -m nima.task_queue --tasks FILE [--state PATH]`
+- Task list: `uv run --env-file .env -m nima.play_tasks --tasks FILE [--state PATH]`
 - Probe: `uv run --env-file .env -m scripts.probe [--case ID] [--variant NAME]`
 - `--env-file .env` supplies the API key named by `[model] api_key_env` in `config.toml`.
 - Don't start benchmarks, probes or model runs unless asked; give the command instead.
@@ -44,7 +44,7 @@ experiments and deletion over backwards compatibility.
 - Back claims with evidence ("measured on the shop menu and Pokémon list"), not "guaranteed".
 
 ## Object design
-- Give each module and class one responsibility: the actor decides each action, short-term memory keeps the task's turns, notes and progress (`memory.py`), the session drives the emulator, `attempt.py` executes turns, attempts and tasks with their reviews, runners own logging and run output, the live server coordinates operator input, `chat.py` sends model requests. Call another object's public methods instead of reaching into its state.
+- Give each module and class one responsibility: the actor decides each action, short-term memory keeps the task's turns, notes and progress (`memory.py`), the session drives the emulator, `attempt.py` executes turns, attempts and tasks with their reviews, the orchestrator keeps the task list and chooses the next task (`orchestrator.py`), runners own logging and run output, the live server coordinates operator input, `chat.py` sends model requests. Call another object's public methods instead of reaching into its state.
 - Add a Protocol only at a seam with two or more real implementations (e.g. the chat model plus scripted test models). For a single implementation, use the concrete class; no ABCs, factories or registries.
 - Compose objects instead of inheriting. To share code, write a module-level function, not a base class.
 - Use `@dataclass(frozen=True)` for values passed between components. Only the owning class mutates its state.
@@ -56,9 +56,19 @@ experiments and deletion over backwards compatibility.
 ## Names
 One term per concept in code, prompts, log fields, flags and docs:
 - task: what the actor is currently pursuing; the model ends it by choosing the action `Stop`.
-- task list: a tree of tasks rooted at "beat the game". A task's children are prerequisites that
-  must be completed first (e.g. level up before a boss). The agent maintains it because what to
-  attempt next isn't always clear. The design is pending; this core idea is fixed.
+- task list: the tasks of a run, each open, done, capped, stalled or abandoned
+  (`orchestrator.TaskList`). It grows into a tree rooted at "beat the game", whose children are
+  prerequisites that must be completed first; a prerequisite is added only for a dependency the
+  game states (a place closed until an event, a character who asks for something first), never
+  for a missing resource. Until then every task is top-level. Code marks a task done on a
+  complete verdict and capped at `MAX_ATTEMPTS` attempts since it was opened.
+- orchestrator: the model request before each attempt in a task list run that reads the task
+  list with every task's attempts, stops and reviews, and the knowledge, and returns at most one
+  update and the next task, or none (`Orchestrator`, `ChatOrchestrator`). Updates: stall (an
+  open task can't progress now: something it needs is missing or there is no lead; it waits
+  until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
+  than when it was set aside) and abandon (the evidence shows it can never be done). Each cites
+  the attempts or entries that show it. A choice that breaks a rule is an error.
 - action: one `Press(button)`, `Wait()` or `Stop(outcome)`, the closed set in `actions.py`.
   `GameAction` (Press, Wait) is what the game performs; Stop ends the task with its outcome:
   complete, stuck, or invalid (the task no longer makes sense). The why is in that turn's
@@ -68,10 +78,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   Wrong (a belief proved false) or Found (where something still needed is). The current state
   and next steps belong in the reasoning. Notes are never changed; a repeat of a note since the
   last review, ignoring case and the final period, is dropped. Notes last until the task's
-  next review, whose progress takes their place, and are cleared when the task changes and when
-  the task queue starts a task.
-- review: the model request after a task stops, or after each attempt in
-  `attempt.play_task`, that reads the previous task with its last review's verdict and
+  next review, whose progress takes their place, and are cleared when a task starts.
+- review: the model request after a task stops, or after each attempt
+  (`attempt.play_hand_off`), that reads the previous task with its last review's verdict and
   summary, the task's progress and the turns since as text (game state, reasoning, actions and
   notes) with screenshots of key turns (the first, those with a note, the last) and the final
   screen, and may load the screenshots of other turns with a tool.
@@ -81,7 +90,8 @@ One term per concept in code, prompts, log fields, flags and docs:
 - progress: where a task stands as its latest review judged it: the summary, and the evidence
   for each part of the task, written without turn numbers (`memory.Progress`). The model sees it
   on later turns of the task in place of the notes and turns it covers; the next review gets it
-  with only the turns since and rewrites it whole. It is cleared when the task changes.
+  with only the turns since and rewrites it whole. It is cleared when a task starts; a task the
+  orchestrator returns to starts with its last progress.
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
   evidence from the turns or the progress shows every part done; the actor's claim is not
   evidence.
@@ -129,16 +139,18 @@ One term per concept in code, prompts, log fields, flags and docs:
   reaches its limit or its model fails (`attempt.play_attempt`). Each has a number, unique within
   its run directory, which its log rows carry. limit: an attempt's action budget. The runner
   records how an attempt ended (stop, limit or model error); the actor is never told its limit.
-- hand-off: an attempt in `attempt.play_task` with the review of the task after it
-  (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
-  Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory and
-  progress until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review
-  ends the task as error.
-- task queue: a file of tasks, one per line, played in order in one session from a save state,
-  each from wherever the game is after the one before (`task_queue.play_queue`). It stops at the
-  first task that ends in error.
+- hand-off: an attempt with the review of the task after it (`HandOff`). In a task list run
+  the orchestrator chooses what follows: the same task resumes with its memory, another task
+  starts with its last progress. A benchmark case or chain follows `next_step`: done only on a
+  complete verdict; a Stop otherwise ends the task as stopped; reaching the limit resumes it
+  until the cap of `MAX_ATTEMPTS` marks it capped. A model error or failed review ends the run
+  or task as error.
+- task file: one task per line, the task list a run starts with, played in one session from a
+  save state (`play_tasks.play_tasks`). The run ends when the orchestrator chooses no task,
+  after `MAX_RUN_ATTEMPTS` attempts, or at the first error.
 - case: one benchmark task, played with the normal attempt limit and cap. chain: benchmark cases
-  played as a task queue from one save state, graded from wherever the case before left the game.
+  played in order in one session from one save state, graded from wherever the case before left
+  the game.
   variant: one probe configuration.
 - Don't use "goal" or "decision". "steering" is reserved for future mid-run operator guidance.
 

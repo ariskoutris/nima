@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Mapping
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
 from nima.knowledge import Knowledge, Learned, to_row
+from nima.orchestrator import Choice, OrchestratorError
 from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 36  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 37  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -50,8 +51,8 @@ class LoggedModel:
 
 
 class RunLog:
-    """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl and
-    knowledge.jsonl.
+    """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl,
+    orchestrator_calls.jsonl and knowledge.jsonl.
 
     turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
     saw and answered, linked to its turn row by ``turn``; knowledge.jsonl holds the knowledge
@@ -66,6 +67,7 @@ class RunLog:
         self._calls: list[dict] = []
         self.model = LoggedModel(model, self._calls)
         self._turns = 0
+        self._orchestrations = 0
         self._attempt: int | None = None  # the attempt rows belong to; None outside attempts
         self._attempts: set[int] = set()  # numbers already used in this run directory
         self._recent: deque[dict] = deque(maxlen=RECENT_ROWS)
@@ -146,6 +148,26 @@ class RunLog:
     def record_task_end(self, task: str, status: TaskStatus) -> None:
         """Record how a task played in attempts ended: done, stopped, capped or error."""
         self._write("task_end", {"task": task, "status": status})
+
+    def record_orchestration(self, input: str, result: Choice | OrchestratorError,
+                             response: dict | None) -> None:
+        """Record the orchestrator's choice, or why it failed, in turns.jsonl, and what it was
+        shown and answered in orchestrator_calls.jsonl."""
+        match result:
+            case OrchestratorError(message):
+                fields = {"error": message, "choice": None}
+            case Choice():
+                update = result.update
+                fields = {"error": None, "choice": {
+                    "reasoning": result.reasoning, "next": result.next,
+                    "update": None if update is None else {
+                        "kind": type(update).__name__.lower(), **dataclasses.asdict(update)}}}
+            case _:
+                raise TypeError(f"not an orchestrator result: {result!r}")
+        self._orchestrations += 1
+        self._write("orchestrator", {"call": self._orchestrations, **fields})
+        _append(self._output / "orchestrator_calls.jsonl",
+                {"call": self._orchestrations, "input": input, "response": response})
 
     def record_review(self, task: str, result: Review | ReviewError, attempt: int | None) -> None:
         """Record the review of a task's turns, or why it failed, with the attempt it follows

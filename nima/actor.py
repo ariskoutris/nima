@@ -61,9 +61,10 @@ class Actor:
         """Start ``task`` unless it is already the current task."""
         self._memory.set_task(task)
 
-    def start_task(self, task: str) -> None:
-        """Start ``task`` afresh, keeping recent turns and any review recorded last."""
-        self._memory.start_task(task)
+    def start_task(self, task: str, progress: Progress | None = None) -> None:
+        """Start ``task`` afresh, keeping recent turns and any review recorded last, with the
+        progress of a task played before."""
+        self._memory.start_task(task, progress)
 
     def reset(self) -> None:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""

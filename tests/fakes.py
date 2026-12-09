@@ -11,6 +11,7 @@ from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
+from nima.orchestrator import Choice, OrchestratorInput
 from nima.ram_state import (
     DUNGEON,
     DUNGEON_MENU_WINDOWS,
@@ -74,6 +75,27 @@ class ScriptedModel:
             assert self.gate.wait(2), "test gate was never released"
         if self.error is not None:
             raise self.error
+
+
+class ScriptedOrchestrator:
+    """Answer with scripted choices in order, then choose the first open task with no
+    update; raise ``error`` instead when given."""
+
+    def __init__(self, choices: Sequence[Choice] = (), error: Exception | None = None) -> None:
+        self.choices = list(choices)
+        self.error = error
+        self.inputs: list[OrchestratorInput] = []
+        self.last_response: dict | None = None
+
+    def choose(self, input: OrchestratorInput) -> Choice:
+        self.inputs.append(input)
+        self.last_response = {"scripted": len(self.inputs)}
+        if self.error is not None:
+            raise self.error
+        if self.choices:
+            return self.choices.pop(0)
+        opened = [task.id for task in input.tasks if task.state == "open"]
+        return Choice("Scripted.", None, opened[0] if opened else None)
 
 
 class ScriptedReviewer:

@@ -101,7 +101,7 @@ CHECKPOINT_NAMES = tuple(dict.fromkeys(case.start for case in CASES))
 
 @dataclass(frozen=True)
 class Chain:
-    """Cases played in order as a task queue from one checkpoint."""
+    """Cases played in order in one session from one checkpoint."""
 
     id: str
     start: str
@@ -321,7 +321,7 @@ def _inventory_change(before: RamState, after: RamState) -> dict | None:
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
               checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
               learned: tuple[Learned, ...] = ()) -> list[dict]:
-    """Play the chain's cases as a task queue in one session, grading each from wherever the
+    """Play the chain's cases in order in one session, grading each from wherever the
     case before left the game, until all are played or one ends in an error. Entries and
     retractions learned in a case carry to the cases after it."""
     known = Knowledge(knowledge, learned)
@@ -423,7 +423,7 @@ def main() -> None:
     played = parser.add_mutually_exclusive_group()
     played.add_argument("--case", action="append", choices=[case.id for case in CASES])
     played.add_argument("--chain", choices=[chain.id for chain in CHAINS],
-                        help="play one chain of cases as a task queue")
+                        help="play one chain of cases in order in one session")
     args = parser.parse_args()
     check_rom(args.rom)
     settings = read_settings()

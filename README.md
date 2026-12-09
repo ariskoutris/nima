@@ -46,17 +46,17 @@ Open <http://127.0.0.1:4545> and enter a task. The browser shows the game, reaso
 uv run --env-file .env -m nima.benchmark
 ```
 
-The benchmark tests various tasks covering movement, conversations and shop menus. It grades progress from RAM independently of the model's completion claim. Use `--case ID` to run one case, or `--chain square` to play several cases in a row as a task queue, each graded from where the one before left the game.
+The benchmark tests various tasks covering movement, conversations and shop menus. It grades progress from RAM independently of the model's completion claim. Use `--case ID` to run one case, or `--chain square` to play several cases in a row in one session, each graded from where the one before left the game.
 
 Results, frames, save states and model responses are saved under `runs/benchmarks/`. Each run records its settings and input hashes in `config.json`.
 
-## Task queue
+## Task list
 
 ```sh
-uv run --env-file .env -m nima.task_queue --tasks tasks.txt
+uv run --env-file .env -m nima.play_tasks --tasks tasks.txt
 ```
 
-Plays the tasks in a text file, one per line, in order from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt decides whether it is done. A task that reached the limit is resumed, up to a few attempts. A model error or failed review stops the queue. Results, a report, save states and model responses are saved under `runs/queue/`.
+Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt judges whether it is done. Before each attempt, an orchestrator chooses the next task in any order: it resumes a task, switches to another, or sets one aside (stalled or abandoned) when the attempts show it can't progress. The run ends when the orchestrator chooses no task, after a cap on attempts, or at the first error. The task list, a report, save states and model responses are saved under `runs/tasks/`.
 
 ## Development
 

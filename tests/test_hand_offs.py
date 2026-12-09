@@ -1,7 +1,6 @@
 """A task is played in attempts with a review and a hand-off after each."""
 
 import itertools
-import json
 import time
 from pathlib import Path
 
@@ -10,13 +9,11 @@ from fakes import Dungeon, Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.actor import Actor
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
-from nima.knowledge import Entry
 from nima.memory import Progress, ReviewInput
 from nima.ram_state import DUNGEON_MENU_WINDOWS, DUNGEON_WINDOW_KIND
-from nima.review import Contradiction, Finding, Review, ReviewError
+from nima.review import Finding, Review, ReviewError
 from nima.run_log import RunLog
-from nima.session import TICK_SECONDS, Checkpoint, GameplaySession
-from nima.task_queue import play_queue, read_tasks
+from nima.session import TICK_SECONDS, GameplaySession
 
 
 def setup(tmp_path, model, game=None):
@@ -38,7 +35,7 @@ def logged(tmp_path):
 
 def attempt(ended, number=1):
     return Attempt(number, "Find exit", ended, "complete" if ended == "stop" else None, 1, 1,
-                   None, 0.0)
+                   None, 0.0, None)
 
 
 def review(verdict):
@@ -186,38 +183,6 @@ def test_each_attempt_saves_the_game_as_it_ended(tmp_path):
     assert states == ["attempt-0001.state", "attempt-0002.state"]
 
 
-def queue(tmp_path, model, reviewer, tasks=("Find exit", "Talk to Granbull")):
-    return play_queue(Game(), tasks, model, reviewer, Checkpoint(b"state"), tmp_path / "run",
-                      limit=2)
-
-
-def test_read_tasks_takes_one_task_per_line_and_skips_blank_lines(tmp_path):
-    path = tmp_path / "tasks.txt"
-    path.write_text("Find exit\n\n  Talk to Granbull  \n")
-    assert read_tasks(path) == ("Find exit", "Talk to Granbull")
-    path.write_text("\n \n")
-    with pytest.raises(ValueError, match="no tasks"):
-        read_tasks(path)
-
-
-def test_tasks_chain_in_one_session_carrying_memory_and_the_previous_review(tmp_path):
-    model = ScriptedModel(["A"], votes(False, True), notes=["Found: the exit is north."])
-    reviewer = ScriptedReviewer()
-    results = queue(tmp_path, model, reviewer)
-    assert [(result.task, result.status) for result in results] == [
-        ("Find exit", "done"), ("Talk to Granbull", "done")]
-    assert [hand_off.attempt.number for result in results for hand_off in result.hand_offs] == [
-        1, 2]
-    _, first_of_second_task, _ = model.calls[2]
-    assert first_of_second_task.notes == ()
-    assert [entry.task for entry in first_of_second_task.memory] == ["Find exit"]
-    previous = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
-    assert first_of_second_task.previous_task == previous
-    assert [input.previous_task for input in reviewer.reviews] == [None, previous]
-    starts = [row for row in logged(tmp_path) if row["event"] == "attempt_start"]
-    assert [row["task"] for row in starts] == ["Find exit", "Talk to Granbull"]
-
-
 def test_reset_removes_the_previous_task_from_the_next_review_and_context(
     tmp_path: Path,
 ) -> None:
@@ -236,40 +201,6 @@ def test_reset_removes_the_previous_task_from_the_next_review_and_context(
     assert context.task == "Talk to Granbull"
     assert context.previous_task is None
     assert [input.previous_task for input in reviewer.reviews] == [None, None]
-
-
-def test_the_queue_ends_at_the_first_error(tmp_path):
-    results = queue(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(error=RuntimeError("x")))
-    assert [result.status for result in results] == ["error"]
-    assert "review error: RuntimeError: x" in (tmp_path / "run/report.md").read_text()
-
-
-def test_the_report_names_a_model_error_even_after_a_review(tmp_path):
-    model = ScriptedModel(["A"], votes(False, True))
-    original = model.call
-
-    def failing(context, frame):
-        if len(model.calls) == 1:  # the second turn of the first task
-            model.error = RuntimeError("down")
-        return original(context, frame)
-
-    model.call = failing
-    results = queue(tmp_path, model, ScriptedReviewer(), tasks=("Find exit | quickly",))
-    assert results[0].hand_offs[0].review is not None
-    assert "| Find exit / quickly | error | 1 | 1 | model error: RuntimeError: down |" in (
-        tmp_path / "run/report.md").read_text()
-
-
-def test_the_report_lists_each_task_and_its_attempts(tmp_path):
-    results = queue(tmp_path, ScriptedModel(["A"]),
-                    ScriptedReviewer(verdicts=["incomplete", "complete", "incomplete"]))
-    assert [result.status for result in results] == ["done", "capped"]
-    report = (tmp_path / "run/report.md").read_text()
-    assert "| Find exit | done | 2 | 4 |" in report
-    assert "| Talk to Granbull | capped | 3 | 6 |" in report
-    saved = json.loads((tmp_path / "run/results.json").read_text())
-    assert [len(task["hand_offs"]) for task in saved] == [2, 3]
-    assert saved[0]["hand_offs"][1]["review"]["verdict"] == "complete"
 
 
 STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
@@ -295,51 +226,6 @@ def test_the_run_logs_each_entry_once_with_the_run_task_and_attempt_that_made_it
         {"kind": "other", "text": STAIRS.text, "where": "in dungeons",
          "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1,
          "screenshot": "frames/000002.png", "position": None}]
-
-
-def test_a_queue_starts_with_loaded_entries_and_carries_what_it_learns(tmp_path):
-    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 3,
-                   "frames/000009.png", None)
-    model = ScriptedModel(stop=votes(True, True))
-    results = play_queue(Game(), ("Find exit", "Talk to Granbull"), model,
-                         ScriptedReviewer([STAIRS]), Checkpoint(b"state"), tmp_path / "run",
-                         "# Game facts", limit=2, learned=(loaded,))
-    assert [result.status for result in results] == ["done", "done"]
-    first, second = (context.knowledge for _, context, _ in model.calls)
-    assert first.startswith("# Game facts\n\n# Learned in play")
-    assert "- [1] A opens doors." in first and STAIRS.text not in first
-    assert STAIRS.text in second
-    assert [row["run"] for row in rows(tmp_path / "run/knowledge.jsonl")] == [
-        "runs/earlier", str((tmp_path / "run").resolve())]
-    config = json.loads((tmp_path / "run/config.json").read_text())
-    assert config["entries_loaded"] == 1
-
-
-def test_a_contradicted_entry_leaves_the_next_attempt_and_is_logged_retracted(tmp_path):
-    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 3,
-                   "frames/000009.png", None)
-    model = ScriptedModel(["A"])
-    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"],
-                                contradicted=[Contradiction(1, "A did nothing at the door.")])
-    play_queue(Game(), ("Find exit",), model, reviewer, Checkpoint(b"state"), tmp_path / "run",
-               limit=2, learned=(loaded,))
-    assert ["A opens doors." in context.knowledge for _, context, _ in model.calls] == [
-        True, True, False, False]
-    first, second = reviewer.reviews
-    assert (first.entries, second.entries) == ((1,), ())
-    assert rows(tmp_path / "run/knowledge.jsonl")[1:] == [
-        {"entry": 1, "evidence": "A did nothing at the door.",
-         "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1}]
-
-
-def test_a_review_contradicting_an_entry_it_was_not_shown_ends_the_task_in_error(tmp_path):
-    reviewer = ScriptedReviewer(verdicts=["incomplete"],
-                                contradicted=[Contradiction(2, "Not shown.")])
-    results = play_queue(Game(), ("Find exit",), ScriptedModel(["A"]), reviewer,
-                         Checkpoint(b"state"), tmp_path / "run", limit=1)
-    assert results[0].status == "error"
-    assert "contradicted entries not shown" in results[0].hand_offs[0].review.message
-    assert rows(tmp_path / "run/knowledge.jsonl") == []
 
 
 class SlowModel(ScriptedModel):

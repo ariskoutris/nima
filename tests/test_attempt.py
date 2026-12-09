@@ -37,7 +37,8 @@ def test_a_stop_ends_the_attempt_without_an_action(tmp_path):
     _, log, actor, session = setup(
         tmp_path, ScriptedModel(["A"], votes(False, True), outcome="stuck"))
     attempt = play_attempt(actor, session, log, number=1, task="Find exit", limit=5)
-    assert attempt == Attempt(1, "Find exit", "stop", "stuck", 1, 2, None, attempt.seconds)
+    assert attempt == Attempt(1, "Find exit", "stop", "stuck", 1, 2, None, attempt.seconds,
+                              "Scripted.")
     assert session.action_count == 1
 
 

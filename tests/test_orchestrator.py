@@ -1,0 +1,197 @@
+"""The task list's rules and the chat orchestrator's request and answer."""
+
+import io
+import json
+
+import pytest
+
+from nima import chat
+from nima.attempt import Attempt, HandOff
+from nima.chat import ChatSettings
+from nima.orchestrator import (
+    Abandon,
+    ChatOrchestrator,
+    Choice,
+    Cite,
+    OrchestratorError,
+    OrchestratorInput,
+    Reopen,
+    Stall,
+    TaskList,
+    orchestrate,
+    render,
+)
+from nima.review import Review
+
+SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY")
+
+
+def hand_off(number, ended="limit", verdict="incomplete", reasoning=None):
+    outcome = "stuck" if ended == "stop" else None
+    return HandOff(Attempt(number, "Buy a berry", ended, outcome, 5, 5, None, 1.0, reasoning),
+                   Review(f"Summary {number}.", verdict, f"Evidence {number}.", (), ()))
+
+
+def played(*hand_offs, texts=("Buy a berry", "Store money")):
+    tasks = TaskList(texts)
+    for item in hand_offs:
+        tasks.record(1, item, max_attempts=3, newest_entry=0)
+    return tasks
+
+
+FIRST = (Cite("attempt", 1),)
+
+
+def stall(task=1, cites=FIRST, next=None):
+    return Choice("Why.", Stall(task, "Money is 0.", cites), next)
+
+
+def test_a_task_list_needs_a_task():
+    with pytest.raises(ValueError, match="at least one task"):
+        TaskList(())
+
+
+def test_a_complete_review_makes_a_task_done_and_its_third_attempt_caps_it():
+    assert played(hand_off(1, verdict="complete")).task(1).state == "done"
+    assert played(hand_off(1), hand_off(2)).task(1).state == "open"
+    assert played(hand_off(1), hand_off(2), hand_off(3)).task(1).state == "capped"
+    assert played(hand_off(1, "stop"), hand_off(2, "stop"), hand_off(3, "stop")).task(
+        1).state == "capped"
+
+
+def test_only_an_open_task_takes_a_hand_off():
+    tasks = played(hand_off(1, verdict="complete"))
+    with pytest.raises(ValueError, match="task 1 is done, not open"):
+        tasks.record(1, hand_off(2), max_attempts=3, newest_entry=0)
+
+
+def test_an_update_must_cite_an_attempt_of_the_run_or_a_shown_entry():
+    tasks = played(hand_off(1, "stop"))
+    with pytest.raises(ValueError, match="must cite"):
+        tasks.check(stall(cites=()), entries=())
+    with pytest.raises(ValueError, match="attempt 7 is not in this run"):
+        tasks.check(stall(cites=(Cite("attempt", 7),)), entries=())
+    with pytest.raises(ValueError, match="entry 2 is not in this run"):
+        tasks.check(stall(cites=(Cite("entry", 2),)), entries=(1,))
+    tasks.check(stall(cites=(Cite("entry", 1),)), entries=(1,))
+
+
+def test_an_update_applies_only_to_a_task_in_a_state_it_changes():
+    tasks = played(hand_off(1, verdict="complete"))
+    for update in (Stall(1, "x", (Cite("attempt", 1),)), Abandon(1, "x", (Cite("attempt", 1),)),
+                   Reopen(1, "x", (Cite("attempt", 1),))):
+        with pytest.raises(ValueError, match="it is done"):
+            tasks.check(Choice("Why.", update, None), entries=())
+    with pytest.raises(ValueError, match="no task 3"):
+        tasks.check(stall(task=3), entries=())
+
+
+def test_the_next_task_must_be_open_once_the_update_applies():
+    tasks = played(hand_off(1, "stop"))
+    with pytest.raises(ValueError, match="task 1 is stalled"):
+        tasks.check(stall(next=1), entries=())
+    with pytest.raises(ValueError, match="task 5 is not in the list"):
+        tasks.check(Choice("Why.", None, 5), entries=())
+
+
+def test_a_choice_that_breaks_a_rule_changes_nothing():
+    tasks = played(hand_off(1, "stop"))
+    with pytest.raises(ValueError):
+        tasks.apply(stall(next=1), entries=())
+    assert tasks.task(1).state == "open"
+
+
+def test_a_reopen_must_cite_something_newer_than_the_set_aside():
+    tasks = played(hand_off(1, "stop"))
+    tasks.apply(stall(next=2), entries=(1,))
+    tasks.record(2, hand_off(2, verdict="complete"), max_attempts=3, newest_entry=1)
+    with pytest.raises(ValueError, match="an attempt after 1 or an entry after 0"):
+        tasks.check(Choice("Why.", Reopen(1, "x", (Cite("attempt", 1),)), 1),
+                    entries=(1,))
+    tasks.apply(Choice("Why.", Reopen(1, "Store done.", (Cite("attempt", 2),)), 1), entries=(1,))
+    assert (tasks.task(1).state, tasks.task(1).reason) == ("open", "Store done.")
+
+
+def test_a_reopened_task_is_capped_only_after_its_attempts_since():
+    tasks = played(hand_off(1), hand_off(2), hand_off(3))
+    tasks.record(2, hand_off(4, verdict="complete"), max_attempts=3, newest_entry=0)
+    tasks.apply(Choice("Why.", Reopen(1, "x", (Cite("attempt", 4),)), 1), entries=())
+    tasks.record(1, hand_off(5), max_attempts=3, newest_entry=0)
+    assert tasks.task(1).state == "open"
+
+
+def test_abandon_ends_a_stalled_task():
+    tasks = played(hand_off(1, "stop"))
+    tasks.apply(stall(), entries=())
+    tasks.apply(Choice("Why.", Abandon(1, "Never sold here.", (Cite("attempt", 1),)), None),
+                entries=())
+    assert tasks.task(1).state == "abandoned"
+
+
+def test_a_task_progress_is_its_latest_review():
+    tasks = played(hand_off(1), hand_off(2))
+    progress = tasks.task(1).progress()
+    assert (progress.task, progress.summary) == ("Buy a berry", "Summary 2.")
+    assert tasks.task(2).progress() is None
+
+
+def test_the_input_shows_each_task_its_attempts_and_the_last_one():
+    tasks = played(hand_off(1, "stop", reasoning="Kecleon said I have no money."))
+    tasks.apply(stall(next=2), entries=())
+    text = render(OrchestratorInput(tasks.tasks, "# Game facts", (), 1))
+    assert text.startswith("# Game facts\n\n# Task list")
+    assert ("Task 1 (stalled: Money is 0.; a reopen must cite an attempt after 1 or an entry "
+            "after 0): Buy a berry") in text
+    assert ("  Attempt 1: stopped as stuck after 5 actions: Kecleon said I have no money."
+            in text)
+    assert "    Review: incomplete. Summary 1." in text
+    assert "Task 2 (open): Store money\n  Not attempted yet." in text
+    assert text.endswith("Attempt 1 just ended.")
+
+
+def answering(monkeypatch, answer, sent):
+    def fake_urlopen(request, timeout):
+        sent.append(json.loads(request.data))
+        body = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]})
+        return io.BytesIO(body.encode())
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    monkeypatch.setattr(chat, "urlopen", fake_urlopen)
+
+
+def test_the_chat_orchestrator_reads_a_choice_and_limits_ids_to_the_list(monkeypatch):
+    sent = []
+    answering(monkeypatch, {"reasoning": " No money. ", "next": None, "update": {
+        "kind": "stall", "task": 1, "reason": " Money is 0. ",
+        "cites": [{"kind": "attempt", "number": 1}]}}, sent)
+    tasks = played(hand_off(1, "stop"))
+    orchestrator = ChatOrchestrator(SETTINGS)
+    choice = orchestrator.choose(OrchestratorInput(tasks.tasks, "", (), 1))
+    assert choice == Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None)
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2]
+    assert orchestrator.last_response is not None
+
+
+def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch):
+    answering(monkeypatch, {"reasoning": "Go.", "next": 1, "update": {
+        "kind": "stall", "task": 1, "reason": "x", "cites": []}}, [])
+    tasks = played(hand_off(1, "stop"))
+    result = orchestrate(ChatOrchestrator(SETTINGS), tasks,
+                         OrchestratorInput(tasks.tasks, "", (), 1))
+    assert isinstance(result, OrchestratorError) and "must cite" in result.message
+
+
+@pytest.mark.parametrize("answer", [
+    {"reasoning": "x", "next": "1", "update": None},
+    {"reasoning": "x", "next": 1},
+    {"reasoning": "x", "next": 1, "update": {"kind": "add", "task": 1, "reason": "",
+                                             "cites": []}},
+    {"reasoning": "x", "next": 1, "update": {"kind": "stall", "task": 1, "reason": "",
+                                             "cites": [{"kind": "turn", "number": 1}]}},
+])
+def test_a_malformed_answer_is_rejected(monkeypatch, answer):
+    answering(monkeypatch, answer, [])
+    tasks = played()
+    with pytest.raises(ValueError, match="invalid"):
+        ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), None))

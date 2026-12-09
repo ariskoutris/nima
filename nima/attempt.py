@@ -43,6 +43,7 @@ class Attempt:
     turns: int
     error: str | None  # the model error's message
     seconds: float  # without what follows the attempt, such as its review
+    reasoning: str | None  # the Stop's, None for any other ending
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
     realtime = RealtimeSession(session)
     started = time.monotonic()
     ended: Ending = "limit"
-    outcome = error = None
+    outcome = error = reasoning = None
     actions = turns = unsent = 0
     while True:
         between_turns(actor.turn_number)
@@ -98,7 +99,7 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
             case Turn(action=Stop(outcome=claimed)):
                 log.record_turn(result, transition)
                 turns += 1
-                ended, outcome = "stop", claimed
+                ended, outcome, reasoning = "stop", claimed, result.reasoning
                 break
             case Turn():
                 log.record_turn(result, transition)
@@ -112,7 +113,7 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
         between_turns(actor.turn_number)
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
     return Attempt(number, task, ended, outcome, actions, turns, error,
-                   round(time.monotonic() - started, 2))
+                   round(time.monotonic() - started, 2), reasoning)
 
 
 def review_turns(actor: Actor, reviewer: Reviewer, log: RunLog, final: Observation,
@@ -173,18 +174,28 @@ def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Rev
     actor.start_task(task)
     hand_offs: list[HandOff] = []
     while True:
-        attempt = play_attempt(actor, session, log, number=next(numbers), task=task,
-                               limit=limit, between_turns=between_turns)
-        session.save_state(f"attempt-{attempt.number:04d}.state")
-        reviewed = None  # a model error on the attempt's first turn leaves nothing new
-        if attempt.turns:
-            reviewed = review_turns(actor, reviewer, log, session.last_observation, attempt.number)
-        hand_offs.append(HandOff(attempt, reviewed))
+        hand_offs.append(play_hand_off(actor, session, log, reviewer, task, next(numbers),
+                                       limit, between_turns))
+        attempt, reviewed = hand_offs[-1].attempt, hand_offs[-1].review
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)
         step = next_step(attempt, reviewed, len(hand_offs), max_attempts)
         if step != "resume":
             return _end(log, task, step, hand_offs)
+
+
+def play_hand_off(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Reviewer,
+                  task: str, number: int, limit: int = ATTEMPT_LIMIT,
+                  between_turns: Callable[[int], object] = lambda _: None) -> HandOff:
+    """Play attempt ``number`` of ``task``, save the game as it ended and review the attempt's
+    turns; a model error on its first turn leaves nothing to review."""
+    attempt = play_attempt(actor, session, log, number=number, task=task, limit=limit,
+                           between_turns=between_turns)
+    session.save_state(f"attempt-{attempt.number:04d}.state")
+    reviewed = None
+    if attempt.turns:
+        reviewed = review_turns(actor, reviewer, log, session.last_observation, attempt.number)
+    return HandOff(attempt, reviewed)
 
 
 def _end(log: RunLog, task: str, status: TaskStatus, hand_offs: list[HandOff]) -> TaskResult:
