@@ -258,3 +258,24 @@ def test_a_press_is_not_sent_into_another_kind_of_menu(tmp_path):
     session.idle(200)
     assert not session.apply_if_unchanged(Press("A")).sent
     assert [buttons for _, buttons in game.steps if buttons] == []
+
+
+class ClosingLog(Dungeon):
+    """A dungeon whose battle message log, a window without input, closes at tick ``closes``."""
+
+    def __init__(self, closes: int) -> None:
+        super().__init__()
+        self.closes = closes
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        ticks = sum(count for count, _ in self.game.steps)
+        if address == DUNGEON_WINDOW_KIND and ticks < self.closes:
+            return (3).to_bytes(size, "little")
+        return super().read_memory(address, size)
+
+
+def test_a_press_is_sent_when_only_a_window_without_input_closed(tmp_path):
+    session = GameplaySession(ClosingLog(closes=100), tmp_path)
+    session.observe()
+    session.idle(200)
+    assert session.apply_if_unchanged(Press("UP")).sent

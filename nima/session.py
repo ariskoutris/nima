@@ -309,11 +309,14 @@ class GameplaySession:
 
     def _window(self) -> tuple[str, int | None]:
         """What a press would reach: the game's mode and the kind of its open window, the
-        dungeon window's in dungeons and the textbox's type elsewhere. A new textbox of the
+        dungeon menu's in dungeons and the textbox's type elsewhere. A new textbox of the
         same type as the one it replaced looks the same."""
         mode = self._ram.mode()
         if mode == "dungeon":
-            return mode, self._ram.dungeon_window()
+            # Other dungeon windows, such as the battle message log, take no input and close
+            # on their own: in Normal Maze the log closed while the model decided before all
+            # 13 presses held back in 2 runs on 2026-12-09.
+            return mode, self._ram.dungeon_window() if self._ram.menu_open() else 0
         return mode, self._ram.textbox_type()
 
     def save_state(self, filename: str) -> None:
