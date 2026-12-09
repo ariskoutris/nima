@@ -81,12 +81,13 @@ One term per concept in code, prompts, log fields, flags and docs:
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
   evidence from the turns or the progress shows every part done; the agent's claim is not
   evidence.
-- finding: a standalone fact about the game recorded by the review of a task's turns, with a
-  kind (dialogue, location, mechanic or other), where it applies as far as the review is sure
-  ("" when it has no place in mind), and the screenshot and position of the turn that shows it,
-  or of the final screen; a turn's screenshot finds its row in the run log, which names the task,
-  attempt and turn. Findings are for
-  long-term memory and are never shown to the model during the task.
+- finding: a standalone fact about the game that stays true on another visit, recorded by the
+  review of a task's turns, with a kind (dialogue, location, mechanic or other), where it applies
+  as far as the review is sure ("" when it has no place in mind), and the screenshot and position
+  of the turn that shows it, or of the final screen; a turn's screenshot finds its row in the run
+  log, which names the task, attempt and turn. What holds only for this visit, such as a dungeon
+  floor's layout, stays in the summary and evidence. Findings are for long-term memory and are
+  never shown to the model during the task.
 - short-term memory: recent reasoning, observations and turns, plus the notes, progress and
   information retrieved for the current task and the previous task with its last review's
   verdict and summary (`ShortTermMemory`). Recent turns outlast a task change, each labelled

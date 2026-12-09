@@ -67,10 +67,15 @@ done, what stands in the way.
 shows it, or that nothing shows it. Keep the parts as the progress names them.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
-- findings: facts about the game a later player could use, each standing alone. dialogue: who said \
-what, as quoted; location: where a named character or place is, relative to named landmarks; \
-mechanic: how the game responded to an action, only when the turns show it clearly; other: other \
-on-screen text, such as menu choices or prices. Name characters only as the game state names them. \
+- findings: facts about the game that a later player could use on another visit, each standing \
+alone: what things look like and what they are, how the game responds to an action, what \
+characters say, and where fixed places and characters are. Leave out what holds only for this \
+visit, such as the layout of the area, tiles and positions, where items or exits were, or which \
+moves were blocked; the summary and evidence keep those. Leave out what the game knowledge already \
+says. dialogue: who said what, as quoted; location: where a named character or place is, relative \
+to named landmarks; mechanic: how the game responded to an action, only when the turns show it \
+clearly; other: anything else, such as what something looks like, menu choices or prices. \
+Name characters only as the game state names them. \
 Leave out the player's progress, plans and guesses. Findings come only from the turns and the \
 final screen given here, not from the progress or the previous task. Each finding also gives turn: \
 the number of the first turn whose screen or game state shows it (a turn's screen is the one \
