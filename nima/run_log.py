@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 35  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 36  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -91,7 +91,7 @@ class RunLog:
         return list(reversed(self._recent))
 
     def record_turn(self, turn: Turn, transition: Transition | None) -> None:
-        """Record an agent turn; transition is what its game action did, None for Stop.
+        """Record an actor turn; transition is what its game action did, None for Stop.
 
         Raises:
             ValueError: when a game action comes without its transition.
@@ -198,7 +198,7 @@ class RunLog:
                 "input": model_input,
                 "internal_reasoning": internal_reasoning(call["response"]),
                 "response": call["response"]})
-        return self._write(event, {"source": "agent", "turn": self._turns,
+        return self._write(event, {"source": "actor", "turn": self._turns,
                                    "task": context.task, "screenshot": observation.screenshot,
                                    "model_ms": sum(call["ms"] for call in calls), **fields})
 

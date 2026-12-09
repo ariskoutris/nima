@@ -119,7 +119,7 @@ class Contradiction:
 @dataclass(frozen=True)
 class Review:
     """What a task's turns show. The verdict judges the task from evidence, independently of
-    the agent's claim."""
+    the actor's claim."""
 
     summary: str
     verdict: Verdict

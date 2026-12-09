@@ -1,4 +1,4 @@
-"""Compare agent variants on the Pokémon Square game benchmark."""
+"""Compare actor variants on the Pokémon Square game benchmark."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def summarize(output: Path, model: str, variants: list[str], cases: list[str]) -
             turns = output / variant / "cases" / row["case"] / "turns.jsonl"
             for line in turns.read_text().splitlines():
                 turn = json.loads(line)
-                if turn["event"] in ("action", "stop") and turn["source"] == "agent":
+                if turn["event"] in ("action", "stop") and turn["source"] == "actor":
                     latencies.append(turn["model_ms"])
         summaries.append({
             "variant": variant, "cases": rows,

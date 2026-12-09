@@ -1,4 +1,4 @@
-"""The model the agent asks for each action, and its chat-completions implementation."""
+"""The model the actor asks for each action, and its chat-completions implementation."""
 
 from __future__ import annotations
 

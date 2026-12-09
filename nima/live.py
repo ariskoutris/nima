@@ -1,4 +1,4 @@
-"""Serve the live view and coordinate operator input with agent turns."""
+"""Serve the live view and coordinate operator input with actor turns."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from emulator import Frame, GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actions import GAME_ACTIONS, GameAction, Stop
-from nima.agent import Agent
+from nima.actor import Actor
 from nima.attempt import review_turns, take_turn
 from nima.chat import read_settings
 from nima.knowledge import Knowledge, Learned, read_learned
@@ -64,10 +64,10 @@ Work = Request | TakeTurn
 
 
 class LiveRun:
-    """Run the emulator on a worker thread and apply operator input between agent turns.
+    """Run the emulator on a worker thread and apply operator input between actor turns.
 
     Input that arrives during a turn waits for it: the turn in progress is applied, then
-    requests run in order. Pause, manual actions, reset and load stop the agent after the
+    requests run in order. Pause, manual actions, reset and load stop the actor after the
     turn in progress.
     """
 
@@ -86,7 +86,7 @@ class LiveRun:
                             "initial_state": str(state), "hold_ticks": hold_ticks,
                             "release_ticks": release_ticks},
                            known)
-        self._agent = Agent(self._log.model, known)
+        self._actor = Actor(self._log.model, known)
         self._reviewer = reviewer
         self._findings: list[Finding] = []  # from the review of the last task that stopped
         self._condition = threading.Condition()
@@ -111,7 +111,7 @@ class LiveRun:
                     "reset_count": self._reset_count,
                     "game_state": self._game_state,
                     "history": self._log.recent(),
-                    "notes": list(self._agent.notes),
+                    "notes": list(self._actor.notes),
                     "findings": [asdict(finding) for finding in self._findings],
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
@@ -154,7 +154,7 @@ class LiveRun:
             task = self._task if task is None else task.strip()
             keeps_running = command is None and self._mode != "paused"
             if not task and (command in ("start", "turn") or keeps_running):
-                raise ValueError("enter a task before running the agent")
+                raise ValueError("enter a task before running the actor")
             self._task = task
             match command:
                 case "start" | "turn":
@@ -223,7 +223,7 @@ class LiveRun:
                         self._condition.notify_all()
 
     def _next(self) -> Work | None:
-        """Wait for the next request, or a turn when the agent should take one; None to stop."""
+        """Wait for the next request, or a turn when the actor should take one; None to stop."""
         with self._condition:
             self._condition.wait_for(
                 lambda: self._stopping or self._requests or self._mode != "paused")
@@ -236,9 +236,9 @@ class LiveRun:
             return self._current
 
     def _turn(self, session: GameplaySession, task: str) -> None:
-        self._agent.set_task(task)
+        self._actor.set_task(task)
         realtime = RealtimeSession(session)
-        result, transition = take_turn(self._agent, realtime)
+        result, transition = take_turn(self._actor, realtime)
         stop_notice = ""
         with self._condition:
             match result:
@@ -266,7 +266,7 @@ class LiveRun:
 
         The verdict joins the Stop's notice unless operator input replaced it meanwhile.
         """
-        result = review_turns(self._agent, self._reviewer, self._log, final, None,
+        result = review_turns(self._actor, self._reviewer, self._log, final, None,
                               lock=self._condition)
         with self._condition:
             match result:
@@ -279,8 +279,8 @@ class LiveRun:
                     self._findings = list(findings)
 
     def _manual(self, session: GameplaySession, action: GameAction, task: str) -> None:
-        self._agent.set_task(task)
-        transition = self._agent.manual(session, action)
+        self._actor.set_task(task)
+        transition = self._actor.manual(session, action)
         with self._condition:
             self._log.record_manual(action, transition)
         self._after_step(session)
@@ -294,7 +294,7 @@ class LiveRun:
             return
         if checkpoint is not None:
             self._checkpoint = checkpoint
-        self._agent.reset()
+        self._actor.reset()
         with self._condition:
             self._log.record_reset(session.last_observation.screenshot)
             self._reset_count += 1

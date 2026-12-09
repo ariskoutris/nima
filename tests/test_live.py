@@ -1,4 +1,4 @@
-"""Live operator input waits for the agent turn in progress and runs in order."""
+"""Live operator input waits for the actor turn in progress and runs in order."""
 
 import json
 import threading
@@ -17,7 +17,7 @@ from nima.memory import Progress
 from nima.review import Finding
 from nima.session import Checkpoint
 
-AGENT_PRESS = (8, ("A",))
+ACTOR_PRESS = (8, ("A",))
 
 
 def wait_until(run, predicate, timeout=2.0):
@@ -84,7 +84,7 @@ def test_manual_action_enters_memory_and_reset_keeps_the_task(start_run):
     run.control({"command": "turn"})
     state = wait_until(run, lambda state: len(state["history"]) == 2 and idle(state))
     assert model.calls[-1][1].memory[0].action.button == "RIGHT"
-    assert [row["source"] for row in state["history"]] == ["agent", "manual"]
+    assert [row["source"] for row in state["history"]] == ["actor", "manual"]
     assert (run.output / state["history"][1]["screenshot"]).is_file()
     assert (run.output / "states/latest.state").read_bytes() == game.state
     assert json.loads((run.output / "config.json").read_text())["run"]["kind"] == "live"
@@ -155,13 +155,13 @@ def test_operator_input_waits_for_the_turn_in_progress(start_run, operate, took_
     assert model.entered.wait(2)
     operate(run)
     assert run.snapshot()["status"] == "thinking"
-    assert AGENT_PRESS not in game.steps
+    assert ACTOR_PRESS not in game.steps
     gate.set()
     run.control({"command": "pause"})
     wait_until(run, lambda state: idle(state) and took_effect(state))
     [first, *_] = rows(run.output / "turns.jsonl")
-    assert first["event"] == "action" and first["source"] == "agent"
-    assert AGENT_PRESS in game.steps
+    assert first["event"] == "action" and first["source"] == "actor"
+    assert ACTOR_PRESS in game.steps
 
 
 def test_the_view_shows_the_task_notes(start_run):
@@ -184,7 +184,7 @@ def test_stop_for_a_replaced_task_does_not_end_the_new_one(start_run):
     assert model.entered.wait(2)
     run.control({"task": "Talk to Granbull"})
     gate.set()
-    wait_until(run, lambda state: AGENT_PRESS in game.steps)
+    wait_until(run, lambda state: ACTOR_PRESS in game.steps)
     run.control({"command": "pause"})
     state = wait_until(run, idle)
     assert state["notice"] == ""
@@ -217,7 +217,7 @@ def test_one_turn_runs_exactly_one_turn(start_run):
     assert state["running"] is False
     time.sleep(0.05)
     assert len(run.snapshot()["history"]) == 1
-    assert game.steps.count(AGENT_PRESS) == 1
+    assert game.steps.count(ACTOR_PRESS) == 1
 
 
 def test_stop_pauses_with_its_outcome_without_pressing(start_run):
@@ -232,7 +232,7 @@ def test_stop_pauses_with_its_outcome_without_pressing(start_run):
     assert turn["event"] == "stop" and turn["outcome"] == "stuck"
     assert turn["reasoning"] == "A wall blocks the exit."
     assert turn["id"] == 1
-    assert AGENT_PRESS not in game.steps
+    assert ACTOR_PRESS not in game.steps
 
 
 def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
@@ -355,7 +355,7 @@ def test_game_runs_while_the_model_responds(start_run):
     assert run.wait_for_screen(None)[2] > ticks
     gate.set()
     wait_until(run, lambda state: idle(state) and state["history"])
-    press = game.steps.index(AGENT_PRESS)
+    press = game.steps.index(ACTOR_PRESS)
     assert (1, ()) in game.steps[:press] and (1, ()) not in game.steps[press:]
 
 

@@ -20,7 +20,7 @@ def write_result(command, ended="stop"):
            "actions": 1, "seconds": 2.0}
     (output / "results.json").write_text(json.dumps([row]))
     (folder / "turns.jsonl").write_text(
-        json.dumps({"event": "action", "source": "agent", "model_ms": 100}) + "\n"
+        json.dumps({"event": "action", "source": "actor", "model_ms": 100}) + "\n"
         if ended != "model_error"
         else json.dumps({"event": "model_error"}) + "\n")
 

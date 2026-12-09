@@ -1,4 +1,4 @@
-"""Agent that interacts with the game to complete the given task."""
+"""Actor that interacts with the game to complete the given task."""
 
 from __future__ import annotations
 
@@ -18,14 +18,14 @@ if TYPE_CHECKING:
 
 
 class Session(Protocol):
-    """The game as the agent sees it: GameplaySession, or RealtimeSession around one."""
+    """The game as the actor sees it: GameplaySession, or RealtimeSession around one."""
 
     def observe(self) -> Observation: ...
 
     def apply(self, action: GameAction) -> Transition: ...
 
 
-class Agent:
+class Actor:
     """Choose and apply game actions with a model, short-term memory and knowledge."""
 
     def __init__(self, model: Model, knowledge: Knowledge | None = None) -> None:
@@ -101,7 +101,7 @@ class Agent:
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action and note."""
         if not self._memory.task:
-            raise ValueError("give the agent a task before it acts")
+            raise ValueError("give the actor a task before it acts")
         observation = session.observe()
         context = self._memory.context(self._knowledge.text(), observation.game_state)
         try:

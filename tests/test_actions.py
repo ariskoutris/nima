@@ -28,7 +28,7 @@ def test_names_round_trip_serialize_and_have_descriptions():
     assert to_json(Wait()) == {"type": "wait"}
 
 
-def test_agent_presses_only_the_d_pad_a_and_b():
+def test_actor_presses_only_the_d_pad_a_and_b():
     buttons = {action.button for action in GAME_ACTIONS.values() if isinstance(action, Press)}
     assert buttons == {"UP", "DOWN", "LEFT", "RIGHT", "A", "B"}
 

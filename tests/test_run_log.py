@@ -7,7 +7,7 @@ import pytest
 from fakes import ScriptedModel, rows, start, votes
 
 from nima.actions import Press
-from nima.agent import Agent
+from nima.actor import Actor
 from nima.knowledge import Knowledge
 from nima.review import Finding, Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
@@ -24,9 +24,9 @@ def model_calls(tmp_path):
 
 def setup(tmp_path, model, knowledge=""):
     log = RunLog(tmp_path / "run", model, {"kind": "test"}, Knowledge(knowledge))
-    agent = Agent(log.model, Knowledge(knowledge))
-    agent.set_task("Find exit")
-    return log, agent, start(tmp_path / "run")
+    actor = Actor(log.model, Knowledge(knowledge))
+    actor.set_task("Find exit")
+    return log, actor, start(tmp_path / "run")
 
 
 def test_config_snapshots_knowledge(tmp_path):
@@ -40,10 +40,10 @@ def test_config_snapshots_knowledge(tmp_path):
 
 
 def test_turn_rows_carry_the_task_and_action(tmp_path):
-    log, agent, session = setup(tmp_path, ScriptedModel(), "Use the map.")
-    log.record_turn(*agent.act(session))
+    log, actor, session = setup(tmp_path, ScriptedModel(), "Use the map.")
+    log.record_turn(*actor.act(session))
     [action] = turns(tmp_path)
-    assert action["event"] == "action" and action["source"] == "agent"
+    assert action["event"] == "action" and action["source"] == "actor"
     assert action["turn"] == 1 and action["model_ms"] >= 0
     assert action["task"] == "Find exit" and "knowledge" not in action
     assert action["action"] == {"type": "press", "button": "A"}
@@ -59,9 +59,9 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
                 "usage": {"prompt_tokens": 900, "completion_tokens": 60,
                           "completion_tokens_details": {"reasoning_tokens": 20}}}
     model.last_response = response
-    log, agent, session = setup(tmp_path, model)
-    log.record_turn(*agent.act(session))
-    log.record_turn(*agent.act(session))
+    log, actor, session = setup(tmp_path, model)
+    log.record_turn(*actor.act(session))
+    log.record_turn(*actor.act(session))
     first, second = model_calls(tmp_path)
     assert [first["turn"], second["turn"]] == [1, 2]
     assert second["ms"] >= 0 and second["response"] == response
@@ -78,12 +78,12 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
         "progress": None, "previous_task": None}
 
 
-def test_agent_rows_carry_the_model_reasoning(tmp_path):
+def test_actor_rows_carry_the_model_reasoning(tmp_path):
     model = ScriptedModel(reasoning="Door ahead.",
                           notes=["Done: Kecleon in Pokémon Square sells X-Ray Specs."])
-    log, agent, session = setup(tmp_path, model)
-    log.record_turn(*agent.act(session))
-    log.record_manual(Press("B"), agent.manual(session, Press("B")))
+    log, actor, session = setup(tmp_path, model)
+    log.record_turn(*actor.act(session))
+    log.record_manual(Press("B"), actor.manual(session, Press("B")))
     action, manual = turns(tmp_path)
     assert action["reasoning"] == "Door ahead."
     assert action["note"] == "Done: Kecleon in Pokémon Square sells X-Ray Specs."
@@ -93,10 +93,10 @@ def test_agent_rows_carry_the_model_reasoning(tmp_path):
 
 def test_stop_and_model_error_rows(tmp_path):
     model = ScriptedModel(stop=votes(True), outcome="stuck", reasoning="Blocked by a wall.")
-    log, agent, session = setup(tmp_path, model)
-    log.record_turn(*agent.act(session))
+    log, actor, session = setup(tmp_path, model)
+    log.record_turn(*actor.act(session))
     model.error = RuntimeError("down")
-    error, _ = agent.act(session)
+    error, _ = actor.act(session)
     log.record_model_error(error)
     stop, error_row = turns(tmp_path)
     assert [stop["event"], error_row["event"]] == ["stop", "model_error"]
@@ -109,16 +109,16 @@ def test_stop_and_model_error_rows(tmp_path):
 
 
 def test_a_game_action_without_its_transition_is_rejected(tmp_path):
-    log, agent, session = setup(tmp_path, ScriptedModel())
-    turn, _ = agent.act(session)
+    log, actor, session = setup(tmp_path, ScriptedModel())
+    turn, _ = actor.act(session)
     with pytest.raises(ValueError, match="transition"):
         log.record_turn(turn, None)
 
 
 def test_recent_rows_are_newest_first_capped_and_cleared_by_reset(tmp_path):
-    log, agent, session = setup(tmp_path, ScriptedModel())
+    log, actor, session = setup(tmp_path, ScriptedModel())
     for _ in range(RECENT_ROWS + 2):
-        log.record_manual(Press("B"), agent.manual(session, Press("B")))
+        log.record_manual(Press("B"), actor.manual(session, Press("B")))
     recent = log.recent()
     assert len(recent) == 50
     assert recent[0]["action_number"] == RECENT_ROWS + 2
@@ -129,9 +129,9 @@ def test_recent_rows_are_newest_first_capped_and_cleared_by_reset(tmp_path):
 
 
 def test_rows_carry_the_attempt_they_belong_to(tmp_path):
-    log, agent, session = setup(tmp_path, ScriptedModel())
+    log, actor, session = setup(tmp_path, ScriptedModel())
     log.record_attempt_start(3, "Find exit")
-    log.record_turn(*agent.act(session))
+    log.record_turn(*actor.act(session))
     log.record_attempt_end("limit", None, 1, 1, "frames/000001.png")
     log.record_reset("frames/000002.png")
     start, turn, end, reset = turns(tmp_path)
@@ -153,9 +153,9 @@ def test_an_attempt_cannot_start_while_one_is_open_or_reuse_its_number(tmp_path)
 
 
 def test_feed_ids_distinguish_stops_from_actions_at_the_same_observation(tmp_path):
-    log, agent, session = setup(tmp_path, ScriptedModel(stop=votes(True, True, False)))
+    log, actor, session = setup(tmp_path, ScriptedModel(stop=votes(True, True, False)))
     for _ in range(3):
-        log.record_turn(*agent.act(session))
+        log.record_turn(*actor.act(session))
     recent = log.recent()
     assert [row["id"] for row in recent] == [3, 2, 1]
     assert [row["event"] for row in recent] == ["action", "stop", "stop"]

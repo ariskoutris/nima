@@ -7,7 +7,7 @@ from fakes import ScriptedModel, press
 
 from emulator import GbaEmulator
 from nima.actions import Press, Stop
-from nima.agent import Agent
+from nima.actor import Actor
 from nima.benchmark import CHECKPOINTS, CORE, ROM, WIGGLYTUFF
 from nima.ram_state import (
     DUNGEON,
@@ -204,7 +204,7 @@ def test_dungeon_menu_is_ready_in_the_action_result(tmp_path):
         assert not ram.menu_open()
 
 
-def test_agent_plans_only_after_text_finishes(tmp_path):
+def test_actor_plans_only_after_text_finishes(tmp_path):
     paths = (ROM, CORE, CHECKPOINTS / "face-npc.ss0")
     if not all(path.is_file() for path in paths):
         pytest.skip("local ROM, core, and checkpoint required")
@@ -221,13 +221,13 @@ def test_agent_plans_only_after_text_finishes(tmp_path):
             return True
 
         model = ScriptedModel(stop=stop)
-        agent = Agent(model)
-        agent.set_task("Read Granbull's line")
-        assert isinstance(agent.act(session)[0].action, Stop)
+        actor = Actor(model)
+        actor.set_task("Read Granbull's line")
+        assert isinstance(actor.act(session)[0].action, Stop)
         assert session.action_count == 1
 
 
-def test_agent_waits_before_each_lombre_dialogue_turn(tmp_path):
+def test_actor_waits_before_each_lombre_dialogue_turn(tmp_path):
     paths = (ROM, CORE, CHECKPOINTS / "face-lombre.ss0")
     if not all(path.is_file() for path in paths):
         pytest.skip("local ROM, core, and checkpoint required")
@@ -244,11 +244,11 @@ def test_agent_waits_before_each_lombre_dialogue_turn(tmp_path):
             return state.mode == "field" and session.action_count > 0
 
         model = ScriptedModel(["A"], stop)
-        agent = Agent(model)
-        agent.set_task("Finish talking to Lombre")
+        actor = Actor(model)
+        actor.set_task("Finish talking to Lombre")
         for _ in range(9):
-            assert agent.act(session)[0].action == Press("A")
-        assert isinstance(agent.act(session)[0].action, Stop)
+            assert actor.act(session)[0].action == Press("A")
+        assert isinstance(actor.act(session)[0].action, Stop)
         assert session.action_count == 9
 
 

@@ -159,7 +159,7 @@ def perform(game: GbaEmulator, action: GameAction, hold_ticks: int,
 
 
 class GameplaySession:
-    """Run the emulator for the agent and save every captured frame as a screenshot."""
+    """Run the emulator for the actor and save every captured frame as a screenshot."""
 
     def __init__(self, emulator: GbaEmulator, output: Path,
                  hold_ticks: int = HOLD_TICKS, release_ticks: int = RELEASE_TICKS):
@@ -296,7 +296,7 @@ class GameplaySession:
         it is now.
 
         The press was chosen for the last observation's screen. Sent into a window that
-        appeared since, it would act on a screen the agent never saw. A wait sends no input,
+        appeared since, it would act on a screen the actor never saw. A wait sends no input,
         so it is always applied.
         """
         if not isinstance(action, Press) or self._window() == self._observed_window:

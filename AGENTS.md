@@ -14,19 +14,19 @@ experiments and deletion over backwards compatibility.
 - Don't start benchmarks, probes or model runs unless asked; give the command instead.
 
 ## Architecture
-- The agent observes the game through frames plus limited RAM-derived game state information
+- The actor observes the game through frames plus limited RAM-derived game state information
   from the session, and acts only through actions.
 - `GameplaySession` is the only code that interacts with the game: it executes inputs, captures
   observations and is the only reader of RAM (`session.ram_state()`).
 - The session also uses RAM to time captures. It waits until text finishes
   printing and returns menu frames with the cursor visible. It never skips cutscenes or advances
-  dialogue; the agent chooses WAIT.
+  dialogue; the actor chooses WAIT.
 - The game runs in real time while the model decides. When the window a press would reach (the
   game's mode and its open menu or textbox) changes before the press arrives, the session
   doesn't send it: the turn records it as not sent, it spends none of the attempt's limit (up to a limit's worth of them), and
   the next turn sees the new screen. A wait is always applied.
 - Full RAM state from the session goes to the operator (live view) and to `benchmark.py` for
-  grading; the agent and its model get only the limited RAM-derived game state information.
+  grading; the actor and its model get only the limited RAM-derived game state information.
 - Game handling covers a kind of behaviour (all text boxes, all menus), never one screen or game
   state; don't write a handler per case. Name measured timings as constants and say in a comment
   what was measured.
@@ -44,18 +44,18 @@ experiments and deletion over backwards compatibility.
 - Back claims with evidence ("measured on the shop menu and Pokémon list"), not "guaranteed".
 
 ## Object design
-- Give each module and class one responsibility: the agent decides, short-term memory keeps the task's turns, notes and progress (`memory.py`), the session drives the emulator, `attempt.py` executes turns, attempts and tasks with their reviews, runners own logging and run output, the live server coordinates operator input, `chat.py` sends model requests. Call another object's public methods instead of reaching into its state.
+- Give each module and class one responsibility: the actor decides each action, short-term memory keeps the task's turns, notes and progress (`memory.py`), the session drives the emulator, `attempt.py` executes turns, attempts and tasks with their reviews, runners own logging and run output, the live server coordinates operator input, `chat.py` sends model requests. Call another object's public methods instead of reaching into its state.
 - Add a Protocol only at a seam with two or more real implementations (e.g. the chat model plus scripted test models). For a single implementation, use the concrete class; no ABCs, factories or registries.
 - Compose objects instead of inheriting. To share code, write a module-level function, not a base class.
 - Use `@dataclass(frozen=True)` for values passed between components. Only the owning class mutates its state.
 - Model closed sets as type unions dispatched with `match`, so adding a variant means one new dataclass plus one case.
 - Implement the full protocol in every implementation, including test doubles.
 - Fail loudly: raise on invalid input or model output and convert exceptions to an error result in one place. Never substitute a silent default.
-- Keep side effects at the edges: the model call sees only the context and frame and never touches the game; the agent applies the action after it returns, and runners own files and logs.
+- Keep side effects at the edges: the model call sees only the context and frame and never touches the game; the actor applies the action after it returns, and runners own files and logs.
 
 ## Names
 One term per concept in code, prompts, log fields, flags and docs:
-- task: what the agent is currently pursuing; the model ends it by choosing the action `Stop`.
+- task: what the actor is currently pursuing; the model ends it by choosing the action `Stop`.
 - task list: a tree of tasks rooted at "beat the game". A task's children are prerequisites that
   must be completed first (e.g. level up before a boss). The agent maintains it because what to
   attempt next isn't always clear. The design is pending; this core idea is fixed.
@@ -83,7 +83,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   on later turns of the task in place of the notes and turns it covers; the next review gets it
   with only the turns since and rewrites it whole. It is cleared when the task changes.
 - verdict: the review's judgement of the task, complete or incomplete. It is complete only when
-  evidence from the turns or the progress shows every part done; the agent's claim is not
+  evidence from the turns or the progress shows every part done; the actor's claim is not
   evidence.
 - finding: a standalone fact about the game that stays true on another visit, recorded by the
   review of a task's turns, with a kind (dialogue, location, mechanic or other), where it applies
@@ -112,10 +112,12 @@ One term per concept in code, prompts, log fields, flags and docs:
 - retraction: a review's judgement, with evidence, that an entry it was shown is contradicted
   by its turns (`knowledge.Retraction`), tagged like an entry. The entry keeps its number and
   its row, and the model and later reviews no longer see it.
-- model: what the agent calls each turn for an action and its reasoning (`Model`, `ChatModel`),
+- actor: the part of the agent that plays the current task, one action per turn (`Actor`).
+  "agent" names the whole system.
+- model: what the actor calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
 - tool: a function a model may call during a request to see more before it answers, such as
-  the review's screenshots (`Tool`, `tools.ask`). The agent has none; its actions are the closed
+  the review's screenshots (`Tool`, `tools.ask`). The actor has none; its actions are the closed
   set.
 - context: what the model acts on each turn besides the current frame: the task, knowledge,
   RAM-derived game state and short-term memory (`memory.Context`).
@@ -123,10 +125,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   (`session.GameState`). A saved emulator state is a save state.
 - frame: an image in memory. screenshot: its saved PNG. tick: one emulated GBA frame; counts
   and durations of them are ticks, never frames.
-- attempt: the agent playing a task in real time from wherever the game is, until it stops,
+- attempt: the actor playing a task in real time from wherever the game is, until it stops,
   reaches its limit or its model fails (`attempt.play_attempt`). Each has a number, unique within
   its run directory, which its log rows carry. limit: an attempt's action budget. The runner
-  records how an attempt ended (stop, limit or model error); the agent is never told its limit.
+  records how an attempt ended (stop, limit or model error); the actor is never told its limit.
 - hand-off: an attempt in `attempt.play_task` with the review of the task after it
   (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
   Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory and

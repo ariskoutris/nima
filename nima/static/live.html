@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>nima · Live agent</title>
+  <title>nima · Live</title>
   <style>
 
     :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #101827; color: #f0eddb; --line: #485774; --muted: #b0bdd0; --accent: #f4ce79; }
@@ -137,15 +137,15 @@
     </header>
     <main class="layout">
       <div class="thought">
-        <div class="view-nav" role="tablist" aria-label="Agent view">
+        <div class="view-nav" role="tablist" aria-label="Actor view">
           <button id="live-tab" class="view-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" tabindex="0">Turns</button>
           <button id="notes-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="notes-view" tabindex="-1">Notes <span id="notes-count">0</span></button>
         </div>
         <section id="live-view" class="live-feed" role="tabpanel" aria-labelledby="live-tab" tabindex="0">
           <div class="card-head turn-feed-head"><h2>Turn feed</h2><span id="turn-count" class="muted">No turns yet</span></div>
           <div id="turn-feed" class="turn-feed" role="region" aria-label="Recent turns, oldest first" tabindex="0">
-            <p id="feed-empty" class="reasoning-empty">Ready for the next move.<br>Start the agent to see its turns here.</p>
-            <div id="turn-messages" role="log" aria-label="Agent turns" aria-live="off"></div>
+            <p id="feed-empty" class="reasoning-empty">Ready for the next move.<br>Start the actor to see its turns here.</p>
+            <div id="turn-messages" role="log" aria-label="Actor turns" aria-live="off"></div>
           </div>
           <div class="feed-foot">
             <div id="thinking-line" class="thinking-line" role="status" hidden><span class="spinner" aria-hidden="true"></span>Thinking about the next action…</div>
@@ -164,7 +164,7 @@
           <div id="screen-activity" class="screen-activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span><strong id="activity-title"></strong><small id="activity-detail"></small></span></div>
           <div class="screen-foot"><span>Latest game view</span><span id="screen-state">Connecting…</span></div>
         </section>
-        <section class="controls" aria-label="Agent controls">
+        <section class="controls" aria-label="Actor controls">
           <form id="control-form">
             <label for="task">Current task</label>
             <textarea id="task" maxlength="1000" placeholder="e.g. Leave the base and reach the next rescue mission"></textarea>
@@ -177,7 +177,7 @@
               <input id="state-file" type="file" accept=".state,.ss0" hidden>
             </div>
           </form>
-          <details class="manual"><summary>Manual controls</summary><p class="hint">Sending a move pauses the agent</p><div class="pad" id="pad"></div></details>
+          <details class="manual"><summary>Manual controls</summary><p class="hint">Sending a move pauses the actor</p><div class="pad" id="pad"></div></details>
           <div id="feedback" class="feedback" role="status"></div>
         </section>
       </div>
@@ -280,7 +280,7 @@
         taskDirty = false;
         render(state);
         const sent = {manual: `${action} sent`, pause: state.status === 'thinking' ? 'Pausing after this turn…' : 'Paused',
-                      turn: 'One turn queued', start: 'Agent running', reset: 'Resetting game…'};
+                      turn: 'One turn queued', start: 'Actor running', reset: 'Resetting game…'};
         say(sent[command] ?? 'Task saved', GOOD);
       } catch (error) {
         say(error.message, BAD);
@@ -306,7 +306,7 @@
       $('run-button').textContent = state.running ? 'Pause' : state.status === 'thinking' ? 'Pausing…' : 'Resume';
       $('screen-state').textContent = state.status === 'thinking' ? 'Game running while the model responds' :
         state.status === 'paused' ? 'Paused' : state.status === 'error' ? 'Needs attention' :
-        state.status === 'running' ? 'Agent running' : activity?.[0] || '';
+        state.status === 'running' ? 'Actor running' : activity?.[0] || '';
       $('output').textContent = `Model: ${state.model} · Session: ${state.output}`;
       if (!$('pad').childElementCount) {
         for (const action of state.actions) {
@@ -361,7 +361,7 @@
       message.dataset.id = String(item.id);
       const header = element('div', undefined, 'card-head');
       header.append(element('h3', `Turn #${item.id}`),
-        element('span', `${item.source === 'manual' ? 'Manual' : 'Agent'} · ${item.model_ms} ms${item.event === 'stop' ? '' : ` · tick ${item.tick_before}`}`, 'muted'));
+        element('span', `${item.source === 'manual' ? 'Manual' : 'Actor'} · ${item.model_ms} ms${item.event === 'stop' ? '' : ` · tick ${item.tick_before}`}`, 'muted'));
       const action = element('div', undefined, 'action-strip');
       action.append(element('span', 'Action', 'eyebrow'),
         element('span', item.event === 'stop' ? `STOP · ${item.outcome.toUpperCase()}` : actionName(item.action) + (item.sent === false ? ' · not sent' : ''), `choice ${item.source === 'manual' ? 'manual-choice' : ''}`));
@@ -401,7 +401,7 @@
       $('notes-count').textContent = String(notes.length);
       $('notes').replaceChildren(notes.length
         ? list(notes, note => [note])
-        : element('div', 'Notes the agent keeps during the task will appear here.', 'muted'));
+        : element('div', 'Notes the actor keeps during the task will appear here.', 'muted'));
       $('findings').replaceChildren(findings.length
         ? list(findings, finding => [element('span', `(${finding.kind}) `, 'entry-label'),
             finding.where ? `${finding.text} [${finding.where}]` : finding.text])

@@ -154,7 +154,7 @@ def test_the_task_keeps_its_turns_for_the_review(memory):
     assert memory.turns == () and len(memory.entries) == 1
 
 
-def test_turn_holds_what_the_agent_produced_and_whether_its_action_was_sent():
+def test_turn_holds_what_the_actor_produced_and_whether_its_action_was_sent():
     assert {field.name for field in fields(Turn)} == {
         "observation", "context", "action", "reasoning", "note", "sent"}
 

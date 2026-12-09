@@ -12,7 +12,7 @@ from pathlib import Path
 
 from emulator import GbaEmulator
 from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
-from nima.agent import Agent
+from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
 from nima.chat import read_settings
 from nima.knowledge import Knowledge, Learned, read_learned
@@ -42,7 +42,7 @@ STORED = 100
 
 @dataclass(frozen=True)
 class Case:
-    """A task given to the agent, its start checkpoint and grader criterion."""
+    """A task given to the actor, its start checkpoint and grader criterion."""
 
     id: str
     start: str
@@ -128,7 +128,7 @@ def sha256(path: Path) -> str:
 
 
 class Grader:
-    """Judge one case's criterion from general game facts, independently of the agent."""
+    """Judge one case's criterion from general game facts, independently of the actor."""
 
     def __init__(self, case: Case, initial: RamState, heard: frozenset[int] = frozenset()) -> None:
         """``heard`` holds the species heard before the case began, in a chain. A task may be
@@ -265,7 +265,7 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
              learned: tuple[Learned, ...] = ()) -> dict:
-    """Play the case as a normal task and grade it across all attempts. The agent starts with
+    """Play the case as a normal task and grade it across all attempts. The actor starts with
     ``learned`` and learns from the case's reviews only."""
     known = Knowledge(knowledge, learned)
     output.mkdir(parents=True, exist_ok=False)
@@ -275,12 +275,12 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
                  known)
-    agent = Agent(log.model, known)
+    actor = Actor(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     initial = session.ram_state()
     reach = Reach(case, Grader(case, initial), session)
-    played = play_task(agent, session, log, reviewer, case.task, itertools.count(1),
+    played = play_task(actor, session, log, reviewer, case.task, itertools.count(1),
                        between_turns=reach)
     hand_off = played.hand_offs[-1]
     attempt, reviewed = hand_off.attempt, hand_off.review
@@ -332,7 +332,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
                  known)
-    agent = Agent(log.model, known)
+    actor = Actor(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoints[chain.start])
     numbers = itertools.count(1)
@@ -349,7 +349,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             report_chain(results, output)
             break
         reach = Reach(case, grader, session)
-        played = play_task(agent, session, log, reviewer, case.task, numbers,
+        played = play_task(actor, session, log, reviewer, case.task, numbers,
                            between_turns=reach)
         heard |= grader.spoke
         reached, done = reach.turn is not None, played.status == "done"

@@ -1,4 +1,4 @@
-"""Short-term memory of the agent's current task and recent turns."""
+"""Short-term memory of the actor's current task and recent turns."""
 
 from __future__ import annotations
 

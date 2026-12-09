@@ -60,7 +60,7 @@ function page() {
 function state() {
   return {status: 'thinking', running: true, game_state: {}, model: 'sample', output: 'sample',
     task: 'Explore', actions: ['A'], notes: ['Found: Exit'], findings: [], reset_count: 0,
-    history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'agent',
+    history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'actor',
       reasoning: '<b>Reasoning stays plain text</b>', task: 'Explore', model_ms: 10, tick_before: 20}]};
 }
 
@@ -192,7 +192,7 @@ test('trimming while Notes is open preserves the same surviving message on retur
 test('Stop turns append with their outcome, reasoning, and original observation', () => {
   const {nodes, render} = page();
   const stop = {event: 'stop', id: 2, outcome: 'stuck', reasoning: 'The exit is blocked.',
-    source: 'agent', task: 'Explore', model_ms: 50, screenshot: 'frames/000007.png'};
+    source: 'actor', task: 'Explore', model_ms: 50, screenshot: 'frames/000007.png'};
   render(state());
   const first = nodes['turn-messages'].children[0];
   render({...state(), history: [stop, ...state().history]});

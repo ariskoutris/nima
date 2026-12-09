@@ -1,4 +1,4 @@
-"""The agent's action space."""
+"""The actor's action space."""
 
 from __future__ import annotations
 

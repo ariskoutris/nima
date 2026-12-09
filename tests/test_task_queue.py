@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fakes import Dungeon, Game, ScriptedModel, ScriptedReviewer, rows, votes
 
-from nima.agent import Agent
+from nima.actor import Actor
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
 from nima.knowledge import Entry
 from nima.memory import Progress, ReviewInput
@@ -23,13 +23,13 @@ def setup(tmp_path, model, game=None):
     game = game or Game()
     log = RunLog(tmp_path / "run", model, {"kind": "test"})
     session = GameplaySession(game, tmp_path / "run")
-    return game, log, Agent(log.model), session
+    return game, log, Actor(log.model), session
 
 
 def play(tmp_path, model, reviewer, limit=2, game=None):
-    game, log, agent, session = setup(tmp_path, model, game)
-    result = play_task(agent, session, log, reviewer, "Find exit", itertools.count(1), limit)
-    return result, agent
+    game, log, actor, session = setup(tmp_path, model, game)
+    result = play_task(actor, session, log, reviewer, "Find exit", itertools.count(1), limit)
+    return result, actor
 
 
 def logged(tmp_path):
@@ -63,7 +63,7 @@ def test_next_step_caps_an_incomplete_task_at_one_attempt():
 
 def test_a_task_at_its_limit_resumes_with_its_memory_and_progress_in_place_of_notes(tmp_path):
     model = ScriptedModel(["A"], notes=["Found: the exit is north."])
-    result, agent = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete"]))
+    result, actor = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete"]))
     assert result.status == "done"
     assert [hand_off.attempt.number for hand_off in result.hand_offs] == [1, 2]
     _, context, _ = model.calls[2]  # the first turn of attempt 2
@@ -107,7 +107,7 @@ def test_a_first_turn_model_error_produces_one_hand_off(tmp_path: Path) -> None:
 def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
-    game, log, agent, session = setup(tmp_path, model)
+    game, log, actor, session = setup(tmp_path, model)
     numbers = itertools.count(1)
     original = model.call
 
@@ -117,7 +117,7 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
         return original(context, frame)
 
     model.call = failing
-    result = play_task(agent, session, log, reviewer, "Find exit", numbers, 2)
+    result = play_task(actor, session, log, reviewer, "Find exit", numbers, 2)
     assert result.status == "error"
     assert [len(input.turns) for input in reviewer.reviews] == [2, 1]
     assert result.hand_offs[-1].review.verdict == "complete"
@@ -143,8 +143,8 @@ def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
 
 def test_reviews_record_the_attempt_they_follow(tmp_path: Path) -> None:
     reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
-    _, log, agent, session = setup(tmp_path, ScriptedModel(["A"]))
-    play_task(agent, session, log, reviewer, "Find exit", iter([4, 9]), limit=2)
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
+    play_task(actor, session, log, reviewer, "Find exit", iter([4, 9]), limit=2)
     assert [row["attempt"] for row in logged(tmp_path) if row["event"] == "review"] == [4, 9]
 
 
@@ -156,12 +156,12 @@ def test_a_failed_review_ends_the_task(tmp_path):
 
 def test_a_failed_review_records_the_error_and_keeps_its_turns(tmp_path: Path) -> None:
     reviewer = ScriptedReviewer(error=RuntimeError("down"))
-    result, agent = play(tmp_path, ScriptedModel(), reviewer)
+    result, actor = play(tmp_path, ScriptedModel(), reviewer)
     [hand_off] = result.hand_offs
     assert hand_off.review == ReviewError("RuntimeError: down")
     [input] = reviewer.reviews
     assert len(input.turns) == 2
-    assert agent.turns == input.turns
+    assert actor.turns == input.turns
 
 
 def test_the_game_is_halted_during_the_review(tmp_path):
@@ -223,14 +223,14 @@ def test_reset_removes_the_previous_task_from_the_next_review_and_context(
 ) -> None:
     model = ScriptedModel(stop=votes(True, True))
     reviewer = ScriptedReviewer()
-    _, log, agent, session = setup(tmp_path, model)
+    _, log, actor, session = setup(tmp_path, model)
     numbers = itertools.count(1)
 
-    assert play_task(agent, session, log, reviewer, "Find exit", numbers).status == "done"
-    assert agent.progress == Progress("Find exit", "complete", "Scripted summary.",
+    assert play_task(actor, session, log, reviewer, "Find exit", numbers).status == "done"
+    assert actor.progress == Progress("Find exit", "complete", "Scripted summary.",
                                       "Scripted evidence.")
-    agent.reset()
-    assert play_task(agent, session, log, reviewer, "Talk to Granbull", numbers).status == "done"
+    actor.reset()
+    assert play_task(actor, session, log, reviewer, "Talk to Granbull", numbers).status == "done"
 
     _, context, _ = model.calls[1]
     assert context.task == "Talk to Granbull"
@@ -342,14 +342,14 @@ class SlowModel(ScriptedModel):
 
 def test_a_press_the_session_did_not_send_spends_none_of_the_limit(tmp_path):
     # The menu opens while the first reply is awaited, so that press is not sent.
-    game, log, agent, session = setup(tmp_path, SlowModel(["UP"]), Dungeon(menu_from=1,
+    game, log, actor, session = setup(tmp_path, SlowModel(["UP"]), Dungeon(menu_from=1,
                                                                            menu_until=10**6))
-    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=2)
+    attempt = play_attempt(actor, session, log, number=1, task="Find exit", limit=2)
     assert (attempt.turns, attempt.actions) == (3, 2)
     assert [row["sent"] for row in rows(tmp_path / "run/turns.jsonl")
             if row["event"] == "action"] == [False, True, True]
     assert [buttons for _, buttons in game.steps if buttons] == [("UP",), ("UP",)]
-    first = agent.memory[0]
+    first = actor.memory[0]
     assert not first.sent
 
 
@@ -381,7 +381,7 @@ class MenuChangingModel(ScriptedModel):
 
 def test_unsent_presses_beyond_the_limit_spend_it(tmp_path):
     dungeon = ChangingMenu()
-    game, log, agent, session = setup(tmp_path, MenuChangingModel(["UP"], dungeon), dungeon)
-    attempt = play_attempt(agent, session, log, number=1, task="Find exit", limit=2)
+    game, log, actor, session = setup(tmp_path, MenuChangingModel(["UP"], dungeon), dungeon)
+    attempt = play_attempt(actor, session, log, number=1, task="Find exit", limit=2)
     assert attempt.ended == "limit" and (attempt.turns, attempt.actions) == (4, 2)
     assert not any(buttons for _, buttons in game.steps)
