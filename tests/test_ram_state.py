@@ -180,6 +180,30 @@ def test_menu_observation_shows_blinking_cursor_without_an_action(tmp_path):
                 assert (session.output / session.last_observation.screenshot).is_file()
 
 
+def test_dungeon_menu_is_ready_in_the_action_result(tmp_path):
+    paths = (ROM, CORE, CHECKPOINTS / "normal-maze.ss0")
+    if not all(path.is_file() for path in paths):
+        pytest.skip("local ROM, core, and checkpoint required")
+
+    with GbaEmulator(ROM, CORE) as game:
+        session = GameplaySession(game, tmp_path)
+        session.load(read_ss0(paths[-1]))
+        ram = GameRam(game)
+
+        menu = session.apply(Press("B"))
+        assert ram.menu_open() and ram.menu_cursor_shown()
+        assert session.observe() == menu.after
+
+        items = session.apply(Press("A"))
+        assert ram.menu_open() and ram.menu_cursor_shown()
+        assert items.after.frame != menu.after.frame
+
+        session.apply(Press("B"))
+        assert ram.menu_open() and ram.menu_cursor_shown()
+        session.apply(Press("B"))
+        assert not ram.menu_open()
+
+
 def test_agent_plans_only_after_text_finishes(tmp_path):
     paths = (ROM, CORE, CHECKPOINTS / "face-npc.ss0")
     if not all(path.is_file() for path in paths):

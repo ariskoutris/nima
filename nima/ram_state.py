@@ -31,10 +31,17 @@ SPECIES_NAME_SIZE = 16  # longest name read; names end at the first zero byte
 # pmd-red names gDungeon without an address; this is the EWRAM_INIT pointer whose team slot 0
 # points at its own teamPokemonEntities, found by scanning RAM in normal-maze.ss0.
 DUNGEON = 0x0203B418  # gDungeon
+DUNGEON_WINDOW_KIND = 0x0202EDD0  # gUnknown_202EDD0, set by the dungeon window renderer
+# The renderer uses these kinds for menu windows, including custom windows drawn by
+# DungeonShowWindows.
+DUNGEON_MENU_WINDOWS = frozenset({6, 7, 8, 9, 10})
 TEAM_POKEMON, TEAM_SIZE = 0x1357C, 4  # Dungeon.teamPokemon
 ENTITY_MONSTER = 1
 ENTITY_POSITION, ENTITY_INFO = 0x4, 0x70  # Entity.pos (tiles), Entity.axObj.info.monster
 INFO_IS_LEADER, INFO_DIRECTION = 0x7, 0x46  # EntityInfo.isTeamLeader, .action.direction
+# EntityInfo.action.action: set from the leader's input until the game takes input again,
+# after the step, the other Pokémon's turns and the turn's battle messages.
+INFO_ACTION = 0x44
 # enum Direction. The cardinal values were measured on square.ss0 and normal-maze.ss0 by
 # walking each way; the diagonals follow the enum order. The game masks direction bytes
 # with DIRECTION_MASK because higher bits can carry flags.
@@ -143,6 +150,11 @@ class GameRam:
     def text_printing(self) -> bool:
         return self.textbox_type() in (1, 4) and self._value(TEXT_PHASE, "<I") == 1
 
+    def leader_acting(self) -> bool:
+        """Return whether the dungeon turn the leader started is still playing out."""
+        leader = self._dungeon_leader()
+        return leader is not None and self._value(leader[1] + INFO_ACTION, "<H") != 0
+
     def textbox_text(self) -> str:
         """Return the open textbox's whole page, complete even while it prints; "" when closed."""
         if self.textbox_type() in (None, 0):
@@ -198,6 +210,13 @@ class GameRam:
             if tile & OAM_TILE_MASK == CURSOR_TILE and y & OAM_Y_MASK < SCREEN_HEIGHT:
                 return True
         return False
+
+    def menu_open(self) -> bool:
+        """Return whether the current window can contain a menu cursor."""
+        mode = self.mode()
+        if mode == "dungeon":
+            return self._value(DUNGEON_WINDOW_KIND, "<I") in DUNGEON_MENU_WINDOWS
+        return mode == "menu"
 
     def ground_characters(self) -> tuple[GroundCharacter, ...]:
         """Return the characters loaded on the ground map besides the leader; () elsewhere."""

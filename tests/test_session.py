@@ -10,7 +10,20 @@ from fakes import FRAME, Game
 
 from emulator import Frame
 from nima.actions import Press
+from nima.ram_state import (
+    DUNGEON,
+    DUNGEON_MENU_WINDOWS,
+    DUNGEON_WINDOW_KIND,
+    ENTITY_INFO,
+    ENTITY_MONSTER,
+    INFO_ACTION,
+    INFO_IS_LEADER,
+    MAIN_LOOP,
+    TEAM_POKEMON,
+)
 from nima.session import (
+    DUNGEON_MENU_RELEASE_TICKS,
+    HOLD_TICKS,
     TICK_SECONDS,
     Checkpoint,
     GameplaySession,
@@ -94,6 +107,62 @@ def test_apply_needs_an_observation_first(tmp_path):
     session = GameplaySession(Game(), tmp_path)
     with pytest.raises(RuntimeError, match="no observation yet"):
         session.apply(Press("A"))
+
+
+class Dungeon(Game):
+    """A dungeon whose leader acts until ``acting_until`` and whose menu stays open until
+    ``menu_until``, in ticks since the start."""
+
+    DUNGEON, LEADER, INFO = 0x02000000, 0x02020000, 0x02020100
+
+    def __init__(self, acting_until: int = 0, menu_until: int = 0) -> None:
+        super().__init__()
+        self.acting_until, self.menu_until = acting_until, menu_until
+
+    def ticks(self) -> int:
+        return sum(count for count, _ in self.steps)
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        ticks = self.ticks()
+        values = {
+            MAIN_LOOP: 1,
+            DUNGEON: self.DUNGEON,
+            self.DUNGEON + TEAM_POKEMON: self.LEADER,
+            self.LEADER: ENTITY_MONSTER,
+            self.LEADER + ENTITY_INFO: self.INFO,
+            self.INFO + INFO_IS_LEADER: 1,
+            self.INFO + INFO_ACTION: 2 if 0 < ticks < self.acting_until else 0,
+            DUNGEON_WINDOW_KIND: min(DUNGEON_MENU_WINDOWS) if ticks < self.menu_until else 0,
+        }
+        return values.get(address, 0).to_bytes(size, "little")
+
+
+def test_dungeon_capture_waits_until_the_leader_can_act_again(tmp_path: Path) -> None:
+    # The enemy's reply and its battle messages come after the step itself has ended.
+    done = Frame(16, 16, b"\xff" * len(FRAME.rgba))
+
+    class Battle(Dungeon):
+        def screenshot(self) -> Frame:
+            return done if self.ticks() >= 40 else FRAME
+
+    game = Battle(acting_until=40)
+    session = GameplaySession(game, tmp_path)
+    session.observe()
+    transition = session.apply(Press("RIGHT"))
+
+    assert transition.tick_after == 40
+    assert transition.after.frame == done
+    assert session.observe() == transition.after
+    assert [buttons for _, buttons in game.steps if buttons] == [("RIGHT",)]
+
+
+def test_a_press_in_a_dungeon_menu_waits_for_the_next_window(tmp_path: Path) -> None:
+    # The menu closes during the press, as when B leaves the item list for the main menu.
+    session = GameplaySession(Dungeon(menu_until=40), tmp_path)
+    session.observe()  # gives up on the cursor, which the fake never shows, with the menu open
+    transition = session.apply(Press("B"))
+    assert transition.tick_after - transition.tick_before == (
+        HOLD_TICKS + DUNGEON_MENU_RELEASE_TICKS)
 
 
 def test_the_game_runs_at_real_speed_between_observe_and_apply(tmp_path):

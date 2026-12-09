@@ -17,7 +17,13 @@ from nima.ram_state import GameRam, RamState
 TICK_SECONDS = 1 / 60  # one tick at the GBA's refresh rate
 HOLD_TICKS = 8  # ticks each action holds its input
 RELEASE_TICKS = 4  # ticks with no input after each action
+# After release, switching between the dungeon item list and main menu took up to 15 ticks
+# to set up its window; meanwhile no menu window is recorded.
+DUNGEON_MENU_RELEASE_TICKS = 16
 TEXT_WAIT_LIMIT = 300  # most ticks spent waiting for one page of text to print
+# Near a Raticate in Normal Maze the leader could act again 17 ticks after a plain step, 191
+# after an attack with four messages and 288 after a step the Raticate answered with an attack.
+DUNGEON_TURN_WAIT_LIMIT = 600
 # Menus that follow dialogue (e.g. the shop's choices) open a few ticks after the last glyph.
 MENU_AFTER_TEXT_TICKS = 12
 # The menu cursor blinks 8 ticks on and 8 off, measured in the shop and dungeon menus; waiting
@@ -236,12 +242,11 @@ class GameplaySession:
         """
         Return the current frame and game state.
 
-        Waits for text to print fully and the blinking cursor to be visible.
+        Waits for dialogue, the leader's dungeon turn and the blinking menu cursor.
         """
         self._idle_until(lambda: not self._ram.text_printing(), TEXT_WAIT_LIMIT)
-        if self._ram.mode() == "menu":
-            self._idle_until(self._ram.menu_cursor_shown,
-                             MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS)
+        self._wait_for_leader()
+        self._wait_for_menu_cursor()
         if self._last_observation is None or self._observed_tick != self.tick:
             return self._record_observation()
         return self._last_observation
@@ -253,12 +258,27 @@ class GameplaySession:
                 return
             self.idle()
 
+    def _wait_for_menu_cursor(self) -> None:
+        if self._ram.menu_open():
+            self._idle_until(lambda: self._ram.menu_cursor_shown() or not self._ram.menu_open(),
+                             MENU_AFTER_TEXT_TICKS + CURSOR_BLINK_TICKS)
+
+    def _wait_for_leader(self) -> None:
+        self._idle_until(lambda: not self._ram.leader_acting(), DUNGEON_TURN_WAIT_LIMIT)
+
     def apply(self, action: GameAction) -> Transition:
-        """Perform ``action`` and observe the result without waiting."""
+        """Perform ``action`` and capture the result once the game takes input again."""
         before = self.last_observation
         tick_before = self.tick
-        perform(self.emulator, action, self.hold_ticks, self.release_ticks)
-        self.tick += self.hold_ticks + self.release_ticks
+        in_dungeon = self._ram.mode() == "dungeon"
+        release_ticks = self.release_ticks
+        if in_dungeon and isinstance(action, Press) and self._ram.menu_open():
+            release_ticks = max(release_ticks, DUNGEON_MENU_RELEASE_TICKS)
+        perform(self.emulator, action, self.hold_ticks, release_ticks)
+        self.tick += self.hold_ticks + release_ticks
+        if in_dungeon:
+            self._wait_for_leader()
+            self._wait_for_menu_cursor()
         after = self._record_observation()
         self.action_count += 1
         return Transition(before, after, self.image_index - 1,
