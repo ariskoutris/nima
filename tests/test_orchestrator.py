@@ -10,14 +10,17 @@ from nima.attempt import Attempt, HandOff
 from nima.chat import ChatSettings
 from nima.orchestrator import (
     Abandon,
+    Add,
     ChatOrchestrator,
     Choice,
     Cite,
     OrchestratorError,
     OrchestratorInput,
     Reopen,
+    RuleBreak,
     Stall,
     TaskList,
+    can_add,
     orchestrate,
     render,
 )
@@ -170,7 +173,7 @@ def test_the_chat_orchestrator_reads_a_choice_and_limits_ids_to_the_list(monkeyp
     choice = orchestrator.choose(OrchestratorInput(tasks.tasks, "", (), 1))
     assert choice == Choice("No money.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None, "")
     schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2]
+    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2, 3]  # 3 if one is added
     assert orchestrator.last_response is not None
 
 
@@ -207,13 +210,14 @@ def test_the_answer_schema_offers_each_update_only_for_tasks_it_applies_to(monke
     schema = sent[0]["response_format"]["json_schema"]["schema"]
     updates = {variant["properties"]["kind"]["enum"][0]: variant
                for variant in schema["properties"]["update"]["anyOf"] if "properties" in variant}
-    assert {kind: variant["properties"]["task"]["enum"] for kind, variant in updates.items()} == {
-        "stall": [2], "reopen": [1], "abandon": [1, 2]}
+    assert {kind: variant["properties"]["task"]["enum"] for kind, variant in updates.items()
+            if kind != "add"} == {"stall": [2], "reopen": [1], "abandon": [1, 2]}
+    assert updates["add"]["required"] == ["kind", "text", "reason", "cites"]
     cites = updates["stall"]["properties"]["cites"]
     assert cites["minItems"] == 1
     assert [item["properties"]["number"]["enum"] for item in cites["items"]["anyOf"]] == [
         [1, 2, 3], [4]]
-    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2]
+    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2, 3]
 
 
 def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
@@ -223,3 +227,66 @@ def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
     ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), None))
     schema = sent[0]["response_format"]["json_schema"]["schema"]
     assert schema["properties"]["update"]["anyOf"] == [{"type": "null"}]
+
+
+def add(text, cites=FIRST, next=None):
+    return Choice("Why.", Add(text, "Attempt 1 shows it.", cites), next, "")
+
+
+def test_an_added_task_is_open_top_level_and_can_be_chosen_at_once():
+    tasks = played(hand_off(1))
+    tasks.apply(add("Talk to Persian at the bank", next=3), entries=())
+    task = tasks.task(3)
+    assert (task.text, task.state, task.origin, task.cites) == (
+        "Talk to Persian at the bank", "open", "added", FIRST)
+    assert "(open: Attempt 1 shows it.; added on attempt 1): Talk to Persian" in render(
+        OrchestratorInput(tasks.tasks, "", (), 1))
+
+
+def test_an_added_task_must_be_new_and_open_added_tasks_are_limited():
+    tasks = played(hand_off(1))
+    with pytest.raises(RuleBreak, match="already in the list"):
+        tasks.check(add("buy a berry."), entries=())
+    tasks.apply(add("Talk to Persian"), entries=())
+    tasks.apply(add("Talk to Kecleon"), entries=())
+    assert not can_add(tasks.tasks)
+    with pytest.raises(RuleBreak, match="2 added tasks are already open"):
+        tasks.check(add("Talk to Gulpin"), entries=())
+
+
+def test_the_schema_drops_add_once_the_open_added_tasks_reach_the_limit(monkeypatch):
+    sent = []
+    answering(monkeypatch, {"reasoning": "x", "next": None, "guidance": "", "update": None}, sent)
+    tasks = played(hand_off(1))
+    tasks.apply(add("Talk to Persian"), entries=())
+    tasks.apply(add("Talk to Kecleon"), entries=())
+    ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), 1))
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    kinds = [variant["properties"]["kind"]["enum"][0]
+             for variant in schema["properties"]["update"]["anyOf"] if "properties" in variant]
+    assert "add" not in kinds and 5 not in schema["properties"]["next"]["anyOf"][0]["enum"]
+
+
+def test_the_chat_orchestrator_reads_an_added_task(monkeypatch):
+    answering(monkeypatch, {"reasoning": "x", "next": 3, "guidance": "", "update": {
+        "kind": "add", "text": " Talk to Persian ", "reason": "Seen.",
+        "cites": [{"kind": "attempt", "number": 1}]}}, [])
+    tasks = played(hand_off(1))
+    choice = ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), 1))
+    assert choice.update == Add("Talk to Persian", "Seen.", FIRST)
+
+
+def test_an_added_task_needs_text():
+    with pytest.raises(RuleBreak, match="needs text"):
+        played(hand_off(1)).check(add("  "), entries=())
+
+
+def test_reopening_an_added_task_may_not_exceed_the_open_added_limit():
+    tasks = played(hand_off(1))
+    tasks.apply(add("Talk to Persian", next=3), entries=())
+    tasks.record(3, hand_off(2), max_attempts=3, newest_entry=0)
+    tasks.apply(Choice("No lead.", Stall(3, "No lead.", (Cite("attempt", 2),)), None, ""), ())
+    tasks.apply(add("Talk to Kecleon"), entries=())
+    tasks.apply(add("Talk to Gulpin"), entries=())
+    with pytest.raises(RuleBreak, match="more than 2 added tasks open"):
+        tasks.check(Choice("x", Reopen(3, "x", (Cite("attempt", 2),)), None, ""), entries=())

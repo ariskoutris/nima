@@ -14,7 +14,7 @@ from fakes import (
 
 from nima.knowledge import Entry
 from nima.memory import Progress
-from nima.orchestrator import Choice, Cite, Reopen, Stall
+from nima.orchestrator import Add, Choice, Cite, Reopen, Stall
 from nima.play_tasks import play_tasks, read_tasks
 from nima.review import Contradiction, Finding
 from nima.session import Checkpoint
@@ -150,9 +150,9 @@ def test_a_broken_rule_is_asked_again_with_the_rule(tmp_path):
         verdicts=["incomplete"]), orchestrator, tasks=("Find exit",))
     assert (result.ended, result.tasks[0].state) == ("none_chosen", "stalled")
     assert orchestrator.inputs[1].rejected is None
-    assert orchestrator.inputs[2].rejected == "a stall must cite what shows it"
+    assert orchestrator.inputs[2].rejected == "stall must cite what shows it"
     calls = rows(tmp_path / "run/orchestrator_calls.jsonl")
-    assert "Your last answer was rejected: a stall must cite" in calls[2]["input"]
+    assert "Your last answer was rejected: stall must cite" in calls[2]["input"]
 
 
 def test_an_orchestrator_failure_ends_the_run_before_any_attempt(tmp_path):
@@ -247,3 +247,18 @@ def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(
     assert [context.guidance for _, context, _ in model.calls] == [
         "The shop is west of the plaza.", ""]
     assert [input.guidance for input in reviewer.reviews] == ["The shop is west of the plaza.", ""]
+
+
+def test_an_added_task_is_played_and_written_to_the_task_list(tmp_path):
+    added = Choice("Persian holds the money.", Add("Talk to Persian", "Attempt 1 shows him.",
+                                                   (Cite("attempt", 1),)), 2, "")
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1, ""), added])
+    result = run(tmp_path, ScriptedModel(stop=votes(True)),
+                 ScriptedReviewer(verdicts=["incomplete", "complete", "complete"]), orchestrator,
+                 tasks=("Store money",))
+    assert [(task.text, task.state, task.origin) for task in result.tasks] == [
+        ("Store money", "done", "given"), ("Talk to Persian", "done", "added")]
+    saved = json.loads((tmp_path / "run/tasks.json").read_text())
+    assert saved["tasks"][1]["cites"] == [{"kind": "attempt", "number": 1}]
+    logged_add = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][1]
+    assert logged_add["choice"]["update"]["task"] == 2

@@ -13,6 +13,9 @@ from nima.review import Review
 
 TaskState = Literal["open", "done", "capped", "stalled", "abandoned"]
 CiteKind = Literal["attempt", "entry"]
+Origin = Literal["given", "added"]  # from the task file, or added by the orchestrator
+# Added tasks still open at once; more would let guesses crowd out the given tasks.
+MAX_OPEN_ADDED = 2
 ORCHESTRATOR_MAX_TOKENS = 8192
 # A choice that breaks a rule goes back to the orchestrator with the rule this many times
 # before the run ends in error, as a rejected tool call does.
@@ -21,7 +24,7 @@ MAX_REJECTED_CHOICES = 1
 APPLIES_TO: dict[str, tuple[str, ...]] = {
     "stall": ("open",), "reopen": ("stalled", "capped"), "abandon": ("open", "stalled", "capped")}
 
-INSTRUCTIONS = """\
+INSTRUCTIONS = f"""\
 You keep the task list of an agent that plays a video game. An actor plays one task at a time: \
 a simple, direct command it carries out without starting other tasks. When a command needs \
 something it lacks, the actor stops and says what is missing. After each attempt a review \
@@ -41,8 +44,13 @@ until something changes; don't look for a way to get what is missing.
   - reopen: a stalled or capped task that something learned or done since it was set aside \
 may have unblocked. cites must include an attempt or entry newer than the task shows.
   - abandon: the evidence shows the task can never be done.
-  - task: the task's id. reason: why, citing what shows it. cites: the attempts or knowledge \
-entries that show it, at least one.
+  - add: a new task the reviews or entries point to, that the tasks in the list or the game's \
+story would need now: a place, character or item they show, or something a character asked \
+for. text: one direct command the actor can carry out. Never a way to get something missing \
+(stall instead), a step of a task already listed, or a guess. At most {MAX_OPEN_ADDED} \
+added tasks are open at once, and the new task gets the next id.
+  - task: the task's id (not for add). reason: why, citing what shows it. cites: the \
+attempts or knowledge entries that show it, at least one.
 - next: the id of the open task to play next, or null when no open task can be attempted. \
 Choose the same task again when its last attempt ran out of actions while still making \
 progress.
@@ -88,11 +96,16 @@ class Abandon:
     cites: tuple[Cite, ...]
 
 
-Update = Stall | Reopen | Abandon
+@dataclass(frozen=True)
+class Add:
+    """Add a top-level task that the cited attempts or entries point to."""
+
+    text: str
+    reason: str
+    cites: tuple[Cite, ...]
 
 
-UPDATES: dict[str, type[Stall] | type[Reopen] | type[Abandon]] = {
-    "stall": Stall, "reopen": Reopen, "abandon": Abandon}
+Update = Stall | Reopen | Abandon | Add
 
 
 @dataclass(frozen=True)
@@ -124,7 +137,9 @@ class Task:
     id: int
     text: str
     state: TaskState = "open"
-    reason: str = ""  # why it was last stalled, reopened or abandoned
+    reason: str = ""  # why it was added or last stalled, reopened or abandoned
+    origin: Origin = "given"
+    cites: tuple[Cite, ...] = ()  # what an added task was added on
     hand_offs: tuple[HandOff, ...] = ()
     opened_at: int = 0  # how many hand-offs it had when it was last opened
     # Its last attempt and the newest entry once that attempt was reviewed.
@@ -206,13 +221,16 @@ class TaskList:
         return task
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
-        """Raise RuleBreak if the choice breaks a rule: an update must name a task in a state
-        it applies to and cite at least one attempt of this run or shown entry, a reopen must
-        cite one newer than when the task was set aside, and the next task must be open once
-        the update is applied."""
+        """Raise RuleBreak if the choice breaks a rule: an update must cite at least one attempt
+        of this run or shown entry; a stall, reopen or abandon must name a task in a state it
+        applies to, and a reopen must cite something newer than when the task was set aside;
+        an add needs new text, and neither an add nor a reopen of an added task may leave more
+        than MAX_OPEN_ADDED added tasks open; the next task must be open once the update is
+        applied."""
         states = {task.id: task.state for task in self._tasks}
         if choice.update is not None:
-            states[choice.update.task] = self._check_update(choice.update, entries)
+            id, state = self._check_update(choice.update, entries)
+            states[id] = state
         if choice.next is not None and states.get(choice.next) != "open":
             raise RuleBreak(f"the next task must be open: task {choice.next} is "
                              f"{states.get(choice.next, 'not in the list')}")
@@ -237,34 +255,52 @@ class TaskList:
                                               opened_at=len(task.hand_offs))
             case Abandon(task=id, reason=reason):
                 self._tasks[id - 1] = replace(self.task(id), state="abandoned", reason=reason)
+            case Add(text=text, reason=reason, cites=cites):
+                self._tasks.append(Task(len(self._tasks) + 1, text.strip(), reason=reason,
+                                        origin="added", cites=cites))
 
-    def _check_update(self, update: Update, entries: tuple[int, ...]) -> TaskState:
-        try:
-            task = self.task(update.task)
-        except ValueError as exc:
-            raise RuleBreak(str(exc)) from exc
+    def _check_update(self, update: Update, entries: tuple[int, ...]) -> tuple[int, TaskState]:
         kind = type(update).__name__.lower()
         if not update.cites:
-            raise RuleBreak(f"a {kind} must cite what shows it")
+            raise RuleBreak(f"{kind} must cite what shows it")
         attempts = {hand_off.attempt.number for each in self._tasks for hand_off in each.hand_offs}
         for cite in update.cites:
             known = attempts if cite.kind == "attempt" else set(entries)
             if cite.number not in known:
                 raise RuleBreak(f"cited {cite.kind} {cite.number} is not in this run")
+        if isinstance(update, Add):
+            return len(self._tasks) + 1, self._check_add(update)
+        try:
+            task = self.task(update.task)
+        except ValueError as exc:
+            raise RuleBreak(str(exc)) from exc
         if task.state not in APPLIES_TO[kind]:
             raise RuleBreak(f"cannot {kind} task {task.id}: it is {task.state}")
         match update:
             case Stall():
-                return "stalled"
+                return task.id, "stalled"
             case Reopen():
+                if task.origin == "added" and not can_add(self.tasks):
+                    raise RuleBreak(f"reopening task {task.id} would leave more than "
+                                    f"{MAX_OPEN_ADDED} added tasks open")
                 attempt, entry = task.set_aside_at
                 if not any(cite.number > (attempt if cite.kind == "attempt" else entry)
                            for cite in update.cites):
                     raise RuleBreak(f"reopening task {task.id} must cite an attempt after "
                                     f"{attempt} or an entry after {entry}")
-                return "open"
+                return task.id, "open"
             case Abandon():
-                return "abandoned"
+                return task.id, "abandoned"
+        raise TypeError(f"not an update: {update!r}")
+
+    def _check_add(self, update: Add) -> TaskState:
+        if not update.text.strip():
+            raise RuleBreak("an added task needs text")
+        if not can_add(self.tasks):
+            raise RuleBreak(f"{MAX_OPEN_ADDED} added tasks are already open")
+        if _same(update.text) in {_same(task.text) for task in self._tasks}:
+            raise RuleBreak(f"task {update.text.strip()!r} is already in the list")
+        return "open"
 
 
 Recorder = Callable[["OrchestratorInput", "Choice | OrchestratorError"], object]
@@ -305,6 +341,9 @@ def render(input: OrchestratorInput) -> str:
             attempt, entry = task.set_aside_at
             state += (f"; a reopen must cite an attempt after {attempt} or an entry after "
                       f"{entry}")
+        if task.origin == "added":
+            state += "; added on " + ", ".join(f"{cite.kind} {cite.number}"
+                                               for cite in task.cites)
         lines.append(f"Task {task.id} ({state}): {task.text}")
         for hand_off in task.hand_offs:
             attempt = hand_off.attempt
@@ -330,8 +369,10 @@ def render(input: OrchestratorInput) -> str:
 
 def _schema(input: OrchestratorInput) -> dict:
     """The answer's shape, narrowed to this task list: each update names only a task in a
-    state it applies to, cites at least one attempt or shown entry, and the next task is one
-    that is open or that a reopen can open."""
+    state it applies to (an added task can be reopened only while another fits), add is
+    offered only while another added task fits, every update cites at least one attempt or
+    shown entry, and the next task is one that is open, that a reopen can open, or that an
+    add would create."""
     attempts = sorted({hand_off.attempt.number for task in input.tasks
                        for hand_off in task.hand_offs})
     cite_kinds = [{"type": "object", "additionalProperties": False,
@@ -342,7 +383,8 @@ def _schema(input: OrchestratorInput) -> dict:
                   if numbers]
     updates: list[dict] = [{"type": "null"}]
     for kind, states in APPLIES_TO.items():
-        ids = [task.id for task in input.tasks if task.state in states]
+        ids = [task.id for task in input.tasks if task.state in states
+               and not (kind == "reopen" and task.origin == "added" and not can_add(input.tasks))]
         if ids and cite_kinds:
             updates.append({"type": "object", "additionalProperties": False,
                             "required": ["kind", "task", "reason", "cites"],
@@ -351,8 +393,18 @@ def _schema(input: OrchestratorInput) -> dict:
                                            "reason": {"type": "string"},
                                            "cites": {"type": "array", "minItems": 1,
                                                      "items": {"anyOf": cite_kinds}}}})
+    if can_add(input.tasks) and cite_kinds:
+        updates.append({"type": "object", "additionalProperties": False,
+                        "required": ["kind", "text", "reason", "cites"],
+                        "properties": {"kind": {"type": "string", "enum": ["add"]},
+                                       "text": {"type": "string"},
+                                       "reason": {"type": "string"},
+                                       "cites": {"type": "array", "minItems": 1,
+                                                 "items": {"anyOf": cite_kinds}}}})
     choosable = [task.id for task in input.tasks
                  if task.state in ("open", *APPLIES_TO["reopen"])]
+    if can_add(input.tasks) and cite_kinds:
+        choosable.append(len(input.tasks) + 1)
     next_task: list[dict] = [{"type": "null"}]
     if choosable:
         next_task.insert(0, {"type": "integer", "enum": choosable})
@@ -399,9 +451,11 @@ def parse(answer: object, model: str) -> Choice:
 
 
 def _update(update: object, model: str) -> Update:
-    if (not isinstance(update, dict) or update.get("kind") not in UPDATES
-            or not isinstance(update.get("task"), int)
-            or not isinstance(update.get("reason"), str)
+    if not isinstance(update, dict) or update.get("kind") not in (*APPLIES_TO, "add"):
+        raise ValueError(f"{model} returned an invalid update: {update!r}")
+    # An added task is named by its text; every other update names a task by its id.
+    target, kind = ("text", str) if update["kind"] == "add" else ("task", int)
+    if (not isinstance(update.get(target), kind) or not isinstance(update.get("reason"), str)
             or not isinstance(update.get("cites"), list)):
         raise ValueError(f"{model} returned an invalid update: {update!r}")
     cites = []
@@ -410,4 +464,23 @@ def _update(update: object, model: str) -> Update:
                 or not isinstance(cite.get("number"), int)):
             raise ValueError(f"{model} returned an invalid citation: {cite!r}")
         cites.append(Cite(cite["kind"], cite["number"]))
-    return UPDATES[update["kind"]](update["task"], update["reason"].strip(), tuple(cites))
+    reason = update["reason"].strip()
+    match update["kind"]:
+        case "add":
+            return Add(update["text"].strip(), reason, tuple(cites))
+        case "stall":
+            return Stall(update["task"], reason, tuple(cites))
+        case "reopen":
+            return Reopen(update["task"], reason, tuple(cites))
+        case _:
+            return Abandon(update["task"], reason, tuple(cites))
+
+
+def can_add(tasks: tuple[Task, ...]) -> bool:
+    """Whether fewer than MAX_OPEN_ADDED added tasks are open."""
+    return sum(task.origin == "added" and task.state == "open" for task in tasks) < MAX_OPEN_ADDED
+
+
+def _same(text: str) -> str:
+    """A task's text for spotting repeats: case and final punctuation ignored."""
+    return text.casefold().strip().rstrip(" .!")

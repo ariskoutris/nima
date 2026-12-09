@@ -27,7 +27,6 @@ from nima.orchestrator import (
     Task,
     TaskList,
     orchestrate,
-    render,
 )
 from nima.ram_state import check_rom
 from nima.review import ChatReviewer, Reviewer, ReviewError
@@ -37,7 +36,8 @@ from nima.session import Checkpoint, GameplaySession, read_checkpoint
 if TYPE_CHECKING:
     from nima.model import Model
 
-# Enough for four tasks of three attempts each.
+# Enough for four given tasks of three attempts each. Added tasks share it, so a run that adds
+# tasks can end before every given task has had all its attempts.
 MAX_RUN_ATTEMPTS = 12
 
 RunEnding = Literal["none_chosen", "attempt_cap", "error"]
@@ -106,7 +106,7 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
     while played < max_run_attempts:
         input = OrchestratorInput(tasks.tasks, known.text(), known.shown(), last)
         choice = orchestrate(orchestrator, tasks, input, lambda asked, result: (
-            log.record_orchestration(render(asked), result, orchestrator.last_response)))
+            log.record_orchestration(asked, result, orchestrator.last_response)))
         if isinstance(choice, OrchestratorError):
             return end("error", choice.message)
         tasks.apply(choice, input.entries)
