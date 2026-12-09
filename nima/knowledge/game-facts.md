@@ -10,6 +10,9 @@
   move or act when the leader spends a dungeon turn, for example by stepping or attacking.
   WAIT sends no buttons, so idling on the dungeon floor does not spend a turn or make other
   Pokémon move.
+- In a dungeon, stepping toward a teammate swaps places with it. Stepping toward an enemy
+  doesn't move you or spend a turn: it only turns you to face the enemy. A attacks the Pokémon
+  you face, and the enemy can attack back on its turn.
 - Battle messages at the bottom of the dungeon view advance and disappear on their own.
   Continue playing while the battle log is visible.
 - To talk to a character, walk toward it until a step doesn't move you, then press A instead of
