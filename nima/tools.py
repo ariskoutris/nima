@@ -15,9 +15,10 @@ if TYPE_CHECKING:
 # Responses with tool calls before the model must answer, so a request makes at most
 # MAX_TOOL_ROUNDS + 1 responses.
 MAX_TOOL_ROUNDS = 3
-# Tool calls a request may have rejected before the next rejection fails it. glm-5.3-flash
-# sometimes sent the screenshots tool's turn numbers as one string, such as "2, 12, 16", against
-# the schema (seen in 2 reviews on 2026-12-09); the error lets it call again.
+# Rejected tool calls a request may follow with another call; after more, the model is told to
+# answer without tools. glm-5.3-flash sometimes sent the screenshots tool's turn numbers as one
+# string, such as "2, 12, 16", against the schema (seen in 2 reviews on 2026-12-09); the error
+# lets it call again.
 MAX_REJECTED_CALLS = 1
 
 
@@ -42,11 +43,22 @@ class Tool:
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    """A call the model made: the tool's name, its arguments and, when the tool rejected
+    them, why."""
+
+    name: str
+    arguments: dict
+    error: str | None
+
+
+@dataclass(frozen=True)
 class ToolAnswer:
-    """The model's answer, decoded but not checked for meaning, and the tool calls it made."""
+    """The model's answer, decoded but not checked for meaning, and the tool calls it made,
+    in order."""
 
     answer: object
-    calls: tuple[tuple[str, dict], ...]  # each call's tool name and arguments, in order
+    calls: tuple[ToolCall, ...]
 
 
 def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict],
@@ -58,12 +70,13 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
 
     Each raw response is appended to ``responses`` as it arrives, so the rounds before a
     failure are kept. After MAX_TOOL_ROUNDS responses with tool calls, the model must answer.
-    A tool's rejection of its arguments goes back to the model as the call's result, up to
-    MAX_REJECTED_CALLS times.
+    A tool's rejection of its arguments goes back to the model as the call's result. The
+    model may call again after MAX_REJECTED_CALLS rejections; after more, or in the last round
+    with tools, it is told to answer without them and tools are turned off.
 
     Raises:
-        ValueError: when two tools share a name, a response is malformed or tools reject more
-            than MAX_REJECTED_CALLS calls.
+        ValueError: when two tools share a name, a response is malformed or the model calls a
+            tool after tools were turned off.
     """
     by_name = {tool.name: tool for tool in tools}
     if len(by_name) < len(tools):
@@ -72,10 +85,11 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         "name": tool.name, "description": tool.description, "parameters": tool.parameters}}
         for tool in tools]
     messages = conversation(system, content)
-    calls: list[tuple[str, dict]] = []
+    calls: list[ToolCall] = []
     rejected = 0
+    tools_off = False
     for round_ in range(MAX_TOOL_ROUNDS + 1):
-        choice = "auto" if round_ < MAX_TOOL_ROUNDS else "none"
+        choice = "none" if tools_off or round_ == MAX_TOOL_ROUNDS else "auto"
         response = post(settings, key, messages, schema, definitions, choice)
         responses.append(response)
         message, requested = _read(response, by_name, settings.name)
@@ -87,14 +101,19 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         messages.append(message)
         shown: list[dict] = []
         for call_id, name, arguments in requested:
-            calls.append((name, arguments))
             try:
                 result = by_name[name].run(arguments)
             except ValueError as error:
+                calls.append(ToolCall(name, arguments, str(error)))
                 rejected += 1
-                if rejected > MAX_REJECTED_CALLS:
-                    raise
-                result = ToolResult(f"Error: {error}. Call {name} again with valid arguments.")
+                if rejected > MAX_REJECTED_CALLS or round_ == MAX_TOOL_ROUNDS - 1:
+                    tools_off = True
+                    result = ToolResult(f"Error: {error}. Answer now without calling tools.")
+                else:
+                    result = ToolResult(f"Error: {error}. Call {name} again with valid "
+                                        "arguments.")
+            else:
+                calls.append(ToolCall(name, arguments, None))
             messages.append({"role": "tool", "tool_call_id": call_id, "content": result.text})
             for label, frame in result.images:
                 shown += [{"type": "text", "text": label}, image(frame)]

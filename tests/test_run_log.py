@@ -11,6 +11,7 @@ from nima.agent import Agent
 from nima.knowledge import Knowledge
 from nima.review import Finding, Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
+from nima.tools import ToolCall
 
 
 def turns(tmp_path):
@@ -183,3 +184,18 @@ def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
                                      "screenshot": "frames/000003.png", "position": [16, 32]}]
     assert {"error": "TimeoutError: timed out", "shown_turns": None,
             "findings": None, "attempt": 8}.items() <= failed.items()
+
+
+def test_review_rows_log_every_tool_call_with_why_a_rejected_one_failed(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    calls = (ToolCall("screenshots", {"turns": "2, 12"}, "invalid screenshots arguments"),
+             ToolCall("screenshots", {"turns": [2, 12]}, None))
+    log.record_review("Find exit", Review("Left.", "complete", "Shown.", (), (1, 2, 12), calls),
+                      1)
+    log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 2)
+    reviewed, failed = turns(tmp_path)
+    assert reviewed["tool_calls"] == [
+        {"name": "screenshots", "arguments": {"turns": "2, 12"},
+         "error": "invalid screenshots arguments"},
+        {"name": "screenshots", "arguments": {"turns": [2, 12]}, "error": None}]
+    assert failed["tool_calls"] is None

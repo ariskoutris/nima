@@ -8,7 +8,7 @@ from fakes import FRAME
 
 from nima import chat
 from nima.chat import ChatSettings, image
-from nima.tools import MAX_TOOL_ROUNDS, Tool, ToolAnswer, ToolResult, ask
+from nima.tools import MAX_TOOL_ROUNDS, Tool, ToolAnswer, ToolCall, ToolResult, ask
 
 SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY", 512,
                         {"reasoning": {"effort": "low"}})
@@ -92,8 +92,10 @@ def test_tool_results_go_back_before_the_model_answers(monkeypatch):
     ran, responses = [], []
     result = ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, tools(ran), responses)
     assert result == ToolAnswer({"answer": "The exit is north."}, (
-        ("lookup", {"query": "the exit"}), ("screenshots", {"turns": [2, 3]})))
-    assert ran == list(result.calls) and responses == [first, answer()]
+        ToolCall("lookup", {"query": "the exit"}, None),
+        ToolCall("screenshots", {"turns": [2, 3]}, None)))
+    assert ran == [(call.name, call.arguments) for call in result.calls]
+    assert responses == [first, answer()]
     assert [payload["tool_choice"] for payload in sent] == ["auto", "auto"]
     opening, call, tool_a, tool_b, shown = sent[1]["messages"][1:]
     assert opening == {"role": "user", "content": CONTENT}
@@ -198,19 +200,46 @@ def test_a_rejected_call_is_shown_to_the_model_which_may_call_again(monkeypatch)
     assert sent[2]["messages"][-1]["content"] == "Found the exit."
 
 
-def test_a_second_rejected_call_fails_the_request_and_keeps_the_responses(monkeypatch):
+def refuse(arguments):
+    raise ValueError("no such fact")
+
+
+LOOKUP = Tool("lookup", "Look a fact up.", {"type": "object"}, refuse)
+
+
+def test_a_second_rejected_call_turns_tools_off_and_the_model_answers(monkeypatch):
     first = calling(("call-a", "lookup", {"query": "the exit"}))
     second = calling(("call-b", "lookup", {"query": "the door"}))
-    endpoint(monkeypatch, first, second)
-    responses = []
+    sent = endpoint(monkeypatch, first, second, answer())
+    result = ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, [LOOKUP], [])
+    assert result.answer == {"answer": "The exit is north."}
+    assert [message["content"] for message in sent[2]["messages"]
+            if message["role"] == "tool"] == [
+        "Error: no such fact. Call lookup again with valid arguments.",
+        "Error: no such fact. Answer now without calling tools."]
+    assert [request["tool_choice"] for request in sent] == ["auto", "auto", "none"]
+    assert result.calls == (ToolCall("lookup", {"query": "the exit"}, "no such fact"),
+                            ToolCall("lookup", {"query": "the door"}, "no such fact"))
 
-    def refuse(arguments):
-        raise ValueError("no such fact")
 
-    with pytest.raises(ValueError, match="no such fact"):
-        ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA,
-            [Tool("lookup", "Look a fact up.", {"type": "object"}, refuse)], responses)
-    assert responses == [first, second]
+def test_a_rejection_in_the_last_round_with_tools_says_to_answer_without_them(monkeypatch):
+    rounds = [calling((f"call-{n}", "lookup", {"query": "x"})) for n in range(MAX_TOOL_ROUNDS)]
+    sent = endpoint(monkeypatch, *rounds, answer())
+    calls = iter([None] * (MAX_TOOL_ROUNDS - 1) + ["no such fact"])
+
+    def sometimes(arguments):
+        error = next(calls)
+        if error:
+            raise ValueError(error)
+        return ToolResult("Found x.")
+
+    tools = [Tool("lookup", "Look a fact up.", {"type": "object"}, sometimes)]
+    result = ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, tools, [])
+    assert result.answer == {"answer": "The exit is north."}
+    assert sent[-1]["messages"][-1]["content"] == (
+        "Error: no such fact. Answer now without calling tools.")
+    assert [call.error for call in result.calls] == [None] * (MAX_TOOL_ROUNDS - 1) + [
+        "no such fact"]
 
 
 def test_an_empty_arguments_string_is_a_call_without_arguments(monkeypatch):
@@ -219,7 +248,7 @@ def test_an_empty_arguments_string_is_a_call_without_arguments(monkeypatch):
     status = Tool("status", "Show the status.", {"type": "object", "properties": {}},
                   lambda arguments: ran.append(arguments) or ToolResult("All clear."))
     result = ask(SETTINGS, "secret", "Find exits.", CONTENT, SCHEMA, [status], [])
-    assert ran == [{}] and result.calls == (("status", {}),)
+    assert ran == [{}] and result.calls == (ToolCall("status", {}, None),)
 
 
 def test_tools_with_the_same_name_raise_before_any_request(monkeypatch):

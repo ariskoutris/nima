@@ -11,7 +11,7 @@ from nima.actions import name
 from nima.chat import ChatSettings, api_key, image
 from nima.memory import Progress, ReviewInput, Turn, Verdict
 from nima.prompts import describe, nearby, one_line
-from nima.tools import Tool, ToolResult, ask
+from nima.tools import Tool, ToolCall, ToolResult, ask
 
 if TYPE_CHECKING:
     from nima.session import Observation
@@ -111,6 +111,7 @@ class Review:
     # The turns whose screenshots the review saw, numbered from 1; it always sees the final
     # screen.
     shown_turns: tuple[int, ...]
+    tool_calls: tuple[ToolCall, ...] = ()  # rejected ones included
 
     def progress(self, task: str) -> Progress:
         return Progress(task, self.verdict, self.summary, self.evidence)
@@ -231,10 +232,9 @@ class ChatReviewer:
         screenshots = _Screenshots(turns, key_turns)
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
-        answer = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                     _content(input, key_turns),
-                     REVIEW_SCHEMA, tools,
-                     self.last_responses).answer
+        asked = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
+                    _content(input, key_turns), REVIEW_SCHEMA, tools, self.last_responses)
+        answer = asked.answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
             raise ValueError(f"{model} returned an invalid review: {answer!r}")
@@ -244,7 +244,8 @@ class ChatReviewer:
         if not isinstance(answer["findings"], list):
             raise ValueError(f"{model} returned invalid findings: {answer['findings']!r}")
         findings = tuple(_finding(item, turns, input.final, model) for item in answer["findings"])
-        return Review(summary, answer["verdict"], evidence, findings, screenshots.shown)
+        return Review(summary, answer["verdict"], evidence, findings, screenshots.shown,
+                      asked.calls)
 
 
 def _text(value: object, field: str, model: str) -> str:
