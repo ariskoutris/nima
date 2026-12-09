@@ -158,9 +158,14 @@ class Reviewer(Protocol):
 
 
 def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
-    """Review the turns since the task's progress, converting a failure into a ReviewError."""
+    """Review the turns since the task's progress, converting a failure, or a contradiction of
+    an entry the review wasn't shown, into a ReviewError."""
     try:
-        return reviewer.review(input)
+        result = reviewer.review(input)
+        unknown = [item.entry for item in result.contradicted if item.entry not in input.entries]
+        if unknown:
+            raise ValueError(f"contradicted entries not shown to the review: {unknown}")
+        return result
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
 

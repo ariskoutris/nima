@@ -332,6 +332,16 @@ def test_a_contradicted_entry_leaves_the_next_attempt_and_is_logged_retracted(tm
          "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1}]
 
 
+def test_a_review_contradicting_an_entry_it_was_not_shown_ends_the_task_in_error(tmp_path):
+    reviewer = ScriptedReviewer(verdicts=["incomplete"],
+                                contradicted=[Contradiction(2, "Not shown.")])
+    results = play_queue(Game(), ("Find exit",), ScriptedModel(["A"]), reviewer,
+                         Checkpoint(b"state"), tmp_path / "run", limit=1)
+    assert results[0].status == "error"
+    assert "contradicted entries not shown" in results[0].hand_offs[0].review.message
+    assert rows(tmp_path / "run/knowledge.jsonl") == []
+
+
 class SlowModel(ScriptedModel):
     """A scripted model that takes a few ticks of real time to answer."""
 
