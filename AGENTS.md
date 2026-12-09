@@ -68,7 +68,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   open task can't progress now: something it needs is missing or there is no lead; it waits
   until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
   than when it was set aside) and abandon (the evidence shows it can never be done). Each cites
-  the attempts or entries that show it. A choice that breaks a rule is an error.
+  the attempts or entries that show it. Its answer format offers each update only for tasks in a state it applies to. A choice
+  that breaks a rule is asked again once with the rule, then ends the run as an error.
 - action: one `Press(button)`, `Wait()` or `Stop(outcome)`, the closed set in `actions.py`.
   `GameAction` (Press, Wait) is what the game performs; Stop ends the task with its outcome:
   complete, stuck, or invalid (the task no longer makes sense). The why is in that turn's

@@ -105,8 +105,8 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
 
     while played < max_run_attempts:
         input = OrchestratorInput(tasks.tasks, known.text(), known.shown(), last)
-        choice = orchestrate(orchestrator, tasks, input)
-        log.record_orchestration(render(input), choice, orchestrator.last_response)
+        choice = orchestrate(orchestrator, tasks, input, lambda asked, result: (
+            log.record_orchestration(render(asked), result, orchestrator.last_response)))
         if isinstance(choice, OrchestratorError):
             return end("error", choice.message)
         tasks.apply(choice, input.entries)

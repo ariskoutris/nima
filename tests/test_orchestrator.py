@@ -195,3 +195,29 @@ def test_a_malformed_answer_is_rejected(monkeypatch, answer):
     tasks = played()
     with pytest.raises(ValueError, match="invalid"):
         ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), None))
+
+
+def test_the_answer_schema_offers_each_update_only_for_tasks_it_applies_to(monkeypatch):
+    sent = []
+    answering(monkeypatch, {"reasoning": "x", "next": None, "update": None}, sent)
+    tasks = played(hand_off(1), hand_off(2), hand_off(3), texts=("Buy a berry", "Store money"))
+    ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (4,), 3))
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    updates = {variant["properties"]["kind"]["enum"][0]: variant
+               for variant in schema["properties"]["update"]["anyOf"] if "properties" in variant}
+    assert {kind: variant["properties"]["task"]["enum"] for kind, variant in updates.items()} == {
+        "stall": [2], "reopen": [1], "abandon": [1, 2]}
+    cites = updates["stall"]["properties"]["cites"]
+    assert cites["minItems"] == 1
+    assert [item["properties"]["number"]["enum"] for item in cites["items"]["anyOf"]] == [
+        [1, 2, 3], [4]]
+    assert schema["properties"]["next"]["anyOf"][0]["enum"] == [1, 2]
+
+
+def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
+    sent = []
+    answering(monkeypatch, {"reasoning": "x", "next": 1, "update": None}, sent)
+    tasks = played()
+    ChatOrchestrator(SETTINGS).choose(OrchestratorInput(tasks.tasks, "", (), None))
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["update"]["anyOf"] == [{"type": "null"}]

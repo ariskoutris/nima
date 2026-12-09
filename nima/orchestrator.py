@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
@@ -13,6 +14,12 @@ from nima.review import Review
 TaskState = Literal["open", "done", "capped", "stalled", "abandoned"]
 CiteKind = Literal["attempt", "entry"]
 ORCHESTRATOR_MAX_TOKENS = 4096
+# A choice that breaks a rule goes back to the orchestrator with the rule this many times
+# before the run ends in error, as a rejected tool call does.
+MAX_REJECTED_CHOICES = 1
+# The states each update applies to; a task in any other state can't take it.
+APPLIES_TO: dict[str, tuple[str, ...]] = {
+    "stall": ("open",), "reopen": ("stalled", "capped"), "abandon": ("open", "stalled", "capped")}
 
 INSTRUCTIONS = """\
 You keep the task list of an agent that plays a video game. An actor plays one task at a time: \
@@ -21,7 +28,8 @@ something it lacks, the actor stops and says what is missing. After each attempt
 judged it. You get the game knowledge, the task list with each task's attempts (how each \
 ended, the actor's reasoning when it stopped, and the review's verdict, summary and evidence), \
 and which attempt just ended. Code has already marked a task done when a review found it \
-complete, and capped when it used all its attempts.
+complete, and capped when it used all its attempts. A capped or stalled task is already set \
+aside: only reopen or abandon apply to it, and only an open task can be chosen.
 
 First reconcile the task list with at most one update, then choose the next task.
 - reasoning: what the attempts show about each open task, then your update and choice.
@@ -99,6 +107,10 @@ class OrchestratorError:
     message: str
 
 
+class RuleBreak(ValueError):
+    """A choice that breaks a rule of the task list."""
+
+
 @dataclass(frozen=True)
 class Task:
     """A task in the list and its hand-offs, oldest first."""
@@ -131,6 +143,7 @@ class OrchestratorInput:
     knowledge: str
     entries: tuple[int, ...]
     last: int | None
+    rejected: str | None = None  # the rule the previous answer to this input broke
 
 
 class Orchestrator(Protocol):
@@ -187,7 +200,7 @@ class TaskList:
         return task
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
-        """Raise ValueError if the choice breaks a rule: an update must name a task in a state
+        """Raise RuleBreak if the choice breaks a rule: an update must name a task in a state
         it applies to and cite at least one attempt of this run or shown entry, a reopen must
         cite one newer than when the task was set aside, and the next task must be open once
         the update is applied."""
@@ -195,14 +208,14 @@ class TaskList:
         if choice.update is not None:
             states[choice.update.task] = self._check_update(choice.update, entries)
         if choice.next is not None and states.get(choice.next) != "open":
-            raise ValueError(f"the next task must be open: task {choice.next} is "
+            raise RuleBreak(f"the next task must be open: task {choice.next} is "
                              f"{states.get(choice.next, 'not in the list')}")
 
     def apply(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Apply the choice's update after checking the whole choice.
 
         Raises:
-            ValueError: when the choice breaks a rule (see ``check``).
+            RuleBreak: when the choice breaks a rule (see ``check``).
         """
         self.check(choice, entries)
         match choice.update:
@@ -220,40 +233,61 @@ class TaskList:
                 self._tasks[id - 1] = replace(self.task(id), state="abandoned", reason=reason)
 
     def _check_update(self, update: Update, entries: tuple[int, ...]) -> TaskState:
-        task = self.task(update.task)
+        try:
+            task = self.task(update.task)
+        except ValueError as exc:
+            raise RuleBreak(str(exc)) from exc
+        kind = type(update).__name__.lower()
         if not update.cites:
-            raise ValueError(f"a {type(update).__name__.lower()} must cite what shows it")
+            raise RuleBreak(f"a {kind} must cite what shows it")
         attempts = {hand_off.attempt.number for each in self._tasks for hand_off in each.hand_offs}
         for cite in update.cites:
             known = attempts if cite.kind == "attempt" else set(entries)
             if cite.number not in known:
-                raise ValueError(f"cited {cite.kind} {cite.number} is not in this run")
+                raise RuleBreak(f"cited {cite.kind} {cite.number} is not in this run")
+        if task.state not in APPLIES_TO[kind]:
+            raise RuleBreak(f"cannot {kind} task {task.id}: it is {task.state}")
         match update:
-            case Stall() if task.state == "open":
+            case Stall():
                 return "stalled"
-            case Reopen() if task.state in ("stalled", "capped"):
+            case Reopen():
                 attempt, entry = task.set_aside_at
                 if not any(cite.number > (attempt if cite.kind == "attempt" else entry)
                            for cite in update.cites):
-                    raise ValueError(f"reopening task {task.id} must cite an attempt after "
-                                     f"{attempt} or an entry after {entry}")
+                    raise RuleBreak(f"reopening task {task.id} must cite an attempt after "
+                                    f"{attempt} or an entry after {entry}")
                 return "open"
-            case Abandon() if task.state in ("open", "stalled", "capped"):
+            case Abandon():
                 return "abandoned"
-        raise ValueError(f"cannot {type(update).__name__.lower()} task {task.id}: it is "
-                         f"{task.state}")
 
 
-def orchestrate(orchestrator: Orchestrator, tasks: TaskList,
-                input: OrchestratorInput) -> Choice | OrchestratorError:
-    """Ask the orchestrator for a choice and check it against the task list, converting a
-    failure or a broken rule into an OrchestratorError."""
-    try:
-        choice = orchestrator.choose(input)
-        tasks.check(choice, input.entries)
-        return choice
-    except Exception as exc:
-        return OrchestratorError(f"{type(exc).__name__}: {exc}")
+Recorder = Callable[["OrchestratorInput", "Choice | OrchestratorError"], object]
+
+
+def orchestrate(orchestrator: Orchestrator, tasks: TaskList, input: OrchestratorInput,
+                record: Recorder = lambda _input, _result: None) -> Choice | OrchestratorError:
+    """Ask the orchestrator for a choice and check it against the task list. A choice that
+    breaks a rule is asked again with the rule, up to MAX_REJECTED_CHOICES times; ``record``
+    gets each call's input and result. A failure, or a rule still broken, becomes an
+    OrchestratorError."""
+    rejections = 0
+    while True:
+        result: Choice | OrchestratorError
+        try:
+            result = orchestrator.choose(input)
+            tasks.check(result, input.entries)
+        except RuleBreak as exc:
+            result = OrchestratorError(f"RuleBreak: {exc}")
+            record(input, result)
+            if rejections == MAX_REJECTED_CHOICES:
+                return result
+            rejections += 1
+            input = replace(input, rejected=str(exc))
+            continue
+        except Exception as exc:
+            result = OrchestratorError(f"{type(exc).__name__}: {exc}")
+        record(input, result)
+        return result
 
 
 def render(input: OrchestratorInput) -> str:
@@ -282,26 +316,45 @@ def render(input: OrchestratorInput) -> str:
     lines.append("")
     lines.append("No attempt has been played yet." if input.last is None
                  else f"Attempt {input.last} just ended.")
+    if input.rejected:
+        lines.append(f"Your last answer was rejected: {input.rejected}. Answer again within "
+                     "the rules.")
     return "\n".join(lines)
 
 
 def _schema(input: OrchestratorInput) -> dict:
-    ids = [task.id for task in input.tasks]
-    cite = {"type": "object", "additionalProperties": False, "required": ["kind", "number"],
-            "properties": {"kind": {"type": "string", "enum": ["attempt", "entry"]},
-                           "number": {"type": "integer"}}}
-    update = {"type": "object", "additionalProperties": False,
-              "required": ["kind", "task", "reason", "cites"],
-              "properties": {"kind": {"type": "string", "enum": list(UPDATES)},
-                             "task": {"type": "integer", "enum": ids},
-                             "reason": {"type": "string"},
-                             "cites": {"type": "array", "items": cite}}}
+    """The answer's shape, narrowed to this task list: each update names only a task in a
+    state it applies to, cites at least one attempt or shown entry, and the next task is one
+    that is open or that a reopen can open."""
+    attempts = sorted({hand_off.attempt.number for task in input.tasks
+                       for hand_off in task.hand_offs})
+    cite_kinds = [{"type": "object", "additionalProperties": False,
+                   "required": ["kind", "number"],
+                   "properties": {"kind": {"type": "string", "enum": [kind]},
+                                  "number": {"type": "integer", "enum": numbers}}}
+                  for kind, numbers in (("attempt", attempts), ("entry", list(input.entries)))
+                  if numbers]
+    updates: list[dict] = [{"type": "null"}]
+    for kind, states in APPLIES_TO.items():
+        ids = [task.id for task in input.tasks if task.state in states]
+        if ids and cite_kinds:
+            updates.append({"type": "object", "additionalProperties": False,
+                            "required": ["kind", "task", "reason", "cites"],
+                            "properties": {"kind": {"type": "string", "enum": [kind]},
+                                           "task": {"type": "integer", "enum": ids},
+                                           "reason": {"type": "string"},
+                                           "cites": {"type": "array", "minItems": 1,
+                                                     "items": {"anyOf": cite_kinds}}}})
+    choosable = [task.id for task in input.tasks
+                 if task.state in ("open", *APPLIES_TO["reopen"])]
+    next_task: list[dict] = [{"type": "null"}]
+    if choosable:
+        next_task.insert(0, {"type": "integer", "enum": choosable})
     return {"type": "object", "additionalProperties": False,
             "required": ["reasoning", "update", "next"],
             "properties": {"reasoning": {"type": "string"},
-                           "update": {"anyOf": [update, {"type": "null"}]},
-                           "next": {"anyOf": [{"type": "integer", "enum": ids},
-                                              {"type": "null"}]}}}
+                           "update": {"anyOf": updates},
+                           "next": {"anyOf": next_task}}}
 
 
 class ChatOrchestrator:

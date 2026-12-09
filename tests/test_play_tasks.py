@@ -115,7 +115,7 @@ def test_reopening_with_nothing_newer_than_the_stall_is_refused(tmp_path):
     reopen = Choice("Try again.", Reopen(1, "Again.", (Cite("attempt", 1),)), 1)
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "incomplete"]),
-        ScriptedOrchestrator([Choice("Go.", None, 1), stall, reopen]))
+        ScriptedOrchestrator([Choice("Go.", None, 1), stall, reopen, reopen]))
     assert result.ended == "error"
     assert "must cite an attempt after 1 or an entry after 0" in result.error
 
@@ -132,14 +132,27 @@ def test_a_limit_below_one_is_refused(tmp_path):
         run(tmp_path, ScriptedModel(), ScriptedReviewer(), limit=0)
 
 
-def test_a_broken_rule_ends_the_run_in_error_without_changing_the_list(tmp_path):
+def test_a_rule_broken_twice_ends_the_run_in_error_without_changing_the_list(tmp_path):
     stall = Choice("Uncited.", Stall(1, "No reason shown.", ()), None)
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
-        verdicts=["incomplete"]), ScriptedOrchestrator([Choice("Go.", None, 1), stall]))
+        verdicts=["incomplete"]), ScriptedOrchestrator([Choice("Go.", None, 1), stall, stall]))
     assert result.ended == "error" and "must cite" in result.error
     assert result.tasks[0].state == "open"
-    error = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][-1]
-    assert error["choice"] is None and "must cite" in error["error"]
+    errors = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][-2:]
+    assert all(row["choice"] is None and "must cite" in row["error"] for row in errors)
+
+
+def test_a_broken_rule_is_asked_again_with_the_rule(tmp_path):
+    uncited = Choice("Uncited.", Stall(1, "No reason shown.", ()), None)
+    cited = Choice("Cited.", Stall(1, "Money is 0.", (Cite("attempt", 1),)), None)
+    orchestrator = ScriptedOrchestrator([Choice("Go.", None, 1), uncited, cited])
+    result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
+        verdicts=["incomplete"]), orchestrator, tasks=("Find exit",))
+    assert (result.ended, result.tasks[0].state) == ("none_chosen", "stalled")
+    assert orchestrator.inputs[1].rejected is None
+    assert orchestrator.inputs[2].rejected == "a stall must cite what shows it"
+    calls = rows(tmp_path / "run/orchestrator_calls.jsonl")
+    assert "Your last answer was rejected: a stall must cite" in calls[2]["input"]
 
 
 def test_an_orchestrator_failure_ends_the_run_before_any_attempt(tmp_path):
