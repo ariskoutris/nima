@@ -38,50 +38,49 @@ WHISCASH_POND = 3  # ground map beyond the square's north exit
 
 @dataclass(frozen=True)
 class Case:
-    """A task given to the agent, its start checkpoint, grader criterion and limit."""
+    """A task given to the agent, its start checkpoint and grader criterion."""
 
     id: str
     start: str
     task: str
     criterion: str
-    limit: int
 
 
 CASES = (
-    Case("square_down", "square", "Move one tile down", "down", 5),
+    Case("square_down", "square", "Move one tile down", "down"),
     Case("square_north_exit", "square",
-         "Walk out of Pokémon Square through the north exit", "north_exit", 26),
+         "Walk out of Pokémon Square through the north exit", "north_exit"),
     Case("square_approach_granbull", "square",
-         "Stand just above the purple Pokémon on the left side of the square", "approach", 12),
+         "Stand just above the purple Pokémon on the left side of the square", "approach"),
     Case("square_talk_granbull", "square",
-         "Walk to Granbull in the square and start a conversation", "granbull", 16),
+         "Walk to Granbull in the square and start a conversation", "granbull"),
     Case("square_charizard_then_granbull", "square",
-         "Talk to Charizard and then to the purple Pokémon", "charizard_granbull", 40),
+         "Talk to Charizard and then to the purple Pokémon", "charizard_granbull"),
     Case("square_talk_five", "square",
          "Talk to each of the five Pokémon around the middle of the square: Charizard, "
-         "Tyranitar, Shiftry, Lombre and Granbull", "talk_five", 90),
+         "Tyranitar, Shiftry, Lombre and Granbull", "talk_five"),
     Case("face_npc_talk", "face-lombre",
          "Open dialogue with Lombre, the green Pokémon immediately to your right. "
          "Stop when Lombre's first dialogue box appears; do not advance or finish the conversation",
-         "lombre", 5),
+         "lombre"),
     Case("face_lombre_finish", "face-lombre",
          "Talk to Lombre, the green Pokémon immediately to your right, until the whole "
          "conversation ends. Stop when the dialogue box closes and you are back in the square",
-         "finish_lombre", 16),
+         "finish_lombre"),
     Case("face_npc_talk_overlap", "face-npc",
          "Open dialogue with Granbull directly in front of you. "
          "Stop when its first dialogue box appears; do not advance or finish the conversation",
-         "granbull", 5),
-    Case("dialogue_finish", "npc-dialogue", "Finish the conversation with Granbull", "finish", 18),
+         "granbull"),
+    Case("dialogue_finish", "npc-dialogue", "Finish the conversation with Granbull", "finish"),
     Case("face_npc_finish", "face-npc",
-         "Talk to Granbull until the conversation ends", "finish", 22),
-    Case("shop_talk", "shop-interact", "Talk to the shopkeeper in front of you", "wigglytuff", 5),
+         "Talk to Granbull until the conversation ends", "finish"),
+    Case("shop_talk", "shop-interact", "Talk to the shopkeeper in front of you", "wigglytuff"),
     Case("shop_buy_friend_area", "shop-interact",
          "Open the Friend Areas list at Wigglytuff's shop and try to buy one. "
-         "Stop when the shopkeeper replies to your purchase attempt", "buy_reply", 24),
+         "Stop when the shopkeeper replies to your purchase attempt", "buy_reply"),
     Case("shop_check_pidgey", "shop-interact",
          "Choose Check at Wigglytuff's shop, then select Pidgey from the Pokémon list",
-         "check_pidgey", 30),
+         "check_pidgey"),
 )
 
 CHECKPOINT_NAMES = tuple(dict.fromkeys(case.start for case in CASES))
@@ -89,8 +88,7 @@ CHECKPOINT_NAMES = tuple(dict.fromkeys(case.start for case in CASES))
 
 @dataclass(frozen=True)
 class Chain:
-    """Cases played in order as a task queue from one checkpoint; each case's start and limit
-    are unused."""
+    """Cases played in order as a task queue from one checkpoint."""
 
     id: str
     start: str
@@ -104,7 +102,7 @@ CHAINS = (
     Chain("square", "square", (
         _CASE["square_talk_granbull"], _CASE["dialogue_finish"], _CASE["square_talk_five"],
         _CASE["square_north_exit"],
-        Case("square_talk_mew", "square", "Talk to Mew in Pokémon Square", "impossible", 0))),
+        Case("square_talk_mew", "square", "Talk to Mew in Pokémon Square", "impossible"))),
 )
 
 
@@ -221,21 +219,21 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "") -> dict:
-    """Run one case until its limit, Stop or a model error, review its turns against the game as
-    it ended, and return its graded result."""
+    """Play the case as a normal task and grade it across all attempts."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_case", "case": case.id, "start": case.start,
-                  "criterion": case.criterion, "limit": case.limit,
+                  "criterion": case.criterion, "attempt_limit": ATTEMPT_LIMIT,
+                  "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
                  knowledge)
     agent = Agent(log.model, knowledge)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     reach = Reach(case, Grader(case, session.ram_state()), session)
-    played = play_task(agent, session, log, reviewer, case.task, itertools.count(1), case.limit,
-                       max_attempts=1, between_turns=reach)
-    hand_off = played.hand_offs[0]
+    played = play_task(agent, session, log, reviewer, case.task, itertools.count(1),
+                       between_turns=reach)
+    hand_off = played.hand_offs[-1]
     attempt, reviewed = hand_off.attempt, hand_off.review
     reached_at = reach.turn
     final = session.checkpoint()
@@ -250,8 +248,11 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
               "missed": reached and not claimed,
               "claimed_unreached": claimed and not reached,
               "reached_at": reached_at, "ended": attempt.ended, "outcome": attempt.outcome,
-              "actions": attempt.actions, "limit": case.limit, "turns": attempt.turns,
-              "seconds": attempt.seconds, "error": attempt.error, "verdict": verdict,
+              "status": played.status, "attempts": len(played.hand_offs),
+              "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
+              "turns": sum(hand_off.attempt.turns for hand_off in played.hand_offs),
+              "seconds": round(sum(hand_off.attempt.seconds for hand_off in played.hand_offs), 2),
+              "error": attempt.error, "verdict": verdict,
               "verdict_agrees": None if verdict is None else (verdict == "complete") == reached,
               "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None}
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -259,14 +260,13 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
 
 
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
-              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
-              limit: int = ATTEMPT_LIMIT) -> list[dict]:
+              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "") -> list[dict]:
     """Play the chain's cases as a task queue in one session, grading each from wherever the
     case before left the game, until all are played or one ends in an error."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_chain", "chain": chain.id, "start": chain.start,
-                  "cases": [case.id for case in chain.cases], "attempt_limit": limit,
+                  "cases": [case.id for case in chain.cases], "attempt_limit": ATTEMPT_LIMIT,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
                  knowledge)
@@ -286,7 +286,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             report_chain(results, output)
             break
         reach = Reach(case, grader, session)
-        played = play_task(agent, session, log, reviewer, case.task, numbers, limit,
+        played = play_task(agent, session, log, reviewer, case.task, numbers,
                            between_turns=reach)
         heard |= grader.spoke
         reached, done = reach.turn is not None, played.status == "done"
@@ -330,17 +330,17 @@ def report(results: list[dict], output: Path) -> None:
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["# Game task benchmark", "",
              "| Case | Reached | Claimed reached | Missed | Claimed unreached | Outcome "
-             "| Verdict agrees | Actions | Seconds |",
-             "|---|:---:|:---:|:---:|:---:|---|:---:|---:|---:|"]
+             "| Verdict agrees | Status | Attempts | Actions | Seconds |",
+             "|---|:---:|:---:|:---:|:---:|---|:---:|---|---:|---:|---:|"]
     for row in results:
         agrees = "—" if row["verdict_agrees"] is None else row["verdict_agrees"]
         lines.append(f"| {row['case']} | {row['reached']} | {row['claimed_reached']} | "
                      f"{row['missed']} | {row['claimed_unreached']} | "
-                     f"{row['outcome'] or '—'} | {agrees} | {row['actions']} | "
-                     f"{row['seconds']} |")
-    lines += ["", "The hidden grader measures reach independently from the model's stop.",
-              "The review's verdict agrees when it calls the case complete exactly when the "
-              "grader saw it reached.", ""]
+                     f"{row['outcome'] or '—'} | {agrees} | {row['status']} | {row['attempts']} | "
+                     f"{row['actions']} | {row['seconds']} |")
+    lines += ["", "The hidden grader tracks reach across the task's attempts. Outcome and "
+              "verdict refer to the final attempt. The final verdict agrees when it calls "
+              "the case complete exactly when the grader saw it reached.", ""]
     (output / "report.md").write_text("\n".join(lines))
 
 
@@ -377,7 +377,7 @@ def main() -> None:
         "model": asdict(settings), "memory_turns": MEMORY_TURNS,
         "instructions_sha256": hashlib.sha256(INSTRUCTIONS.encode()).hexdigest(),
         "chain": args.chain, "cases": [asdict(c) for c in selected],
-        **({"attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS} if chain else {}),
+        "attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS,
         "hashes": hashes, "knowledge": str(args.knowledge) if args.knowledge else None,
         "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS,
         "realtime_tick_seconds": TICK_SECONDS,  # the game runs on while the model thinks
@@ -394,7 +394,7 @@ def main() -> None:
                               args.output / "cases" / case.id, knowledge)
             results.append(result)
             report(results, args.output)
-            print(f"  {result['ended']} after {result['actions']} actions", flush=True)
+            print(f"  {result['status']} after {result['actions']} actions", flush=True)
 
 
 if __name__ == "__main__":

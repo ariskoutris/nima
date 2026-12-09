@@ -110,9 +110,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   and durations of them are ticks, never frames.
 - attempt: the agent playing a task in real time from wherever the game is, until it stops,
   reaches its limit or its model fails (`attempt.play_attempt`). Each has a number, unique within
-  its run directory, which its log rows carry. limit: an attempt's action budget, a case's own in
-  the benchmark. The runner records how an attempt ended (stop, limit or model error); the agent
-  is never told its limit.
+  its run directory, which its log rows carry. limit: an attempt's action budget. The runner
+  records how an attempt ended (stop, limit or model error); the agent is never told its limit.
 - hand-off: an attempt in `attempt.play_task` with the review of the task after it
   (`HandOff`), from which `next_step` chooses what follows: done only on a complete verdict; a
   Stop otherwise ends the task as stopped; reaching the limit resumes it with its memory and
@@ -121,9 +120,8 @@ One term per concept in code, prompts, log fields, flags and docs:
 - task queue: a file of tasks, one per line, played in order in one session from a save state,
   each from wherever the game is after the one before (`task_queue.play_queue`). It stops at the
   first task that ends in error.
-- case: one benchmark task, played as one attempt within its own limit. chain: benchmark cases
-  played as a task queue from one save state, each as a task in attempts of the queue's limit,
-  graded from wherever the case before left the game.
+- case: one benchmark task, played with the normal attempt limit and cap. chain: benchmark cases
+  played as a task queue from one save state, graded from wherever the case before left the game.
   variant: one probe configuration.
 - Don't use "goal" or "decision". "steering" is reserved for future mid-run operator guidance.
 
