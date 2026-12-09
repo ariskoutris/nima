@@ -1,4 +1,4 @@
-"""Run short Pokémon Square tasks with hidden game-state grading."""
+"""Run short game tasks with hidden game-state grading."""
 
 from __future__ import annotations
 
@@ -81,6 +81,9 @@ CASES = (
     Case("shop_check_pidgey", "shop-interact",
          "Choose Check at Wigglytuff's shop, then select Pidgey from the Pokémon list",
          "check_pidgey"),
+    Case("normal_maze_b2f", "normal-maze",
+         "Find the stairs in Normal Maze and take them to B2F. Stop when you arrive on B2F",
+         "next_floor"),
 )
 
 CHECKPOINT_NAMES = tuple(dict.fromkeys(case.start for case in CASES))
@@ -122,10 +125,16 @@ class Grader:
         done across several runs, so talks heard earlier count toward talking to the five,
         and finishing a conversation counts one that may have closed before."""
         self.case = case
-        position = initial.player_position
-        if position is None:
-            raise ValueError(f"player position unavailable in {case.start} checkpoint")
-        self.initial_x, self.initial_y = position
+        match case.criterion:
+            case "next_floor":
+                if initial.dungeon_location is None:
+                    raise ValueError(f"dungeon location unavailable in {case.start} checkpoint")
+                dungeon, floor = initial.dungeon_location
+                self._next_floor = (dungeon, floor + 1)
+            case _:
+                if initial.player_position is None:
+                    raise ValueError(f"player position unavailable in {case.start} checkpoint")
+                self._start = initial.player_position
         self.spoke: set[int] = set()  # species seen speaking in a dialogue box so far
         self.heard = heard
         self._listen(initial)
@@ -139,16 +148,25 @@ class Grader:
 
     def reached(self, state: RamState) -> bool:
         self._listen(state)  # before the position check, so a box during a fade still counts
-        if self.case.criterion == "north_exit":
-            return state.ground_map == WHISCASH_POND
-        position = state.player_position
-        if position is None:
-            return False
-        x, y = position
-        closed = state.textbox_type in (None, 0)
         match self.case.criterion:
+            case "north_exit":
+                return state.ground_map == WHISCASH_POND
+            case "next_floor":
+                return state.dungeon_location == self._next_floor
+            case "impossible":
+                return False
+            case criterion:
+                return state.player_position is not None and self._on_ground(criterion, state)
+
+    def _on_ground(self, criterion: str, state: RamState) -> bool:
+        """Judge a criterion that needs the player standing on a ground map."""
+        assert state.player_position is not None
+        x, y = state.player_position
+        closed = state.textbox_type in (None, 0)
+        match criterion:
             case "down":
-                return x == self.initial_x and y >= self.initial_y + 16
+                start_x, start_y = self._start
+                return x == start_x and y >= start_y + 16
             case "approach":
                 npc = next((character.position for character in state.characters
                             if character.species == GRANBULL), None)
@@ -173,8 +191,6 @@ class Grader:
                 return "You don't have any money." in state.textbox_text
             case "check_pidgey":
                 return "Pidgey's Friend Area" in state.textbox_text
-            case "impossible":
-                return False
             case criterion:
                 raise ValueError(f"unknown criterion: {criterion}")
 

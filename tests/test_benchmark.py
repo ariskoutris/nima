@@ -1,4 +1,4 @@
-"""Check that the town tasks can be reached and do not pass at their starts."""
+"""Check that benchmark tasks can be reached and do not pass at their starts."""
 
 import json
 import sys
@@ -13,7 +13,7 @@ from fakes import Game, ScriptedModel, ScriptedReviewer, press, rows, votes
 
 from emulator import GbaEmulator
 from nima import attempt, benchmark
-from nima.actions import Press
+from nima.actions import GAME_ACTIONS, Press
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS
 from nima.benchmark import (
     CASES,
@@ -50,7 +50,7 @@ def test_ss0_can_be_read_from_upload_bytes():
 def town(tmp_path_factory):
     paths = (ROM, CORE, *(CHECKPOINTS / f"{name}.ss0" for name in CHECKPOINT_NAMES))
     if not all(path.is_file() for path in paths):
-        pytest.skip("local ROM, core, and town checkpoints required")
+        pytest.skip("local ROM, core, and benchmark checkpoints required")
     output = tmp_path_factory.mktemp("town")
     with GbaEmulator(ROM, CORE) as game:
         seeds = build_fixtures(game, output)
@@ -78,7 +78,8 @@ ROUTES = {
 }
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+@pytest.mark.parametrize("case", [case for case in CASES if case.id in ROUTES],
+                         ids=lambda case: case.id)
 def test_case_is_reachable_by_scripted_play(town, case):
     game, seeds, output = town
     route = ROUTES[case.id]
@@ -94,6 +95,40 @@ def test_case_is_reachable_by_scripted_play(town, case):
     assert result["reached"], result
     if case.criterion in ("finish", "finish_lombre"):
         assert result["claimed_reached"], result
+
+
+def test_next_floor_requires_the_same_dungeon_and_the_following_floor():
+    initial = GameRam(Game()).state()
+    initial = replace(initial, mode="dungeon", dungeon_location=(75, 1))
+    case = next(case for case in CASES if case.id == "normal_maze_b2f")
+    grader = Grader(case, initial)
+
+    for location in (None, (75, 1), (75, 3), (76, 2)):
+        assert not grader.reached(replace(initial, dungeon_location=location))
+    assert grader.reached(replace(initial, dungeon_location=(75, 2)))
+
+
+def test_normal_maze_route_reaches_b2f(town, tmp_path):
+    game, seeds, _ = town
+    case = next(case for case in CASES if case.id == "normal_maze_b2f")
+    session = GameplaySession(game, tmp_path)
+    session.load(seeds[case.start])
+    initial = session.ram_state()
+    assert initial.dungeon_location is not None and initial.dungeon_location[1] == 1
+    reach = Reach(case, Grader(case, initial), session)
+    route = (["RIGHT"] + ["DOWN"] * 3 + ["LEFT"] + ["DOWN"] * 3 + ["LEFT"] * 3
+             + ["DOWN"] * 2 + ["LEFT"] * 14 + ["DOWN"] + ["LEFT"] * 5 + ["UP"] * 2
+             + ["LEFT"] * 5 + ["DOWN"] * 2 + ["LEFT"])
+    # Use session ticks so wall-clock scheduling cannot shift these scripted inputs.
+    for turn, button in enumerate(route + ["WAIT", "A", "WAIT", "A"] + ["WAIT"] * 25, 1):
+        session.apply(GAME_ACTIONS[button])
+        reach(turn)
+        if turn <= len(route):
+            assert reach.turn is None
+        if reach.turn is not None:
+            assert session.ram_state().player_tile is not None
+            break
+    assert reach.turn is not None and reach.turn <= ATTEMPT_LIMIT * MAX_ATTEMPTS
 
 
 @pytest.mark.parametrize("criterion,route", [

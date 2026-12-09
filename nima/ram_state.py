@@ -35,6 +35,7 @@ DUNGEON_WINDOW_KIND = 0x0202EDD0  # gUnknown_202EDD0, set by the dungeon window 
 # The renderer uses these kinds for menu windows, including custom windows drawn by
 # DungeonShowWindows.
 DUNGEON_MENU_WINDOWS = frozenset({6, 7, 8, 9, 10})
+DUNGEON_LOCATION = 0x644  # Dungeon.unk644.dungeonLocation
 TEAM_POKEMON, TEAM_SIZE = 0x1357C, 4  # Dungeon.teamPokemon
 ENTITY_MONSTER = 1
 ENTITY_POSITION, ENTITY_INFO = 0x4, 0x70  # Entity.pos (tiles), Entity.axObj.info.monster
@@ -105,6 +106,7 @@ class RamState:
     textbox_text: str
     ground_map: int | None
     characters: tuple[GroundCharacter, ...]
+    dungeon_location: tuple[int, int] | None
 
 
 class GameRam:
@@ -190,6 +192,13 @@ class GameRam:
         x, y = struct.unpack("<hh", self._game.read_memory(leader[0] + ENTITY_POSITION, 4))
         return x, y
 
+    def dungeon_location(self) -> tuple[int, int] | None:
+        """Return (dungeon id, floor number) when the leader is on a dungeon floor."""
+        if self._dungeon_leader() is None:
+            return None
+        dungeon = self._value(DUNGEON, "<I")
+        return struct.unpack("<BB", self._game.read_memory(dungeon + DUNGEON_LOCATION, 2))
+
     def player_direction(self) -> str | None:
         """Return the way the leader faces on ground maps and in dungeons, or None elsewhere."""
         if (lives := self._ground_lives()) is not None:
@@ -264,4 +273,5 @@ class GameRam:
         speaker = self.speaker() if textbox_type in (1, 4) else None  # boxes with a portrait
         return RamState(self.mode(), textbox_type, self.text_printing(), speaker,
                         self.player_position(), self.player_tile(), self.player_direction(),
-                        self.textbox_text(), self.ground_map(), self.ground_characters())
+                        self.textbox_text(), self.ground_map(), self.ground_characters(),
+                        self.dungeon_location())
