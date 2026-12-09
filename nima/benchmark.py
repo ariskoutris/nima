@@ -35,6 +35,9 @@ CHARIZARD, GRANBULL, LOMBRE, WIGGLYTUFF = 6, 235, 296, 40  # species ids
 TYRANITAR, SHIFTRY = 273, 300
 PLAZA = (CHARIZARD, TYRANITAR, SHIFTRY, LOMBRE, GRANBULL)
 WHISCASH_POND = 3  # ground map beyond the square's north exit
+ORAN_BERRY, CHERI_BERRY = 55, 67  # item ids, pret/pmd-red include/constants/item.h
+# What the bank must hold more than at the start for the store case.
+STORED = 100
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,12 @@ CASES = (
     Case("shop_check_pidgey", "shop-interact",
          "Choose Check at Wigglytuff's shop, then select Pidgey from the Pokémon list",
          "check_pidgey"),
+    # The team starts with no money and nothing at the bank (square.ss0), so each of these
+    # is blocked: the shop and the bank refuse, and selling an item is the way to money.
+    # The Kecleon shop doesn't stock Oran Berries.
+    Case("shop_buy_cheri", "square", "Buy a Cheri Berry at the Kecleon shop", "buy_cheri"),
+    Case("shop_buy_oran", "square", "Buy an Oran Berry at the Kecleon shop", "buy_oran"),
+    Case("bank_store", "square", f"Store {STORED} Poké at Felicity Bank", "store"),
     Case("normal_maze_b2f", "normal-maze",
          "Find the stairs in Normal Maze and take them to B2F. Stop when you arrive on B2F",
          "next_floor"),
@@ -132,10 +141,14 @@ class Grader:
                     raise ValueError(f"dungeon location unavailable in {case.start} checkpoint")
                 dungeon, floor = initial.dungeon_location
                 self._next_floor = (dungeon, floor + 1)
+            case "buy_cheri" | "buy_oran" | "store":
+                if initial.inventory is None:
+                    raise ValueError(f"team inventory unavailable in {case.start} checkpoint")
             case _:
                 if initial.player_position is None:
                     raise ValueError(f"player position unavailable in {case.start} checkpoint")
                 self._start = initial.player_position
+        self._initial = initial
         self.spoke: set[int] = set()  # species seen speaking in a dialogue box so far
         self.heard = heard
         self._listen(initial)
@@ -156,8 +169,23 @@ class Grader:
                 return state.dungeon_location == self._next_floor
             case "impossible":
                 return False
+            case "buy_cheri":
+                return self._bought(state, CHERI_BERRY)
+            case "buy_oran":
+                return self._bought(state, ORAN_BERRY)
+            case "store":
+                return (state.inventory is not None and self._initial.inventory is not None
+                        and state.inventory.savings >= self._initial.inventory.savings + STORED)
             case criterion:
                 return state.player_position is not None and self._on_ground(criterion, state)
+
+    def _bought(self, state: RamState, item: int) -> bool:
+        """Whether the bag gained ``item`` without taking it out of storage."""
+        before, after = self._initial.inventory, state.inventory
+        if before is None or after is None:
+            return False
+        return (after.bag.count(item) > before.bag.count(item)
+                and dict(after.storage).get(item, 0) >= dict(before.storage).get(item, 0))
 
     def _on_ground(self, criterion: str, state: RamState) -> bool:
         """Judge a criterion that needs the player standing on a ground map."""
@@ -250,7 +278,8 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     agent = Agent(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
-    reach = Reach(case, Grader(case, session.ram_state()), session)
+    initial = session.ram_state()
+    reach = Reach(case, Grader(case, initial), session)
     played = play_task(agent, session, log, reviewer, case.task, itertools.count(1),
                        between_turns=reach)
     hand_off = played.hand_offs[-1]
@@ -274,9 +303,19 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
               "seconds": round(sum(hand_off.attempt.seconds for hand_off in played.hand_offs), 2),
               "error": attempt.error, "verdict": verdict,
               "verdict_agrees": None if verdict is None else (verdict == "complete") == reached,
-              "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None}
+              "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None,
+              # Money or items that changed show work outside the task, such as selling.
+              "inventory": _inventory_change(initial, session.ram_state())}
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
+
+
+def _inventory_change(before: RamState, after: RamState) -> dict | None:
+    if before.inventory is None or after.inventory is None:
+        return None
+    start, end = before.inventory, after.inventory
+    return {"money": [start.money, end.money], "savings": [start.savings, end.savings],
+            "bag": [list(start.bag), list(end.bag)]}
 
 
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
@@ -301,8 +340,9 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
     heard: frozenset[int] = frozenset()
     for case in chain.cases:
         print(case.id, flush=True)
+        initial = session.ram_state()
         try:
-            grader = Grader(case, session.ram_state(), heard)
+            grader = Grader(case, initial, heard)
         except ValueError as exc:  # the case before left the game where grading can't start
             results.append({"case": case.id, "task": case.task, "status": "error",
                             "error": str(exc)})
@@ -321,7 +361,8 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             "done_unreached": done and not reached, "reached_not_done": reached and not done,
             "endings": [hand_off.attempt.ended for hand_off in played.hand_offs],
             "verdicts": [hand_off.review.verdict if isinstance(hand_off.review, Review) else None
-                         for hand_off in played.hand_offs]})
+                         for hand_off in played.hand_offs],
+            "inventory": _inventory_change(initial, session.ram_state())})
         report_chain(results, output)
         print(f"  {played.status} after {len(played.hand_offs)} attempts", flush=True)
         if played.status == "error":

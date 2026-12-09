@@ -20,10 +20,13 @@ from nima.benchmark import (
     CHAINS,
     CHECKPOINT_NAMES,
     CHECKPOINTS,
+    CHERI_BERRY,
     CORE,
     GRANBULL,
+    ORAN_BERRY,
     PLAZA,
     ROM,
+    STORED,
     Case,
     Chain,
     Grader,
@@ -34,7 +37,7 @@ from nima.benchmark import (
 )
 from nima.chat import ChatSettings
 from nima.knowledge import Entry, to_row
-from nima.ram_state import GameRam
+from nima.ram_state import GameRam, Inventory
 from nima.review import Finding
 from nima.run_log import FORMAT_VERSION
 from nima.session import Checkpoint, GameplaySession, read_ss0, restore
@@ -618,7 +621,7 @@ def test_run_case_reviews_each_attempt_and_caps_after_the_normal_budget(tmp_path
     assert set(result) == set([
         "case", "task", "reached", "claimed_reached", "missed", "claimed_unreached",
         "reached_at", "ended", "outcome", "actions", "status", "attempts", "turns", "seconds",
-        "error", "verdict", "verdict_agrees", "review_error",
+        "error", "verdict", "verdict_agrees", "review_error", "inventory",
     ])
     log = rows(output / "turns.jsonl")
     assert [(row["actions"], row["limit"]) for row in log if row["event"] == "attempt_end"] == [
@@ -678,3 +681,57 @@ def test_benchmark_loads_entries_from_an_earlier_run(tmp_path, monkeypatch):
     assert run.call_args.args[7] == (entry,)
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["learned"] == str(entries) and str(entries) in config["hashes"]
+
+
+@pytest.mark.parametrize("criterion,item", [("buy_cheri", CHERI_BERRY), ("buy_oran", ORAN_BERRY)])
+def test_a_purchase_counts_only_an_item_the_bag_gained(criterion, item):
+    start = Inventory(0, 0, (item, 95), ((item, 2),))
+    initial = replace(GameRam(Game()).state(), inventory=start)
+    grader = Grader(next(case for case in CASES if case.criterion == criterion), initial)
+    assert not grader.reached(replace(initial, inventory=replace(start, bag=(95, item))))
+    # Taken out of storage, not bought.
+    assert not grader.reached(replace(initial, inventory=replace(
+        start, bag=(item, 95, item), storage=((item, 1),))))
+    assert grader.reached(replace(initial, inventory=replace(start, bag=(item, 95, item))))
+
+
+def test_storing_counts_savings_beyond_the_start():
+    start = Inventory(0, 40, (), ())
+    initial = replace(GameRam(Game()).state(), inventory=start)
+    grader = Grader(next(case for case in CASES if case.criterion == "store"), initial)
+    assert not grader.reached(replace(initial, inventory=replace(
+        start, savings=40 + STORED - 1, money=500)))
+    assert grader.reached(replace(initial, inventory=replace(start, savings=40 + STORED)))
+
+
+def test_an_inventory_case_needs_a_team_inventory_at_its_start():
+    with pytest.raises(ValueError, match="team inventory unavailable"):
+        Grader(next(case for case in CASES if case.criterion == "store"),
+               GameRam(Game()).state())
+
+
+# Sell the Special Band, leave the sell list, then buy the Cheri Berry (4th in the list); too
+# long for a case's action budget, so it is played on the session directly.
+SELL_THEN_BUY_CHERI = [{"W": "WAIT"}.get(button, button) for button in (
+        ["LEFT"] * 14 + ["UP"] * 4
+        + "A W W W A W W DOWN A W W W W A W W DOWN DOWN DOWN A W W A W W W A W W W A W W A W W W W"
+          .split()
+        + "A W W W W B W W W W W B W W W W UP A W W W A".split() + ["W"] * 10
+        + "A W W DOWN W DOWN W DOWN W A W W A W W W A W W W A".split())]
+
+
+def test_selling_an_item_unblocks_the_cheri_berry(town, tmp_path):
+    game, seeds, _ = town
+    case = next(case for case in CASES if case.id == "shop_buy_cheri")
+    session = GameplaySession(game, tmp_path)
+    session.load(seeds[case.start])
+    initial = session.ram_state()
+    assert initial.inventory is not None
+    assert (initial.inventory.money, initial.inventory.savings) == (0, 0)
+    grader = Grader(case, initial)
+    for button in SELL_THEN_BUY_CHERI[:-1]:
+        session.apply(GAME_ACTIONS[button])
+        assert not grader.reached(session.ram_state())
+    session.apply(GAME_ACTIONS[SELL_THEN_BUY_CHERI[-1]])
+    state = session.ram_state()
+    assert grader.reached(state) and state.inventory.money == 1500 - 120

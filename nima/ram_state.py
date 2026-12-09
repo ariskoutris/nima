@@ -31,6 +31,14 @@ SPECIES_NAME_SIZE = 16  # longest name read; names end at the first zero byte
 # pmd-red names gDungeon without an address; this is the EWRAM_INIT pointer whose team slot 0
 # points at its own teamPokemonEntities, found by scanning RAM in normal-maze.ss0.
 DUNGEON = 0x0203B418  # gDungeon
+# gTeamInventoryRef has no address in pmd-red; this pointer leads to a TeamInventory in
+# square.ss0 and normal-maze.ss0, found by scanning the EWRAM_INIT pointers for its layout.
+TEAM_INVENTORY = 0x0203B460
+# TeamInventory.teamItems: 20 Items of 4 bytes (flags, quantity, id), bit 0 of flags set when
+# the slot holds an item; teamStorage: a count per item id; then teamMoney and teamSavings.
+BAG_SIZE, BAG_ITEM_SIZE, ITEM_EXISTS = 20, 4, 1
+STORAGE, STORAGE_SIZE = 0x50, 240
+TEAM_MONEY, TEAM_SAVINGS = 0x260, 0x264
 DUNGEON_WINDOW_KIND = 0x0202EDD0  # gUnknown_202EDD0, set by the dungeon window renderer
 # The renderer uses these kinds for menu windows, including custom windows drawn by
 # DungeonShowWindows.
@@ -93,6 +101,16 @@ class GroundCharacter:
 
 
 @dataclass(frozen=True)
+class Inventory:
+    """What the team owns."""
+
+    money: int
+    savings: int  # money stored at the bank
+    bag: tuple[int, ...]  # the item ids the team carries, in bag order
+    storage: tuple[tuple[int, int], ...]  # (item id, count) for each item kept in storage
+
+
+@dataclass(frozen=True)
 class RamState:
     """A full snapshot of what the session reads from RAM, for grading and the operator."""
 
@@ -107,6 +125,7 @@ class RamState:
     ground_map: int | None
     characters: tuple[GroundCharacter, ...]
     dungeon_location: tuple[int, int] | None
+    inventory: Inventory | None  # None while the game has no team inventory
 
 
 class GameRam:
@@ -284,4 +303,18 @@ class GameRam:
         return RamState(self.mode(), textbox_type, self.text_printing(), speaker,
                         self.player_position(), self.player_tile(), self.player_direction(),
                         self.textbox_text(), self.ground_map(), self.ground_characters(),
-                        self.dungeon_location())
+                        self.dungeon_location(), self.inventory())
+
+    def inventory(self) -> Inventory | None:
+        """Return what the team owns, or None while there is no team inventory."""
+        inventory = self._value(TEAM_INVENTORY, "<I")
+        if not _ewram(inventory, TEAM_SAVINGS + 4):
+            return None
+        bag = self._game.read_memory(inventory, BAG_SIZE * BAG_ITEM_SIZE)
+        items = tuple(bag[slot + 2] for slot in range(0, len(bag), BAG_ITEM_SIZE)
+                      if bag[slot] & ITEM_EXISTS)
+        counts = struct.unpack(f"<{STORAGE_SIZE}H",
+                               self._game.read_memory(inventory + STORAGE, STORAGE_SIZE * 2))
+        return Inventory(self._value(inventory + TEAM_MONEY, "<i"),
+                         self._value(inventory + TEAM_SAVINGS, "<i"), items,
+                         tuple((item, count) for item, count in enumerate(counts) if count))
