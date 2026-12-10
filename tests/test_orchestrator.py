@@ -105,6 +105,14 @@ def test_the_next_task_must_be_open_once_the_update_applies():
         tasks.check(Choice("Why.", None, 5, "", None), entries=())
 
 
+def test_a_new_task_is_chosen_only_with_the_add_that_creates_it():
+    tasks = played(hand_off(1, "stop"))
+    abandon = Abandon(1, "Never sold here.", FIRST)
+    with pytest.raises(RuleBreak, match="no add: an answer makes one update, so add now"):
+        tasks.check(Choice("Why.", abandon, 3, "", None), entries=())
+    tasks.check(Choice("Why.", Add("Talk to Kecleon", "Seen.", FIRST), 3, "", None), entries=())
+
+
 def test_a_stall_says_what_a_capped_task_waits_for():
     tasks = played(hand_off(1), hand_off(2), hand_off(3), texts=("Buy a berry",))
     choice = Choice("Why.", Stall(1, "Money is 0.", FIRST, "missing"), None, "", None)
@@ -448,5 +456,5 @@ def test_guidance_lines_are_joined_and_a_new_task_needs_an_add(monkeypatch):
     tasks = played(hand_off(1))
     choice = ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
     assert (choice.guidance, choice.next) == ("West of the plaza.\nKecleon sells.", 3)
-    with pytest.raises(RuleBreak, match="add it in the update to play it"):
+    with pytest.raises(RuleBreak, match="this answer has no add"):
         tasks.check(choice, entries=())

@@ -56,7 +56,9 @@ and which attempt just ended. Code has already marked a task done when a review 
 complete, and capped when it used all its attempts. A capped or stalled task is set aside: \
 only an open task can be chosen.
 
-First reconcile the task list with at most one update, then choose the next task.
+First reconcile the task list with at most one update, then choose the next task. When two \
+changes are due, make the one the next task needs; the other waits for a later answer, and an \
+open task you don't choose stays open.
 - reasoning: what the attempts show about each open task, then your update and choice.
 - update: null when the list needs no change. Otherwise one of:
   - stall: an open or capped task can't progress now. blocker: "missing" when the actor \
@@ -286,9 +288,12 @@ class TaskList:
         after = self._after(choice.update, entries)
         opened = [task.id for task in after if task.state == "open"]
         match choice.next:
+            case int(id) if id == len(after) + 1:
+                raise RuleBreak(f'next "{NEW_LABEL}" plays the task an add creates, and this '
+                                "answer has no add: an answer makes one update, so add now "
+                                "and make any other change in a later answer")
             case int(id) if id not in opened:
-                state = (after[id - 1].state if 1 <= id <= len(after)
-                         else "not in the list: add it in the update to play it")
+                state = after[id - 1].state if 1 <= id <= len(after) else "not in the list"
                 raise RuleBreak(f"the next task must be open: task {id} is {state}")
             case None | Explore() if opened:
                 raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it "
