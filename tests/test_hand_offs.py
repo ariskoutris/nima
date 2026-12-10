@@ -121,7 +121,7 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
 
 
 def test_next_step_refuses_an_attempt_that_ended_in_a_model_error():
-    with pytest.raises(ValueError, match="model error"):
+    with pytest.raises(ValueError, match="model_error"):
         next_step(attempt("model_error"), review("complete"), 1, MAX_ATTEMPTS)
 
 

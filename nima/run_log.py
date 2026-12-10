@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 43  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 44  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 

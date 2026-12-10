@@ -165,9 +165,11 @@ One term per concept in code, prompts, log fields, flags and docs:
 - frame: an image in memory. screenshot: its saved PNG. tick: one emulated GBA frame; counts
   and durations of them are ticks, never frames.
 - attempt: the actor playing a task in real time from wherever the game is, until it stops,
-  reaches its limit or its model fails (`attempt.play_attempt`). Each has a number, unique within
+  reaches its limit, its model fails or the operator interrupts it by loading another game state
+  (`attempt.play_attempt`). Each has a number, unique within
   its run directory, which its log rows carry. limit: an attempt's action budget. The runner
-  records how an attempt ended (stop, limit or model error); the actor is never told its limit.
+  records how an attempt ended (stop, limit, model error or interrupted, which is not
+  reviewed); the actor is never told its limit.
 - hand-off: an attempt with the review of the task after it (`HandOff`). In a task list run
   the orchestrator chooses what follows: the same task resumes with its memory, another task
   starts with its last progress. A benchmark case or chain follows `next_step`: done only on a

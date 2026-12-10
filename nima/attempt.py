@@ -26,9 +26,15 @@ if TYPE_CHECKING:
 ATTEMPT_LIMIT = 30
 MAX_ATTEMPTS = 3
 
-Ending = Literal["stop", "limit", "model_error"]
+# How an attempt ended: the actor stopped, it reached its limit, its model failed, or the
+# operator interrupted it by replacing the game it played.
+Ending = Literal["stop", "limit", "model_error", "interrupted"]
 Step = Literal["done", "resume", "stopped", "capped"]
 TaskStatus = Literal["done", "stopped", "capped", "error"]
+
+
+class Interrupted(Exception):
+    """Raised by ``between_turns`` to end an attempt before its next turn."""
 
 
 @dataclass(frozen=True)
@@ -48,7 +54,8 @@ class Attempt:
 
 @dataclass(frozen=True)
 class HandOff:
-    """One attempt and its review. A model error on the first turn leaves no review."""
+    """One attempt and its review. A model error on the first turn, or an interruption,
+    leaves no review."""
 
     attempt: Attempt
     review: Review | ReviewError | None
@@ -77,7 +84,8 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
 
     The game runs while the model thinks and is halted when this returns. ``between_turns``
     receives the task's turn number with the game halted before each turn and once after the
-    attempt ends, when the game has been observed as it ended.
+    attempt ends, when the game has been observed as it ended; raising Interrupted before a
+    turn ends the attempt as interrupted.
     """
     actor.set_task(task)
     log.record_attempt_start(number, task)
@@ -87,7 +95,11 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
     outcome = error = reasoning = None
     actions = turns = unsent = 0
     while True:
-        between_turns(actor.turn_number)
+        try:
+            between_turns(actor.turn_number)
+        except Interrupted:
+            ended = "interrupted"
+            break
         if actions >= limit:
             break
         result, transition = take_turn(actor, realtime)
@@ -108,7 +120,7 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
                 # limit's worth of them, so a window that keeps changing still ends the attempt.
                 unsent += transition is not None and not transition.sent
                 actions += transition is not None and (transition.sent or unsent > limit)
-    if ended != "limit":
+    if ended in ("stop", "model_error"):
         session.observe()  # the game ran on while the model thought
         between_turns(actor.turn_number)
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
@@ -144,11 +156,11 @@ def next_step(attempt: Attempt, review: Review, attempts: int, max_attempts: int
     an attempt that reached its limit resumes it if the task has attempts left.
 
     Raises:
-        ValueError: when the attempt ended in a model error.
+        ValueError: when the attempt ended in a model error or was interrupted.
     """
     match attempt.ended:
-        case "model_error":
-            raise ValueError("an attempt that ended in a model error has no next step")
+        case "model_error" | "interrupted":
+            raise ValueError(f"an attempt that ended as {attempt.ended} has no next step")
         case _ if review.verdict == "complete":
             return "done"
         case "stop":
@@ -188,12 +200,13 @@ def play_hand_off(actor: Actor, session: GameplaySession, log: RunLog, reviewer:
                   task: str, number: int, limit: int = ATTEMPT_LIMIT,
                   between_turns: Callable[[int], object] = lambda _: None) -> HandOff:
     """Play attempt ``number`` of ``task``, save the game as it ended and review the attempt's
-    turns; a model error on its first turn leaves nothing to review."""
+    turns; a model error on its first turn leaves nothing to review, and an interrupted
+    attempt is not reviewed, since the game it played was replaced."""
     attempt = play_attempt(actor, session, log, number=number, task=task, limit=limit,
                            between_turns=between_turns)
     session.save_state(f"attempt-{attempt.number:04d}.state")
     reviewed = None
-    if attempt.turns:
+    if attempt.turns and attempt.ended != "interrupted":
         reviewed = review_turns(actor, reviewer, log, session.last_observation, attempt.number)
     return HandOff(attempt, reviewed)
 

@@ -7,7 +7,7 @@ import pytest
 from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
 
 from nima.actor import Actor
-from nima.attempt import Attempt, play_attempt, play_task, take_turn
+from nima.attempt import Attempt, Interrupted, play_attempt, play_hand_off, play_task, take_turn
 from nima.memory import ModelError
 from nima.run_log import RunLog
 from nima.session import GameplaySession, RealtimeSession
@@ -84,3 +84,19 @@ def test_the_game_is_halted_when_the_attempt_returns(tmp_path):
     steps = len(game.steps)
     time.sleep(0.05)
     assert len(game.steps) == steps
+
+
+def test_between_turns_can_interrupt_the_attempt_which_is_not_reviewed(tmp_path):
+    def interrupt_at_second_turn(turn_number):
+        if turn_number == 1:
+            raise Interrupted
+
+    reviewer = ScriptedReviewer()
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
+    actor.start_task("Find exit")
+    hand_off = play_hand_off(actor, session, log, reviewer, "Find exit", 1, 5,
+                             interrupt_at_second_turn)
+    assert (hand_off.attempt.ended, hand_off.attempt.turns, hand_off.review) == (
+        "interrupted", 1, None)
+    assert reviewer.reviews == []
+    assert rows(tmp_path / "run/turns.jsonl")[-1]["ended"] == "interrupted"
