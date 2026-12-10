@@ -43,7 +43,8 @@ MAX_REJECTED_CHOICES = 1
 REJECTION_SHOWN = 300  # characters of why an answer was rejected, which may quote the answer
 # The states each update applies to; a task in any other state can't take it.
 APPLIES_TO: dict[str, tuple[str, ...]] = {
-    "stall": ("open",), "reopen": ("stalled", "capped"), "abandon": ("open", "stalled", "capped")}
+    "stall": ("open", "capped"), "reopen": ("stalled", "capped"),
+    "abandon": ("open", "stalled", "capped")}
 
 INSTRUCTIONS = f"""\
 You keep the task list of an agent that plays a video game. An actor plays one task at a time: \
@@ -52,17 +53,17 @@ something it lacks, the actor stops and says what is missing. After each attempt
 judged it. You get the game knowledge, the task list with each task's attempts (how each \
 ended, the actor's reasoning when it stopped, and the review's verdict, summary and evidence), \
 and which attempt just ended. Code has already marked a task done when a review found it \
-complete, and capped when it used all its attempts. A capped or stalled task is already set \
-aside: only reopen or abandon apply to it, and only an open task can be chosen.
+complete, and capped when it used all its attempts. A capped or stalled task is set aside: \
+only an open task can be chosen.
 
 First reconcile the task list with at most one update, then choose the next task.
 - reasoning: what the attempts show about each open task, then your update and choice.
 - update: null when the list needs no change. Otherwise one of:
-  - stall: the task can't progress now. blocker: "missing" when the actor stopped because \
-something it needs is missing or unavailable, such as money, an item, bag space or what a shop \
-stocks; "no_lead" when the attempts found no way to carry it out, such as where a character \
-or place is. reason: what is missing, as the attempts show it. A stalled task waits until \
-something changes; don't look for a way to get what is missing.
+  - stall: an open or capped task can't progress now. blocker: "missing" when the actor \
+stopped because something it needs is missing or unavailable, such as money, an item, bag space \
+or what a shop stocks; "no_lead" when the attempts found no way to carry it out, such as where \
+a character or place is. reason: what is missing, as the attempts show it. A stalled task \
+waits until something changes; don't look for a way to get what is missing.
   - reopen: a stalled or capped task that something learned or done since it was set aside \
 may have unblocked. cites must include an attempt or entry newer than the task shows.
   - abandon: the evidence shows the task can never be done.
@@ -101,7 +102,8 @@ class Cite:
 
 @dataclass(frozen=True)
 class Stall:
-    """Set an open task aside until something changes."""
+    """Set an open task aside until something changes, or say what a capped task waits
+    for."""
 
     task: int
     reason: str
@@ -273,13 +275,13 @@ class TaskList:
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Raise RuleBreak if the choice breaks a rule. An update must cite at least one
         attempt of this run or shown entry; a stall, reopen or abandon must name a task, never
-        an exploration, in a state it applies to, and a reopen must cite something newer than
-        when the task was set aside; an add needs new text, and neither an add nor a reopen of
-        an added task may leave more than MAX_OPEN_ADDED added tasks open. Above
-        RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them. Once the
-        update is applied, the next task must be open; an exploration or nothing is allowed
-        only when no task is open, and an exploration only while one is left and a task is
-        capped or stalled for no lead."""
+        an exploration, in a state it applies to (a stall: open or capped), and a reopen must
+        cite something newer than when the task was set aside; an add needs new text, and
+        neither an add nor a reopen of an added task may leave more than MAX_OPEN_ADDED added
+        tasks open. Above RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of
+        them. Once the update is applied, the next task must be open; an exploration or
+        nothing is allowed only when no task is open, and an exploration only while one is left
+        and a task is capped or stalled for no lead."""
         self._check_entries(choice.entries, entries)
         after = self._after(choice.update, entries)
         opened = [task.id for task in after if task.state == "open"]

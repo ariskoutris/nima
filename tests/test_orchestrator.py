@@ -105,6 +105,15 @@ def test_the_next_task_must_be_open_once_the_update_applies():
         tasks.check(Choice("Why.", None, 5, "", None), entries=())
 
 
+def test_a_stall_says_what_a_capped_task_waits_for():
+    tasks = played(hand_off(1), hand_off(2), hand_off(3), texts=("Buy a berry",))
+    choice = Choice("Why.", Stall(1, "Money is 0.", FIRST, "missing"), None, "", None)
+    tasks.apply(choice, entries=())
+    assert (tasks.task(1).state, tasks.task(1).blocker) == ("stalled", "missing")
+    with pytest.raises(RuleBreak, match="never for missing money"):
+        tasks.check(Choice("Why.", None, Explore(), "", None), entries=())
+
+
 def test_a_choice_that_breaks_a_rule_changes_nothing():
     tasks = played(hand_off(1, "stop"))
     with pytest.raises(ValueError):
@@ -231,7 +240,7 @@ def test_the_answer_schema_offers_each_update_only_for_tasks_it_applies_to(monke
     updates = {variant["properties"]["kind"]["enum"][0]: variant
                for variant in schema["properties"]["update"]["anyOf"] if "properties" in variant}
     assert {kind: variant["properties"]["task"]["enum"] for kind, variant in updates.items()
-            if kind != "add"} == {"stall": ["task 2"], "reopen": ["task 1"],
+            if kind != "add"} == {"stall": ["task 1", "task 2"], "reopen": ["task 1"],
                                   "abandon": ["task 1", "task 2"]}
     assert updates["add"]["required"] == ["kind", "text", "reason", "cites"]
     cites = updates["stall"]["properties"]["cites"]
