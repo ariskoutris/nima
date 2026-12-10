@@ -264,3 +264,9 @@ def test_an_action_the_session_did_not_send_says_so(monkeypatch):
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert ("Action: UP (not sent: the screen changed before it arrived)"
             in user[3]["text"])
+
+
+def test_the_actor_stops_instead_of_getting_what_the_task_lacks():
+    assert ("When the task needs something you lack, such as money or an item, stop with "
+            "STOP_STUCK and say what is missing: don't sell, buy or otherwise get it"
+            in INSTRUCTIONS)

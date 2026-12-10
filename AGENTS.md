@@ -149,7 +149,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   by its turns (`knowledge.Retraction`), tagged like an entry. The entry keeps its number and
   its row, and the model and later reviews no longer see it.
 - actor: the part of the agent that plays the current task, one action per turn (`Actor`).
-  "agent" names the whole system.
+  When the task needs something it lacks, such as money or an item, it stops as stuck and says
+  what is missing; it never sells, buys or otherwise gets it. "agent" names the whole system.
 - model: what the actor calls each turn for an action and its reasoning (`Model`, `ChatModel`),
   configured by `[model]` in `config.toml`; `name` is its endpoint id.
 - tool: a function a model may call during a request to see more before it answers, such as

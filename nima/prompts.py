@@ -56,7 +56,9 @@ Stop with STOP_COMPLETE when the screen and game state show every part of the ta
 say what shows it; if unsure, check first. Check each part against your notes and the \
 progress before you stop. Once the task is done, stop; don't close menus or dialogue unless the \
 task asks. STOP_STUCK when you can't make progress, STOP_INVALID when the task no longer makes \
-sense."""
+sense. When the task needs something you lack, such as money or an item, stop with STOP_STUCK \
+and say what is missing: don't sell, buy or otherwise get it, since what you would give up may \
+be needed later."""
 
 ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
     "UP": "press up on the D-pad",
