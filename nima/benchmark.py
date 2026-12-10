@@ -13,7 +13,7 @@ from pathlib import Path
 from emulator import GbaEmulator
 from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
 from nima.actor import Actor
-from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_task
+from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
 from nima.knowledge import Knowledge, Learned, read_learned
 from nima.memory import MEMORY_TURNS
@@ -233,7 +233,7 @@ class Reach:
         self._session = session
         self.turn: int | None = None
 
-    def __call__(self, turn_number: int) -> None:
+    def __call__(self, turn_number: int, _ended: Ending | None) -> None:
         success = self._grader.reached(self._session.ram_state())
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.

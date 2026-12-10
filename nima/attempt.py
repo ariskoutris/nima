@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -29,12 +28,16 @@ MAX_ATTEMPTS = 3
 # How an attempt ended: the actor stopped, it reached its limit, its model failed, or the
 # operator interrupted it by replacing the game it played.
 Ending = Literal["stop", "limit", "model_error", "interrupted"]
+# Called with the game halted, with the task's turn number and None before each turn, and once
+# with how the attempt ended after it ends (except when interrupted).
+BetweenTurns = Callable[[int, "Ending | None"], object]
 Step = Literal["done", "resume", "stopped", "capped"]
 TaskStatus = Literal["done", "stopped", "capped", "error"]
 
 
 class Interrupted(Exception):
-    """Raised by ``between_turns`` to end an attempt before its next turn."""
+    """Raised by ``between_turns`` to end an attempt before its next turn, or before the
+    review of one that ended."""
 
 
 @dataclass(frozen=True)
@@ -79,13 +82,13 @@ def take_turn(
 
 
 def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number: int, task: str,
-                 limit: int, between_turns: Callable[[int], object] = lambda _: None) -> Attempt:
+                 limit: int, between_turns: BetweenTurns = lambda _turn, _ended: None) -> Attempt:
     """Play the actor on ``task`` from wherever the game is, at most ``limit`` actions.
 
     The game runs while the model thinks and is halted when this returns. ``between_turns``
-    receives the task's turn number with the game halted before each turn and once after the
-    attempt ends, when the game has been observed as it ended; raising Interrupted ends the
-    attempt as interrupted, even after its last turn.
+    is called before each turn, and once after the attempt ends, when the game has been
+    observed as it ended (see ``BetweenTurns``); raising Interrupted ends the attempt as
+    interrupted, even after its last turn.
     """
     actor.set_task(task)
     log.record_attempt_start(number, task)
@@ -94,13 +97,11 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
     ended: Ending = "limit"
     outcome = error = reasoning = None
     actions = turns = unsent = 0
-    while True:
+    while actions < limit:
         try:
-            between_turns(actor.turn_number)
+            between_turns(actor.turn_number, None)
         except Interrupted:
             ended = "interrupted"
-            break
-        if actions >= limit:
             break
         result, transition = take_turn(actor, realtime)
         match result:
@@ -122,8 +123,9 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
                 actions += transition is not None and (transition.sent or unsent > limit)
     if ended in ("stop", "model_error"):
         session.observe()  # the game ran on while the model thought
+    if ended != "interrupted":
         try:
-            between_turns(actor.turn_number)
+            between_turns(actor.turn_number, ended)
         except Interrupted:
             ended, outcome, reasoning = "interrupted", None, None
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
@@ -132,23 +134,20 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
 
 
 def review_turns(actor: Actor, reviewer: Reviewer, log: RunLog, final: Observation,
-                 attempt: int | None, *,
-                 lock: AbstractContextManager[object] | None = None) -> Review | ReviewError:
+                 attempt: int | None) -> Review | ReviewError:
     """Review the actor's turns since its last review, log the result and, on success, keep
     it as the task's progress, its findings as knowledge entries and its contradictions as
-    retractions of entries, which take effect from the actor's next turn. ``lock`` is held
-    while logging and updating memory, not while the reviewer runs."""
+    retractions of entries, which take effect from the actor's next turn."""
     input = actor.review_input(final)
     result = review(reviewer, input)
-    with lock or nullcontext():
-        log.record_review(input.task, result, attempt)
-        if isinstance(result, Review):
-            actor.accept_review(input, result.progress(input.task))
-            run = str(log.directory.resolve())
-            log.record_learned(actor.retract(result.contradicted, run=run, task=input.task,
-                                             attempt=attempt))
-            log.record_learned(actor.learn(result.findings, run=run, task=input.task,
-                                           attempt=attempt))
+    log.record_review(input.task, result, attempt)
+    if isinstance(result, Review):
+        actor.accept_review(input, result.progress(input.task))
+        run = str(log.directory.resolve())
+        log.record_learned(actor.retract(result.contradicted, run=run, task=input.task,
+                                         attempt=attempt))
+        log.record_learned(actor.learn(result.findings, run=run, task=input.task,
+                                       attempt=attempt))
     return result
 
 
@@ -175,7 +174,7 @@ def next_step(attempt: Attempt, review: Review, attempts: int, max_attempts: int
 def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Reviewer,
               task: str, numbers: Iterator[int], limit: int = ATTEMPT_LIMIT,
               max_attempts: int = MAX_ATTEMPTS,
-              between_turns: Callable[[int], object] = lambda _: None) -> TaskResult:
+              between_turns: BetweenTurns = lambda _turn, _ended: None) -> TaskResult:
     """Play ``task`` from wherever the game is, starting it afresh in the actor, until a
     hand-off ends it. Attempts take their numbers from ``numbers`` and save the game as it
     ended. Each review gets the task's progress and the attempt's turns. A successful review
@@ -201,7 +200,7 @@ def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Rev
 
 def play_hand_off(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Reviewer,
                   task: str, number: int, limit: int = ATTEMPT_LIMIT,
-                  between_turns: Callable[[int], object] = lambda _: None) -> HandOff:
+                  between_turns: BetweenTurns = lambda _turn, _ended: None) -> HandOff:
     """Play attempt ``number`` of ``task``, save the game as it ended and review the attempt's
     turns; a model error on its first turn leaves nothing to review, and an interrupted
     attempt is not reviewed, since the game it played was replaced."""

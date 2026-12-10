@@ -74,8 +74,9 @@ def test_between_turns_runs_before_each_turn_and_after_the_attempt_ends(tmp_path
     model = ScriptedModel(["A"], votes(False, False, True))
     _, log, actor, session = setup(tmp_path, model)
     play_attempt(actor, session, log, number=1, task="Find exit", limit=5,
-                 between_turns=lambda turn_number: calls.append((turn_number, len(model.calls))))
-    assert calls == [(0, 0), (1, 1), (2, 2), (3, 3)]  # each turn, then after the Stop
+                 between_turns=lambda turn_number, ended: calls.append(
+                     (turn_number, ended, len(model.calls))))
+    assert calls == [(0, None, 0), (1, None, 1), (2, None, 2), (3, "stop", 3)]
 
 
 def test_the_game_is_halted_when_the_attempt_returns(tmp_path):
@@ -87,7 +88,7 @@ def test_the_game_is_halted_when_the_attempt_returns(tmp_path):
 
 
 def test_between_turns_can_interrupt_the_attempt_which_is_not_reviewed(tmp_path):
-    def interrupt_at_second_turn(turn_number):
+    def interrupt_at_second_turn(turn_number, _ended):
         if turn_number == 1:
             raise Interrupted
 
@@ -103,11 +104,19 @@ def test_between_turns_can_interrupt_the_attempt_which_is_not_reviewed(tmp_path)
 
 
 def test_an_interruption_after_a_stop_ends_the_attempt_as_interrupted(tmp_path):
-    def interrupt_after_the_stop(turn_number):
-        if turn_number == 1:
+    def interrupt_after_the_stop(_turn_number, ended):
+        if ended == "stop":
             raise Interrupted
 
     _, log, actor, session = setup(tmp_path, ScriptedModel(["A"], votes(True)))
     attempt = play_attempt(actor, session, log, number=1, task="Find exit", limit=5,
                            between_turns=interrupt_after_the_stop)
     assert (attempt.ended, attempt.outcome, attempt.turns) == ("interrupted", None, 1)
+
+
+def test_an_attempt_at_its_limit_is_announced_ended_once(tmp_path):
+    calls = []
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
+    play_attempt(actor, session, log, number=1, task="Find exit", limit=2,
+                 between_turns=lambda turn_number, ended: calls.append((turn_number, ended)))
+    assert calls == [(0, None), (1, None), (2, "limit")]

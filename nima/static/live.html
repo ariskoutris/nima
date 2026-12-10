@@ -23,7 +23,7 @@
     .status { min-width: 0; gap: 9px; padding: 7px 10px; border: 1px solid var(--line); color: var(--muted); font-size: .75rem; text-transform: capitalize; }
     #status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dot { width: 8px; height: 8px; flex: none; background: #a8b4c2; }
-    .status.running .dot, .status.thinking .dot { background: #a7dbab; box-shadow: 0 0 9px #a7dbab44; }
+    .status.running .dot, .status.thinking .dot, .status.choosing .dot, .status.reviewing .dot { background: #a7dbab; box-shadow: 0 0 9px #a7dbab44; }
     .status.resetting .dot { background: var(--accent); }
     .status.error .dot { background: #ffb9ad; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -95,6 +95,29 @@
     .task-memory-body ul { margin: 0; padding: 0; list-style: none; }
     .task-memory-body li { padding: 14px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; line-height: 1.8; overflow-wrap: anywhere; }
     .entry-label { color: var(--accent); }
+    .current-task { margin: 0; padding: 10px 12px; border: 1px solid #71829c; background: #101827; font-size: .85rem; overflow-wrap: anywhere; }
+    .current-task.empty { color: var(--muted); }
+    .guidance { margin: 8px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); color: var(--muted); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .task-list { margin: 0; padding: 0; list-style: none; }
+    .task-row { padding: 14px 0; border-bottom: 1px dashed var(--line); }
+    .task-row.playing { box-shadow: inset 3px 0 var(--accent); padding-left: 10px; }
+    .task-top { display: flex; align-items: baseline; gap: 10px; }
+    .task-id { color: var(--accent); flex: none; }
+    .task-text { flex: 1; min-width: 0; font-size: .92rem; overflow-wrap: anywhere; }
+    .badge { flex: none; padding: 1px 6px; border: 1px solid var(--line); font-size: .7rem; color: var(--muted); }
+    .badge.open { color: #a7dbab; border-color: #a7dbab; }
+    .badge.done { color: #a9d9b8; }
+    .badge.stalled, .badge.capped { color: var(--accent); border-color: var(--accent); }
+    .task-meta { margin-top: 4px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+    .task-buttons { display: flex; gap: 6px; margin-top: 8px; }
+    .task-buttons .button { min-height: 30px; padding: 3px 9px; font-size: .72rem; }
+    .task-edit textarea { height: 52px; min-height: 52px; margin-top: 8px; }
+    .add-task { margin-bottom: 18px; }
+    .add-task .actions { margin-top: 8px; }
+    .orchestrator-view { margin-top: 24px; }
+    .orchestrator-view h3, .pending h3 { margin: 0 0 8px; color: var(--accent); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+    .orchestrator-view p { margin: 0 0 8px; font-size: .85rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .pending { margin-top: 18px; color: var(--muted); font-size: .78rem; }
     .footer { margin-top: 12px; color: var(--muted); font-size: .68rem; overflow-wrap: anywhere; }
     /* The feed stays bounded on small screens; the surrounding controls use document scrolling. */
     @media (min-width: 1000px) and (min-height: 800px) {
@@ -103,7 +126,7 @@
       .thought { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
       .live-feed { display: flex; flex-direction: column; min-height: 0; }
       .turn-feed { flex: 1; max-height: none; }
-      .task-memory { min-height: 0; overflow-y: auto; padding: 4px 8px 8px 0; scrollbar-gutter: stable; overscroll-behavior-y: contain; }
+      .task-memory, .tasks-view { min-height: 0; overflow-y: auto; padding: 4px 8px 8px 0; scrollbar-gutter: stable; overscroll-behavior-y: contain; }
       .game-column { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
       .game { display: flex; flex-direction: column; flex: 1; min-height: 210px; }
       .screen-wrap { flex: 1; min-height: 0; aspect-ratio: auto; }
@@ -139,6 +162,7 @@
       <div class="thought">
         <div class="view-nav" role="tablist" aria-label="Actor view">
           <button id="live-tab" class="view-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" tabindex="0">Turns</button>
+          <button id="tasks-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tasks-view" tabindex="-1">Tasks <span id="tasks-count">0</span></button>
           <button id="notes-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="notes-view" tabindex="-1">Notes <span id="notes-count">0</span></button>
         </div>
         <section id="live-view" class="live-feed" role="tabpanel" aria-labelledby="live-tab" tabindex="0">
@@ -151,6 +175,17 @@
             <div id="thinking-line" class="thinking-line" role="status" hidden><span class="spinner" aria-hidden="true"></span>Thinking about the next action…</div>
             <button id="latest-button" class="button" type="button" hidden>Latest turn ↓</button>
           </div>
+        </section>
+        <section id="tasks-view" class="tasks-view" role="tabpanel" aria-labelledby="tasks-tab" tabindex="0" hidden>
+          <div class="card-head"><h2>Task list</h2><span class="muted">The orchestrator chooses which task to play</span></div>
+          <form id="add-form" class="add-task">
+            <label for="new-task">Give a task</label>
+            <textarea id="new-task" maxlength="1000" placeholder="e.g. Talk to Granbull in the square"></textarea>
+            <div class="actions"><button class="button primary" type="submit">Add task</button><span class="hint">Enter to add · Shift+Enter for a new line</span></div>
+          </form>
+          <ul id="task-list" class="task-list"></ul>
+          <div id="pending" class="pending" hidden><h3>Waiting to apply</h3><ul id="pending-list" class="task-list"></ul></div>
+          <div class="orchestrator-view"><h3>Orchestrator's last choice</h3><div id="orchestrator"></div></div>
         </section>
         <section id="notes-view" class="task-memory" role="tabpanel" aria-labelledby="notes-tab" tabindex="0" hidden>
           <div class="card-head"><h2>Task notes</h2><span class="muted">Cleared when the task changes</span></div>
@@ -166,14 +201,15 @@
         </section>
         <section class="controls" aria-label="Actor controls">
           <form id="control-form">
-            <label for="task">Current task</label>
-            <textarea id="task" maxlength="1000" placeholder="e.g. Leave the base and reach the next rescue mission"></textarea>
-            <p class="hint">Enter to save · Shift+Enter for a new line · Input runs after the turn in progress</p>
+            <label>Current task</label>
+            <p id="current-task" class="current-task empty">No task being played</p>
+            <p id="guidance" class="guidance" hidden></p>
+            <p class="hint">Give, edit and remove tasks in the Tasks tab · Pause takes effect after the turn in progress</p>
             <div class="actions">
               <button id="run-button" class="button primary" type="button">Resume</button>
               <button class="button" type="button" data-command="turn">One turn</button>
-              <button class="button push" type="button" data-command="reset" title="Return to the current checkpoint and pause">Reset</button>
-              <button id="load-state-button" class="button" type="button" title="Load a .state or .ss0 checkpoint">Load state</button>
+              <button class="button push" type="button" data-command="reset" title="Return to the current checkpoint, start a fresh task list and pause">Reset</button>
+              <button id="load-state-button" class="button" type="button" title="Load a .state or .ss0 checkpoint and start a fresh task list">Load state</button>
               <input id="state-file" type="file" accept=".state,.ss0" hidden>
             </div>
           </form>
@@ -186,7 +222,6 @@
   </div>
   <script>
     const $ = id => document.getElementById(id);
-    const task = $('task');
     const viewTabs = [...document.querySelectorAll('[role="tab"]')];
     function showView(tab) {
       for (const item of viewTabs) {
@@ -216,12 +251,17 @@
     const say = (text, color) => { $('feedback').style.color = color; $('feedback').textContent = text; };
     const FOLLOW_THRESHOLD_PX = 32;
     let screenRevision = 0, screenUrl = null, currentState = null, resetCount = 0, followLatest = true;
-    let taskDirty = false, sending = false, shownTaskMemory = null;
-    task.addEventListener('input', () => taskDirty = true);
-    task.addEventListener('keydown', event => {
+    let sending = false, shownTaskMemory = null, shownTasks = null, editing = null;
+    const newTask = $('new-task');
+    function addTask() {
+      if (!newTask.value.trim()) return;
+      send('give', {text: newTask.value}).then(ok => { if (ok) newTask.value = ''; });
+    }
+    $('add-form').addEventListener('submit', event => { event.preventDefault(); addTask(); });
+    newTask.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
       event.preventDefault();
-      send();
+      addTask();
     });
     $('run-button').addEventListener('click', () => send(currentState?.running ? 'pause' : 'start'));
 
@@ -265,37 +305,42 @@
       $('latest-button').hidden = followLatest;
     });
 
-    async function send(command, action) {
-      if (sending) return;
+    async function send(command, fields = {}) {
+      if (sending) return false;
       sending = true;
       $('feedback').textContent = '';
       try {
         const response = await fetch('/api/control', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({task: task.value,
-                                ...(command && {command}), ...(action && {action})})
+          body: JSON.stringify({command, ...fields})
         });
         const state = await response.json();
         if (!response.ok) throw new Error(state.error || 'Control failed');
-        taskDirty = false;
         render(state);
-        const sent = {manual: `${action} sent`, pause: state.status === 'thinking' ? 'Pausing after this turn…' : 'Paused',
-                      turn: 'One turn queued', start: 'Actor running', reset: 'Resetting game…'};
-        say(sent[command] ?? 'Task saved', GOOD);
+        const busy = ['choosing', 'thinking', 'reviewing'].includes(state.status);
+        const sent = {manual: `${fields.action} sent`, pause: busy ? 'Pausing after this turn…' : 'Paused',
+                      turn: 'One turn queued', start: 'Running the task list', reset: 'Resetting game…',
+                      give: 'Task given', edit: 'Task edit sent', remove: 'Task removal sent'};
+        say(sent[command], GOOD);
+        return true;
       } catch (error) {
         say(error.message, BAD);
+        return false;
       } finally { sending = false; }
     }
 
     function render(state) {
       currentState = state;
+      if (state.reset_count !== resetCount) editing = null;  // the list it edited was replaced
       $('status').className = `status ${state.status}`;
       $('thinking-line').hidden = state.status !== 'thinking';
       $('status-text').textContent = [state.status, state.game_state?.mode,
         state.game_state?.text_printing ? 'printing' : ''].filter(Boolean).join(' · ');
       const activity = {
         loading: ['Starting emulator', 'Preparing the game view'],
+        choosing: ['Orchestrator choosing', 'Updating the task list and choosing the next task'],
         thinking: ['Waiting for the model', `${state.model} is choosing an action`],
+        reviewing: ['Reviewing the attempt', 'Judging the attempt and recording findings'],
         resetting: ['Restoring game', 'Loading the selected state']
       }[state.status];
       $('screen-activity').hidden = !activity;
@@ -303,20 +348,27 @@
         if ($('activity-title').textContent !== activity[0]) $('activity-title').textContent = activity[0];
         if ($('activity-detail').textContent !== activity[1]) $('activity-detail').textContent = activity[1];
       }
-      $('run-button').textContent = state.running ? 'Pause' : state.status === 'thinking' ? 'Pausing…' : 'Resume';
+      const busy = ['choosing', 'thinking', 'reviewing'].includes(state.status);
+      $('run-button').textContent = state.running ? 'Pause' : busy ? 'Pausing…' : 'Resume';
       $('screen-state').textContent = state.status === 'thinking' ? 'Game running while the model responds' :
         state.status === 'paused' ? 'Paused' : state.status === 'error' ? 'Needs attention' :
-        state.status === 'running' ? 'Actor running' : activity?.[0] || '';
+        state.status === 'idle' ? 'Waiting for a task to play' :
+        state.status === 'running' ? 'Running the task list' : activity?.[0] || '';
       $('output').textContent = `Model: ${state.model} · Session: ${state.output}`;
       if (!$('pad').childElementCount) {
         for (const action of state.actions) {
           const element = document.createElement('button');
           element.type = 'button'; element.className = 'button'; element.textContent = action;
-          element.addEventListener('click', () => send('manual', action));
+          element.addEventListener('click', () => send('manual', {action}));
           $('pad').append(element);
         }
       }
-      if (!taskDirty) task.value = state.task;
+      $('current-task').textContent = state.playing ? `Task ${state.playing.id}: ${state.playing.text}` : 'No task being played';
+      $('current-task').classList.toggle('empty', !state.playing);
+      const guidance = state.playing && state.orchestrator?.guidance;
+      $('guidance').hidden = !guidance;
+      $('guidance').textContent = guidance || '';
+      renderTasks(state);
       if (state.error) say(state.error, BAD);
       else if (state.notice) say(state.notice, NOTE);
       if (state.reset_count !== resetCount) {
@@ -392,6 +444,70 @@
         const row = element('li'); row.append(...render(item)); return row;
       }));
       return container;
+    }
+
+    const ORIGIN = {given: 'given', added: 'added by the orchestrator', explore: 'exploration'};
+    function renderTasks(state) {
+      $('tasks-count').textContent = String(state.tasks.filter(item => item.state === 'open').length);
+      const key = JSON.stringify([state.tasks, state.playing?.id, state.pending, state.orchestrator]);
+      // An edit in progress keeps its row until it is saved or cancelled.
+      if (key === shownTasks || editing !== null) return;
+      shownTasks = key;
+      $('task-list').replaceChildren(...(state.tasks.length ? state.tasks.map(item => taskRow(item, state.playing?.id === item.id))
+        : [element('li', 'No tasks yet. Give one above; the orchestrator chooses which to play.', 'muted')]));
+      $('pending').hidden = !state.pending.length;
+      $('pending-list').replaceChildren(...state.pending.map(text => element('li', text, 'task-meta')));
+      const choice = state.orchestrator;
+      $('orchestrator').replaceChildren(...(choice ? [
+        element('p', choice.reasoning),
+        element('p', choice.update ? `Update: ${choice.update.kind}${choice.update.task ? ` task ${choice.update.task}` : ''}${choice.update.text ? `: ${choice.update.text}` : ''}${choice.update.blocker ? ` (${choice.update.blocker})` : ''}: ${choice.update.reason}` : 'Update: none', 'task-meta')
+      ] : [element('p', 'No choice yet.', 'muted')]));
+    }
+
+    function taskRow(item, playing) {
+      const row = element('li', undefined, `task-row${playing ? ' playing' : ''}`);
+      const top = element('div', undefined, 'task-top');
+      top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'),
+                 element('span', playing ? 'playing' : item.state, `badge ${item.state}`));
+      const meta = [ORIGIN[item.origin], `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`,
+                    item.blocker && (item.blocker === 'no_lead' ? 'no lead' : 'something missing'), item.reason].filter(Boolean).join(' · ');
+      row.append(top, element('div', meta, 'task-meta'));
+      if (item.origin === 'explore') return row;
+      const buttons = element('div', undefined, 'task-buttons');
+      const edit = element('button', 'Edit', 'button'), remove = element('button', 'Remove', 'button');
+      edit.type = remove.type = 'button';
+      edit.addEventListener('click', () => editTask(row, item));
+      remove.addEventListener('click', () => send('remove', {id: item.id, list: resetCount}));
+      remove.disabled = item.state === 'abandoned';
+      buttons.append(edit, remove);
+      row.append(buttons);
+      return row;
+    }
+
+    function editTask(row, item) {
+      editing = item.id;
+      const form = element('form', undefined, 'task-edit');
+      const text = element('textarea');
+      text.maxLength = 1000; text.value = item.text;
+      const buttons = element('div', undefined, 'task-buttons');
+      const save = element('button', 'Save', 'button primary'), cancel = element('button', 'Cancel', 'button');
+      save.type = 'submit'; cancel.type = 'button';
+      const done = () => { editing = null; shownTasks = null; if (currentState) renderTasks(currentState); };
+      cancel.addEventListener('click', done);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (await send('edit', {id: item.id, list: resetCount, text: text.value})) done();
+      });
+      text.addEventListener('keydown', event => {
+        if (event.key === 'Escape') done();
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        form.requestSubmit();
+      });
+      buttons.append(save, cancel);
+      form.append(text, buttons);
+      row.querySelector('.task-buttons').replaceWith(form);
+      text.focus();
     }
 
     function renderTaskMemory(notes, findings) {

@@ -126,7 +126,7 @@ def test_normal_maze_route_reaches_b2f(town, tmp_path):
     # Use session ticks so wall-clock scheduling cannot shift these scripted inputs.
     for turn, button in enumerate(route + ["WAIT", "A", "WAIT", "A"] + ["WAIT"] * 25, 1):
         session.apply(GAME_ACTIONS[button])
-        reach(turn)
+        reach(turn, None)
         if turn <= len(route):
             assert reach.turn is None
         if reach.turn is not None:
@@ -637,7 +637,7 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
     session = GameplaySession(Game(), tmp_path)
     reach = Reach(Case("finish", "square", "", "finish"), grader, session)
     for number, expected in zip(range(4, 9), [None, 5, 5, None, 8], strict=True):
-        reach(number)
+        reach(number, None)
         assert reach.turn == expected
 
 

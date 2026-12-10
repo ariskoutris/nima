@@ -38,7 +38,7 @@ The `[model]` section selects the vision model and its OpenAI-compatible endpoin
 uv run --env-file .env -m nima.live
 ```
 
-Open <http://127.0.0.1:4545> and enter a task. The browser shows the game, reasoning, actions and notes. You can pause the agent, press buttons yourself or load a save state. Sessions are saved under `runs/live/`.
+Open <http://127.0.0.1:4545>, give tasks in the Tasks tab and press Resume. The orchestrator chooses which task to play, as in a task list run, and the run goes on until you pause it: with no task to play it waits for you to give or edit one. The browser shows the game, the task being played with its guidance, reasoning, actions, notes and the task list. You can pause the agent (after the turn in progress), press buttons yourself, edit or remove tasks, or load a save state, which starts a fresh task list. Sessions are saved under `runs/live/`.
 
 ## Benchmark
 

@@ -20,7 +20,27 @@ function page() {
       this.value = '';
       this.position = 0;
       this.clientHeight = 200;
+      this.classes = new Set();
+      const classes = this.classes;
+      this.classList = {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+                        contains: name => classes.has(name)};
     }
+    querySelector(selector) {
+      const className = selector.replace('.', '');
+      for (const child of this.children) {
+        if (typeof child !== 'object') continue;
+        if ((child.className || '').split(' ').includes(className)) return child;
+        const found = child.querySelector(selector);
+        if (found) return found;
+      }
+      return null;
+    }
+    replaceWith(node) {
+      const siblings = this.parent.children;
+      siblings[siblings.indexOf(this)] = node;
+      node.parent = this.parent;
+    }
+    requestSubmit() { this.handlers.submit({preventDefault() {}}); }
     getAttribute(key) { return this.attrs[key]; }
     setAttribute(key, value) { this.attrs[key] = value; }
     addEventListener(key, handler) { this.handlers[key] = handler; }
@@ -33,7 +53,10 @@ function page() {
     get scrollHeight() { return this.attrs.id === 'turn-feed' ? nodes['turn-messages'].children.length * 100 : 0; }
     get scrollTop() { return this.attrs.id === 'turn-feed' && nodes['live-view'].hidden ? 0 : this.position; }
     set scrollTop(value) { if (this.attrs.id === 'turn-feed' && nodes['live-view'].hidden) return; this.position = this.attrs.id === 'turn-feed' ? Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)) : value; }
-    replaceChildren(...nodes) { this.children = nodes; }
+    replaceChildren(...nodes) {
+      this.children = nodes;
+      for (const node of nodes) if (typeof node === 'object') node.parent = this;
+    }
     get childElementCount() { return this.children.length; }
     focus() { focused = this; }
     contains(node) { return this.children.includes(node); }
@@ -58,8 +81,11 @@ function page() {
 }
 
 function state() {
-  return {status: 'thinking', running: true, game_state: {}, model: 'sample', output: 'sample',
-    task: 'Explore', actions: ['A'], notes: ['Found: Exit'], findings: [], reset_count: 0,
+  return {status: 'thinking', running: true, idle: false, game_state: {}, model: 'sample', output: 'sample',
+    tasks: [{id: 1, text: 'Explore', state: 'open', reason: '', blocker: null, origin: 'given', attempts: 0}],
+    playing: {id: 1, text: 'Explore'}, pending: [],
+    orchestrator: {reasoning: 'Only task 1 is open.', guidance: 'The exit is north.', update: null},
+    actions: ['A'], notes: ['Found: Exit'], findings: [], reset_count: 0,
     history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'actor',
       reasoning: '<b>Reasoning stays plain text</b>', task: 'Explore', model_ms: 10, tick_before: 20}]};
 }
@@ -202,4 +228,79 @@ test('Stop turns append with their outcome, reasoning, and original observation'
   assert.equal(message.children[2].children[1].textContent, 'STOP · STUCK');
   assert.equal(message.children[3].textContent, 'The exit is blocked.');
   assert.equal(message.children[4].children[1].src, '/api/observation/000007');
+});
+
+
+function answering(context) {
+  const sent = [];
+  context.fetch = async (url, options) => {
+    sent.push(JSON.parse(options.body));
+    return {ok: true, json: async () => context.sample};
+  };
+  return sent;
+}
+
+test('the controls show the task being played and its guidance, not an editor', () => {
+  const {nodes, render} = page();
+  render(state());
+  assert.equal(nodes['current-task'].textContent, 'Task 1: Explore');
+  assert.equal(nodes['guidance'].textContent, 'The exit is north.');
+  assert.equal(nodes['guidance'].hidden, false);
+  render({...state(), playing: null, status: 'idle', running: true});
+  assert.equal(nodes['current-task'].textContent, 'No task being played');
+  assert.equal(nodes['guidance'].hidden, true);
+  assert.equal(nodes['task'], undefined);
+});
+
+test('the tasks tab lists every task and gives, edits and removes them', async () => {
+  const {nodes, context, render} = page();
+  const sent = answering(context);
+  const tasks = [state().tasks[0],
+    {id: 2, text: 'Buy a berry', state: 'stalled', reason: 'Money is 0.', blocker: 'missing', origin: 'added', attempts: 3}];
+  render({...state(), tasks});
+  const rows = nodes['task-list'].children;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].className, 'task-row playing');
+  assert.equal(rows[1].children[1].textContent,
+    'added by the orchestrator · 3 attempts · something missing · Money is 0.');
+  assert.equal(nodes['tasks-count'].textContent, '1');
+
+  nodes['new-task'].value = 'Talk to Granbull';
+  await nodes['add-form'].handlers.submit({preventDefault() {}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent.at(-1), {command: 'give', text: 'Talk to Granbull'});
+  assert.equal(nodes['new-task'].value, '');
+
+  rows[1].children[2].children[1].handlers.click();
+  assert.deepEqual(sent.at(-1), {command: 'remove', id: 2, list: 0});
+  await new Promise(resolve => setImmediate(resolve));
+
+  rows[1].children[2].children[0].handlers.click();
+  const form = rows[1].children[2];
+  form.children[0].value = 'Buy an Oran Berry';
+  render({...state(), tasks: [...tasks, {...tasks[1], id: 3, text: 'Other'}]});
+  assert.equal(nodes['task-list'].children.length, 2);  // an edit in progress keeps the list
+  await form.handlers.submit({preventDefault() {}});
+  assert.deepEqual(sent.at(-1), {command: 'edit', id: 2, list: 0, text: 'Buy an Oran Berry'});
+  assert.equal(nodes['task-list'].children.length, 3);
+});
+
+test('the tasks tab shows waiting changes and the orchestrator\'s last choice', () => {
+  const {nodes, render} = page();
+  render({...state(), pending: ['edit task 1: Leave (after its attempt)'],
+    orchestrator: {reasoning: 'Money is 0.', guidance: '', update: {kind: 'stall', task: 1,
+      reason: 'No money.', cites: [], blocker: 'missing'}}});
+  assert.equal(nodes['pending'].hidden, false);
+  assert.equal(nodes['pending-list'].children[0].textContent, 'edit task 1: Leave (after its attempt)');
+  assert.equal(nodes['orchestrator'].children[1].textContent, 'Update: stall task 1 (missing): No money.');
+});
+
+
+test('replacing the list closes an edit in progress', () => {
+  const {nodes, render} = page();
+  render(state());
+  nodes['task-list'].children[0].children[2].children[0].handlers.click();
+  render({...state(), reset_count: 1, tasks: [], playing: null});
+  assert.equal(nodes['task-list'].children[0].textContent,
+    'No tasks yet. Give one above; the orchestrator chooses which to play.');
 });

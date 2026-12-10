@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 from emulator import GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actor import Actor
-from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, HandOff, play_hand_off
+from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, BetweenTurns, HandOff, play_hand_off
 from nima.chat import read_settings
 from nima.knowledge import Knowledge, Learned, read_learned
 from nima.model import ChatModel
@@ -36,7 +36,7 @@ from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession, read_checkpoint
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
     from nima.model import Model
 
@@ -116,7 +116,8 @@ class TaskRun:
                              else tuple(sorted({*choice.entries, *self._own.get(task.id, ())})))
         return chosen
 
-    def play(self, id: int, between_turns: Callable[[int], object] = lambda _: None) -> HandOff:
+    def play(self, id: int,
+             between_turns: BetweenTurns = lambda _turn, _ended: None) -> HandOff:
         """Play one attempt of task ``id``, as ``choose`` returned it, review it and record it
         in the list."""
         task = self.tasks.task(id)
