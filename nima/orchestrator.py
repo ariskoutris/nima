@@ -292,6 +292,11 @@ class TaskList:
                 raise RuleBreak(f'next "{NEW_LABEL}" plays the task an add creates, and this '
                                 "answer has no add: an answer makes one update, so add now "
                                 "and make any other change in a later answer")
+            case int(id) if id not in opened and self._tasks[id - 1:id] and (
+                    self._tasks[id - 1].state == "open"):
+                raise RuleBreak(f"task {id} is open and your update makes it "
+                                f"{after[id - 1].state}, so next can't choose it: to play it, "
+                                "answer update null")
             case int(id) if id not in opened:
                 state = after[id - 1].state if 1 <= id <= len(after) else "not in the list"
                 raise RuleBreak(f"the next task must be open: task {id} is {state}")

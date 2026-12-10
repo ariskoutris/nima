@@ -99,8 +99,11 @@ def test_an_update_applies_only_to_a_task_in_a_state_it_changes():
 
 def test_the_next_task_must_be_open_once_the_update_applies():
     tasks = played(hand_off(1, "stop"))
-    with pytest.raises(ValueError, match="task 1 is stalled"):
+    with pytest.raises(ValueError, match="task 1 is open and your update makes it stalled"):
         tasks.check(stall(next=1), entries=())
+    tasks.apply(stall(next=2), entries=())
+    with pytest.raises(ValueError, match="the next task must be open: task 1 is stalled"):
+        tasks.check(Choice("Why.", None, 1, "", None), entries=())
     with pytest.raises(ValueError, match="task 5 is not in the list"):
         tasks.check(Choice("Why.", None, 5, "", None), entries=())
 
