@@ -36,7 +36,7 @@ PRESS_A = Press("A")
 ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
           "verdict": "complete", "contradicted": [],
           "findings": [{"kind": "dialogue", "turn": 1, "where": " around the pond ",
-                        "text": " Lombre: 'Hello\n there.' ", "repeats": None}]}
+                        "text": " Lombre: 'Hello\n there.' ", "repeats": "new"}]}
 
 
 def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
@@ -203,8 +203,8 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
 
 
 def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
-    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign.", "repeats": None},
-                {"kind": "other", "turn": 0, "where": "", "text": "A menu.", "repeats": None}]
+    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign.", "repeats": "new"},
+                {"kind": "other", "turn": 0, "where": "", "text": "A menu.", "repeats": "new"}]
     answering(monkeypatch, ANSWER | {"findings": findings})
     second = Turn(Observation(FRAME, "frames/000002.png", GameState((120, 80), None, "up")),
                   Context("Talk to Lombre", "", (), STATE), PRESS_A, "On.", None)
@@ -214,7 +214,7 @@ def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
 
 
 def test_the_review_names_the_shown_entries_its_turns_contradict(monkeypatch):
-    contradicted = [{"entry": 3, "evidence": " The turn shows a wall.\n "}]
+    contradicted = [{"entry": "entry 3", "evidence": " The turn shows a wall.\n "}]
     answering(monkeypatch, ANSWER | {"contradicted": contradicted})
     result = ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
     assert result.contradicted == (Contradiction(3, "The turn shows a wall."),)
@@ -226,17 +226,17 @@ def test_the_schema_offers_only_the_shown_entries(monkeypatch):
     ChatReviewer(SETTINGS).review(review_input([turn()]))
     shown, none = (payload["response_format"]["json_schema"]["schema"]["properties"]
                    ["contradicted"] for payload in sent)
-    assert shown["items"]["properties"]["entry"]["enum"] == [1, 3]
+    assert shown["items"]["properties"]["entry"]["enum"] == ["entry 1", "entry 3"]
     assert none["maxItems"] == 0
     repeats = [payload["response_format"]["json_schema"]["schema"]["properties"]["findings"]
-               ["items"]["properties"]["repeats"]["anyOf"] for payload in sent]
-    assert repeats[0][-1] == {"type": "integer", "enum": [1, 3]}
-    assert repeats[1] == [{"type": "null"}, {"type": "string", "enum": ["facts"]}]
+               ["items"]["properties"]["repeats"]["enum"] for payload in sent]
+    assert repeats == [["new", "facts", "entry 1", "entry 3"], ["new", "facts"]]
 
 
-@pytest.mark.parametrize("item", [{"entry": 2, "evidence": "x"}, {"entry": 1, "evidence": " "},
-                                  {"entry": "1", "evidence": "x"}, {"entry": True, "evidence": "x"},
-                                  {"entry": 1}])
+@pytest.mark.parametrize("item", [{"entry": "entry 2", "evidence": "x"},
+                                  {"entry": "entry 1", "evidence": " "},
+                                  {"entry": "1", "evidence": "x"}, {"entry": 1, "evidence": "x"},
+                                  {"entry": "entry 1"}])
 def test_a_contradiction_naming_no_shown_entry_is_refused(monkeypatch, item):
     answering(monkeypatch, ANSWER | {"contradicted": [item]})
     with pytest.raises(ValueError, match="invalid contradiction"):
@@ -394,7 +394,7 @@ def test_the_review_reads_which_actions_were_not_sent(monkeypatch):
 
 
 def test_a_finding_that_repeats_an_entry_not_shown_is_a_review_error(monkeypatch):
-    finding = {"kind": "other", "turn": 1, "where": "", "text": "A sign.", "repeats": 2}
+    finding = {"kind": "other", "turn": 1, "where": "", "text": "A sign.", "repeats": "entry 2"}
     answering(monkeypatch, ANSWER | {"findings": [finding]})
     result = review(ChatReviewer(SETTINGS), review_input([turn()], entries=(1,)))
     assert isinstance(result, ReviewError) and "repeated entries not shown" in result.message
