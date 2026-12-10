@@ -61,8 +61,10 @@ when its last attempt ran out of actions while still making progress.
 - guidance: for the next task, what the reviews and the knowledge entries show that the actor \
 playing it should know: where the places and characters it needs are, what failed and why, \
 what worked. Short lines of facts a review's summary or evidence or an entry shows; never \
-the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. "" \
-when nothing would help or next is null.
+the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. Don't \
+repeat the game facts or how the controls work: the actor has them. Places the attempts \
+searched without finding what the task needs are worth saying; places they didn't reach are \
+not leads. "" when nothing would help or next is null.
 - entries, when the answer format asks for it: the numbers of the learned entries the actor \
 needs for the next task, at most {RETRIEVE_MAX}; the actor reads only these besides the game \
 facts."""
