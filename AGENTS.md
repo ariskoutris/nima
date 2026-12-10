@@ -70,8 +70,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   open or capped task can't progress now, with its blocker: something it needs is missing, or there is
   no lead; it waits until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
   than when it was set aside; a capped task is set aside as of before its last attempt), abandon (the evidence shows it can never be done) and add (a new
-  top-level task the reviews or entries point to; never a way to get a missing resource, a step
-  of a listed task or a guess; not repeating a listed task; at most `MAX_OPEN_ADDED` added
+  top-level task the reviews or entries point to; never a way to get a missing resource, except
+  selling an item the reviews show the team holds several of; never a step of a listed task or
+  a guess; not repeating a listed task; at most `MAX_OPEN_ADDED` added
   tasks open at once). Each cites the attempts or entries that show it. Its answer format
   offers each update only for tasks in a state it applies to and names every task, attempt
   and entry by its label ("task 3"). A choice that breaks a rule, or an answer cut off or out

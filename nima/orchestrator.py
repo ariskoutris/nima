@@ -61,20 +61,22 @@ changes are due, make the one the next task needs; the other waits for a later a
 open task you don't choose stays open.
 - reasoning: what the attempts show about each open task, then your update and choice.
 - update: null when the list needs no change. Otherwise one of:
-  - stall: an open or capped task can't progress now. blocker: "missing" when the actor \
-stopped because something it needs is missing or unavailable, such as money, an item, bag space \
-or what a shop stocks; "no_lead" when the attempts found no way to carry it out, such as where \
-a character or place is. reason: what is missing, as the attempts show it. A stalled task \
-waits until something changes; don't look for a way to get what is missing.
+  - stall: an open or capped task can't progress now. blocker: "missing" when the actor stopped \
+because something it needs is missing or unavailable, such as money, an item, bag space or what a \
+shop stocks; "no_lead" when the attempts found no way to carry it out, such as where a character \
+or place is. reason: what is missing, as the attempts show it. A stalled task waits until \
+something changes; don't look for a way to get what is missing, beyond the selling an add allows.
   - reopen: a stalled or capped task that something learned or done since it was set aside \
 may have unblocked, such as a capped task's last attempt finding where it can be carried out. \
 cites must include an attempt or entry newer than the task shows.
   - abandon: the evidence shows the task can never be done.
   - add: a new task the reviews or entries point to, that the tasks in the list or the game's \
-story would need now: a place, character or item they show, or something a character asked \
-for. text: one direct command the actor can carry out. Never a way to get something missing \
-(stall instead), a step of a task already listed, or a guess. At most {MAX_OPEN_ADDED} \
-added tasks are open at once. To play it next, answer next "new task".
+story would need now: a place, character or item they show, or something a character asked for. \
+text: one direct command the actor can carry out. Never a way to get something missing (stall \
+instead), except selling an item that the reviews or entries show the team holds several of, when \
+the money is worth more now than the item may be later; never a step of a task already listed, or \
+a guess. At most {MAX_OPEN_ADDED} added tasks are open at once. To play it next, answer next "new \
+task".
   - task: the task, as "task N" (not for add). reason: why, citing what shows it. cites: \
 the attempts and knowledge entries that show it, at least one, as "attempt N" or "entry N".
 - next: the open task to play next, as "task N", the same task your reasoning chose. "explore" \

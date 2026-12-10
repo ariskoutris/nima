@@ -9,6 +9,7 @@ from nima import chat
 from nima.attempt import Attempt, HandOff
 from nima.chat import ChatSettings, InvalidAnswer
 from nima.orchestrator import (
+    INSTRUCTIONS,
     MAX_IDLE_EXPLORATIONS,
     REJECTION_SHOWN,
     RETRIEVE_ABOVE,
@@ -477,3 +478,8 @@ def test_guidance_lines_are_joined_and_a_new_task_needs_an_add(monkeypatch):
     assert (choice.guidance, choice.next) == ("West of the plaza.\nKecleon sells.", 3)
     with pytest.raises(RuleBreak, match="this answer has no add"):
         tasks.check(choice, entries=())
+
+
+def test_an_add_gets_something_missing_only_by_selling_an_item_held_several_times():
+    assert ("Never a way to get something missing (stall instead), except selling an item that "
+            "the reviews or entries show the team holds several of" in INSTRUCTIONS)
