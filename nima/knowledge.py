@@ -10,7 +10,7 @@ from nima.review import FINDING_KINDS, Contradiction, Finding, FindingKind
 
 LEARNED_HEADING = """\
 # Learned in play
-Facts that reviews of earlier play recorded, numbered. They can be wrong: when the screen \
+Facts that reviews of earlier play recorded, each as "entry N". They can be wrong: when the screen \
 disagrees, trust the screen."""
 
 
@@ -195,7 +195,7 @@ def _line(number: int, entry: Entry, confirmations: int) -> str:
     place = f"{entry.where}: " if entry.where else ""
     seen = {0: "", 1: " (seen again once)"}.get(confirmations,
                                                  f" (seen again {confirmations} times)")
-    return f"- [{number}] {place}{entry.text}{seen}"
+    return f"- (entry {number}) {place}{entry.text}{seen}"
 
 
 def to_row(item: Learned) -> dict:

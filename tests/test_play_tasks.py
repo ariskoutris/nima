@@ -209,7 +209,7 @@ def test_a_run_starts_with_loaded_entries_and_carries_what_it_learns(tmp_path):
     assert [task.state for task in result.tasks] == ["done", "done"]
     first, second = (context.knowledge for _, context, _ in model.calls)
     assert first.startswith("# Game facts\n\n# Learned in play")
-    assert "- [1] A opens doors." in first and STAIRS.text not in first
+    assert "- (entry 1) A opens doors." in first and STAIRS.text not in first
     assert STAIRS.text in second
     assert [input.entries for input in orchestrator.inputs] == [(1,), (1, 2), (1, 2)]
     assert [row["run"] for row in rows(tmp_path / "run/knowledge.jsonl")] == [
@@ -278,7 +278,7 @@ def test_the_actor_and_its_review_read_only_the_entries_chosen_for_the_task(tmp_
     play_tasks(Game(), ("Find exit",), model, reviewer, orchestrator, Checkpoint(b"state"),
                tmp_path / "run", limit=2, learned=learned)
     knowledge = model.calls[0][1].knowledge
-    assert "- [2] Fact 2." in knowledge and "- [7] Fact 7." in knowledge
+    assert "- (entry 2) Fact 2." in knowledge and "- (entry 7) Fact 7." in knowledge
     assert "Fact 3." not in knowledge
     assert len(reviewer.reviews[0].entries) == 32  # the review reads every entry
     assert len(orchestrator.inputs[0].entries) == 32
@@ -293,8 +293,8 @@ def test_an_entry_a_task_learned_stays_with_its_next_attempts_whatever_is_chosen
                                          Choice("Again.", None, 1, "", (2,))])
     play_tasks(Game(), ("Find exit",), model, reviewer, orchestrator, Checkpoint(b"state"),
                tmp_path / "run", limit=1, learned=learned)
-    assert "- [32]" not in model.calls[0][1].knowledge
-    assert f"- [32] in dungeons: {STAIRS.text}" in model.calls[1][1].knowledge
+    assert "- (entry 32)" not in model.calls[0][1].knowledge
+    assert f"- (entry 32) in dungeons: {STAIRS.text}" in model.calls[1][1].knowledge
     assert "Fact 3." not in model.calls[1][1].knowledge
 
 
@@ -337,7 +337,7 @@ def test_a_reopened_task_reads_the_entries_its_cited_exploration_learned(tmp_pat
     reviewer = ExplorationFinds(verdicts=["incomplete", "complete", "complete"])
     play_tasks(Game(), ("Buy a berry",), model, reviewer, orchestrator, Checkpoint(b"state"),
                tmp_path / "run", limit=2, learned=learned)
-    assert f"- [32] in dungeons: {STAIRS.text}" in model.calls[-1][1].knowledge
+    assert f"- (entry 32) in dungeons: {STAIRS.text}" in model.calls[-1][1].knowledge
     explore_row = [row for row in logged(tmp_path) if row["event"] == "orchestrator"][1]
     assert (explore_row["choice"]["next"], explore_row["choice"]["exploration"]) == (
         "explore", 2)
