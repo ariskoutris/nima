@@ -18,7 +18,10 @@ Origin = Literal["given", "added", "explore"]
 # What stalls a task: something it needs is missing (money, an item, bag space, stock), or
 # there is no lead. Only a task with no lead is explored for one.
 Blocker = Literal["missing", "no_lead"]
-EXPLORE_LABEL, END_LABEL = "explore", "end"  # the answer's next, besides "task N"
+# The answer's next, besides "task N": the task its add creates, an exploration, or none.
+NEW_LABEL, EXPLORE_LABEL, END_LABEL = "new task", "explore", "end"
+# Guidance lines and their length; a free-text field with no end let the answer loop.
+GUIDANCE_LINES, GUIDANCE_LINE_LENGTH = 4, 200
 # Explorations in a row with no reopen or add between them; after these, none is offered.
 MAX_IDLE_EXPLORATIONS = 2
 EXPLORATION = """\
@@ -33,9 +36,12 @@ MAX_OPEN_ADDED = 2
 RETRIEVE_ABOVE = 30
 RETRIEVE_MAX = 15
 ORCHESTRATOR_MAX_TOKENS = 8192
-# A choice that breaks a rule goes back to the orchestrator with the rule this many times
-# before the run ends in error, as a rejected tool call does.
+# An answer that breaks a rule, or that is invalid (cut off, or not the answer format), goes
+# back to the orchestrator with why this many times before the run ends in error, as a
+# rejected tool call does. Invalid answers were decoding faults that a new call avoids: the
+# answer looped in whitespace until its tokens ran out.
 MAX_REJECTED_CHOICES = 1
+REJECTION_SHOWN = 300  # characters of why an answer was rejected, which may quote the answer
 # The states each update applies to; a task in any other state can't take it.
 APPLIES_TO: dict[str, tuple[str, ...]] = {
     "stall": ("open",), "reopen": ("stalled", "capped"), "abandon": ("open", "stalled", "capped")}
@@ -65,7 +71,7 @@ may have unblocked. cites must include an attempt or entry newer than the task s
 story would need now: a place, character or item they show, or something a character asked \
 for. text: one direct command the actor can carry out. Never a way to get something missing \
 (stall instead), a step of a task already listed, or a guess. At most {MAX_OPEN_ADDED} \
-added tasks are open at once, and the new task gets the next number.
+added tasks are open at once. To play it next, answer next "new task".
   - task: the task, as "task N" (not for add). reason: why, citing what shows it. cites: \
 the attempts and knowledge entries that show it, at least one, as "attempt N" or "entry N".
 - next: the open task to play next, as "task N", the same task your reasoning chose. \
@@ -75,13 +81,13 @@ tasks, in one attempt; after {MAX_IDLE_EXPLORATIONS} explorations in a row with 
 or add, explore is no longer offered. "end" only when no task is open after your update; to \
 end with an open task, stall or abandon it first. Choose the same task again \
 when its last attempt ran out of actions while still making progress.
-- guidance: for the next task, what the reviews and the knowledge entries show that the actor \
-playing it should know: where the places and characters it needs are, what failed and why, \
-what worked. Short lines of facts a review's summary or evidence or an entry shows; never \
-the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. Don't \
-repeat the game facts or how the controls work: the actor has them. Places the attempts \
-searched without finding what the task needs are worth saying; places they didn't reach are \
-not leads. "" when nothing would help or next is "end".
+- guidance: up to {GUIDANCE_LINES} short lines for the next task, what the reviews and the \
+knowledge entries show that the actor playing it should know: where the places and characters it \
+needs are, what failed and why, what worked. Facts a review's summary or evidence or an entry \
+shows; never the actor's own reasoning when it stopped, which is a claim, and not a plan or \
+guesses. Don't repeat the game facts or how the controls work: the actor has them. Places the \
+attempts searched without finding what the task needs are worth saying; places they didn't reach \
+are not leads. [] when nothing would help or next is "end".
 - entries, when the answer format asks for it: the learned entries the actor needs for the \
 next task, as "entry N", at most {RETRIEVE_MAX}; the actor reads only these besides the game \
 facts."""
@@ -281,7 +287,8 @@ class TaskList:
         opened = [task.id for task in after if task.state == "open"]
         match choice.next:
             case int(id) if id not in opened:
-                state = after[id - 1].state if 1 <= id <= len(after) else "not in the list"
+                state = (after[id - 1].state if 1 <= id <= len(after)
+                         else "not in the list: add it in the update to play it")
                 raise RuleBreak(f"the next task must be open: task {id} is {state}")
             case None | Explore() if opened:
                 raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it "
@@ -290,7 +297,8 @@ class TaskList:
                 raise RuleBreak(f"{MAX_IDLE_EXPLORATIONS} explorations in a row found nothing "
                                 "to reopen or add")
             case Explore() if not explorable(tuple(after)):
-                raise RuleBreak("explore only for a task capped or stalled for no lead")
+                raise RuleBreak("explore only for a task capped or stalled for no lead, never "
+                                "for missing money or items: choose end instead")
 
     def apply(self, choice: Choice, entries: tuple[int, ...]) -> int | None:
         """Apply the choice's update after checking the whole choice, and return the id of
@@ -414,23 +422,23 @@ Recorder = Callable[["OrchestratorInput", "Choice | OrchestratorError"], object]
 
 def orchestrate(orchestrator: Orchestrator, tasks: TaskList, input: OrchestratorInput,
                 record: Recorder = lambda _input, _result: None) -> Choice | OrchestratorError:
-    """Ask the orchestrator for a choice and check it against the task list. A choice that
-    breaks a rule is asked again with the rule, up to MAX_REJECTED_CHOICES times; ``record``
-    gets each call's input and result. A failure, or a rule still broken, becomes an
-    OrchestratorError."""
+    """Ask the orchestrator for a choice and check it against the task list. An answer that
+    breaks a rule or is invalid is asked again with why, up to MAX_REJECTED_CHOICES times;
+    ``record`` gets each call's input and result. Any other failure, or an answer still
+    rejected, becomes an OrchestratorError."""
     rejections = 0
     while True:
         result: Choice | OrchestratorError
         try:
             result = orchestrator.choose(input)
             tasks.check(result, input.entries)
-        except RuleBreak as exc:
-            result = OrchestratorError(f"RuleBreak: {exc}")
+        except ValueError as exc:  # RuleBreak included
+            result = OrchestratorError(f"{type(exc).__name__}: {exc}")
             record(input, result)
             if rejections == MAX_REJECTED_CHOICES:
                 return result
             rejections += 1
-            input = replace(input, rejected=str(exc))
+            input = replace(input, rejected=str(exc)[:REJECTION_SHOWN])
             continue
         except Exception as exc:
             result = OrchestratorError(f"{type(exc).__name__}: {exc}")
@@ -518,7 +526,7 @@ def _schema(input: OrchestratorInput) -> dict:
     choosable = [f"task {task.id}" for task in input.tasks if task.state == "open" or (
         task.state in APPLIES_TO["reopen"] and task.origin != "explore")]
     if can_add(input.tasks) and labels:
-        choosable.append(f"task {len(input.tasks) + 1}")
+        choosable.append(NEW_LABEL)
     # An exploration needs a task capped or stalled for no lead, or an open one this answer
     # can stall for no lead.
     if input.explorations_left > 0 and (explorable(input.tasks) or labels and any(
@@ -529,7 +537,9 @@ def _schema(input: OrchestratorInput) -> dict:
               "properties": {"reasoning": {"type": "string"},
                              "update": {"anyOf": updates},
                              "next": {"type": "string", "enum": [*choosable, END_LABEL]},
-                             "guidance": {"type": "string"}}}
+                             "guidance": {"type": "array", "maxItems": GUIDANCE_LINES,
+                                          "items": {"type": "string",
+                                                    "maxLength": GUIDANCE_LINE_LENGTH}}}}
     if retrieves(input.entries):
         schema["required"].append("entries")
         schema["properties"]["entries"] = {
@@ -553,17 +563,17 @@ class ChatOrchestrator:
         self.last_response = post(self._settings, self._api_key,
                                   conversation(INSTRUCTIONS, content), _schema(input))
         return parse(decode(self.last_response, self._settings.name), self._settings.name,
-                     input.entries)
+                     input)
 
 
-def parse(answer: object, model: str, shown: tuple[int, ...]) -> Choice:
-    """Read a choice from the decoded answer, which chooses entries when the ``shown`` entries
-    are more than RETRIEVE_ABOVE.
+def parse(answer: object, model: str, input: OrchestratorInput) -> Choice:
+    """Read a choice from the decoded answer to ``input``, which chooses entries when its
+    shown entries are more than RETRIEVE_ABOVE; "new task" is the id an add would get.
 
     Raises:
         ValueError: when the answer doesn't have the schema's shape.
     """
-    retrieving = retrieves(shown)
+    retrieving = retrieves(input.entries)
     keys = {"reasoning", "update", "next", "guidance"} | ({"entries"} if retrieving else set())
     if not isinstance(answer, dict) or answer.keys() != keys:
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
@@ -574,17 +584,22 @@ def parse(answer: object, model: str, shown: tuple[int, ...]) -> Choice:
         chosen = tuple(dict.fromkeys(_number(label, "entry", model)
                                      for label in answer["entries"]))
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
-    if not isinstance(reasoning, str) or not isinstance(answer["guidance"], str):
+    guidance = answer["guidance"]
+    if (not isinstance(reasoning, str) or not isinstance(guidance, list)
+            or not all(isinstance(line, str) for line in guidance)):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     match next_task:
+        case "new task":
+            next_choice: Next = len(input.tasks) + 1
         case "explore":
-            next_choice: Next = Explore()
+            next_choice = Explore()
         case "end":
             next_choice = None
         case _:
             next_choice = _number(next_task, "task", model)
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
-                  next_choice, answer["guidance"].strip(), chosen)
+                  next_choice, "\n".join(line.strip() for line in guidance if line.strip()),
+                  chosen)
 
 
 def _number(label: object, kind: str, model: str) -> int:

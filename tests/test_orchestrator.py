@@ -180,7 +180,7 @@ def answering(monkeypatch, answer, sent):
 
 def test_the_chat_orchestrator_reads_a_choice_and_limits_ids_to_the_list(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": " No money. ", "next": "end", "guidance": "", "update": {
+    answering(monkeypatch, {"reasoning": " No money. ", "next": "end", "guidance": [], "update": {
         "kind": "stall", "task": "task 1", "reason": " Money is 0. ", "cites": ["attempt 1"],
         "blocker": "missing"}}, sent)
     tasks = played(hand_off(1, "stop"))
@@ -188,13 +188,13 @@ def test_the_chat_orchestrator_reads_a_choice_and_limits_ids_to_the_list(monkeyp
     choice = orchestrator.choose(asked(tasks, "", (), 1))
     assert choice == Choice("No money.", Stall(1, "Money is 0.", FIRST, "missing"), None, "", None)
     schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["next"]["enum"] == [  # task 3 if one is added
-        "task 1", "task 2", "task 3", "explore", "end"]
+    assert schema["properties"]["next"]["enum"] == [
+        "task 1", "task 2", "new task", "explore", "end"]
     assert orchestrator.last_response is not None
 
 
 def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch):
-    answering(monkeypatch, {"reasoning": "Go.", "next": "task 1", "guidance": "", "update": {
+    answering(monkeypatch, {"reasoning": "Go.", "next": "task 1", "guidance": [], "update": {
         "kind": "stall", "task": "task 1", "reason": "x", "cites": [], "blocker": "missing"}}, [])
     tasks = played(hand_off(1, "stop"))
     result = orchestrate(ChatOrchestrator(SETTINGS), tasks,
@@ -205,10 +205,10 @@ def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch)
 @pytest.mark.parametrize("answer", [
     {"reasoning": "x", "next": 1, "update": None, "guidance": ""},
     {"reasoning": "x", "next": "task 1", "guidance": ""},
-    {"reasoning": "x", "next": "task 1", "update": None, "guidance": None},
-    {"reasoning": "x", "next": "task 1", "guidance": "", "update": {
+    {"reasoning": "x", "next": "task 1", "update": None, "guidance": ""},
+    {"reasoning": "x", "next": "task 1", "guidance": [], "update": {
         "kind": "add", "task": "task 1", "reason": "", "cites": []}},
-    {"reasoning": "x", "next": "task 1", "guidance": "", "update": {
+    {"reasoning": "x", "next": "task 1", "guidance": [], "update": {
         "kind": "stall", "task": "task 1", "reason": "", "cites": ["turn 1"],
         "blocker": "missing"}},
 ])
@@ -221,7 +221,7 @@ def test_a_malformed_answer_is_rejected(monkeypatch, answer):
 
 def test_the_answer_schema_offers_each_update_only_for_tasks_it_applies_to(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": "x", "next": "end", "guidance": "", "update": None}, sent)
+    answering(monkeypatch, {"reasoning": "x", "next": "end", "guidance": [], "update": None}, sent)
     tasks = played(hand_off(1), hand_off(2), hand_off(3), texts=("Buy a berry", "Store money"))
     ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (4,), 3))
     schema = sent[0]["response_format"]["json_schema"]["schema"]
@@ -234,13 +234,13 @@ def test_the_answer_schema_offers_each_update_only_for_tasks_it_applies_to(monke
     cites = updates["stall"]["properties"]["cites"]
     assert cites["minItems"] == 1
     assert cites["items"]["enum"] == ["attempt 1", "attempt 2", "attempt 3", "entry 4"]
-    assert schema["properties"]["next"]["enum"] == ["task 1", "task 2", "task 3", "explore",
+    assert schema["properties"]["next"]["enum"] == ["task 1", "task 2", "new task", "explore",
                                                     "end"]
 
 
 def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": "x", "next": "task 1", "guidance": "", "update": None},
+    answering(monkeypatch, {"reasoning": "x", "next": "task 1", "guidance": [], "update": None},
               sent)
     tasks = played()
     ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), None))
@@ -275,7 +275,7 @@ def test_an_added_task_must_be_new_and_open_added_tasks_are_limited():
 
 def test_the_schema_drops_add_once_the_open_added_tasks_reach_the_limit(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": "x", "next": "end", "guidance": "", "update": None}, sent)
+    answering(monkeypatch, {"reasoning": "x", "next": "end", "guidance": [], "update": None}, sent)
     tasks = played(hand_off(1))
     tasks.apply(add("Talk to Persian"), entries=())
     tasks.apply(add("Talk to Kecleon"), entries=())
@@ -283,16 +283,16 @@ def test_the_schema_drops_add_once_the_open_added_tasks_reach_the_limit(monkeypa
     schema = sent[0]["response_format"]["json_schema"]["schema"]
     kinds = [variant["properties"]["kind"]["enum"][0]
              for variant in schema["properties"]["update"]["anyOf"] if "properties" in variant]
-    assert "add" not in kinds and "task 5" not in schema["properties"]["next"]["enum"]
+    assert "add" not in kinds and "new task" not in schema["properties"]["next"]["enum"]
 
 
 def test_the_chat_orchestrator_reads_an_added_task(monkeypatch):
-    answering(monkeypatch, {"reasoning": "x", "next": "task 3", "guidance": "", "update": {
+    answering(monkeypatch, {"reasoning": "x", "next": "new task", "guidance": [], "update": {
         "kind": "add", "text": " Talk to Persian ", "reason": "Seen.", "cites": ["attempt 1"]}},
               [])
     tasks = played(hand_off(1))
     choice = ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
-    assert choice.update == Add("Talk to Persian", "Seen.", FIRST)
+    assert (choice.update, choice.next) == (Add("Talk to Persian", "Seen.", FIRST), 3)
 
 
 def test_an_added_task_needs_text():
@@ -330,7 +330,7 @@ def test_entries_are_chosen_only_above_the_threshold_and_at_most_retrieve_max():
 
 def test_above_the_threshold_the_answer_must_choose_entries(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": "x", "next": "task 1", "guidance": "", "update": None,
+    answering(monkeypatch, {"reasoning": "x", "next": "task 1", "guidance": [], "update": None,
                             "entries": ["entry 5", "entry 3", "entry 5"]}, sent)
     tasks = played()
     choice = ChatOrchestrator(SETTINGS).choose(asked(tasks, "", MANY, None))
@@ -383,7 +383,7 @@ def test_explore_needs_a_task_set_aside():
 
 def test_the_schema_offers_explore_while_explorations_are_left(monkeypatch):
     sent = []
-    answering(monkeypatch, {"reasoning": "x", "next": "explore", "guidance": "",
+    answering(monkeypatch, {"reasoning": "x", "next": "explore", "guidance": [],
                             "update": None}, sent)
     tasks = played(hand_off(1))
     choice = ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
@@ -399,3 +399,39 @@ def test_an_exploration_is_labelled_and_offers_no_reopen():
     text = render(asked(tasks, "", (), 2))
     assert "Task 1 (stalled: No shop seen. (no lead); a reopen must cite" in text
     assert "Task 2 (exploration, capped): Explore" in text
+
+
+class FailsOnce:
+    """Raises ``error`` on its first call, then returns ``choice``."""
+
+    last_response = None
+
+    def __init__(self, error, choice):
+        self.error, self.choice, self.inputs = error, choice, []
+
+    def choose(self, input):
+        self.inputs.append(input)
+        if len(self.inputs) == 1:
+            raise self.error
+        return self.choice
+
+
+def test_an_invalid_answer_is_asked_again_with_why_and_other_failures_are_not():
+    tasks = played()
+    orchestrator = FailsOnce(ValueError("exhausted max_tokens " + "x" * 1000),
+                             Choice("Go.", None, 1, "", None))
+    assert orchestrate(orchestrator, tasks, asked(tasks)) == orchestrator.choice
+    assert orchestrator.inputs[1].rejected.startswith("exhausted max_tokens")
+    assert len(orchestrator.inputs[1].rejected) == 300
+    down = FailsOnce(OSError("down"), Choice("Go.", None, 1, "", None))
+    assert orchestrate(down, tasks, asked(tasks)) == OrchestratorError("OSError: down")
+
+
+def test_guidance_lines_are_joined_and_a_new_task_needs_an_add(monkeypatch):
+    answering(monkeypatch, {"reasoning": "x", "next": "new task", "update": None,
+                            "guidance": [" West of the plaza. ", "", "Kecleon sells."]}, [])
+    tasks = played(hand_off(1))
+    choice = ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
+    assert (choice.guidance, choice.next) == ("West of the plaza.\nKecleon sells.", 3)
+    with pytest.raises(RuleBreak, match="add it in the update to play it"):
+        tasks.check(choice, entries=())
