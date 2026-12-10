@@ -10,7 +10,7 @@ from nima.review import FINDING_KINDS, Contradiction, Finding, FindingKind
 
 LEARNED_HEADING = """\
 # Learned in play
-Facts that reviews of earlier play recorded, each as "entry N". They can be wrong: when the screen \
+What reviews of earlier play recorded, each as "entry N". It can be wrong: when the screen \
 disagrees, trust the screen."""
 
 

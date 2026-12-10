@@ -230,7 +230,7 @@ def test_the_schema_offers_only_the_shown_entries(monkeypatch):
     assert none["maxItems"] == 0
     repeats = [payload["response_format"]["json_schema"]["schema"]["properties"]["findings"]
                ["items"]["properties"]["repeats"]["enum"] for payload in sent]
-    assert repeats == [["new", "facts", "entry 1", "entry 3"], ["new", "facts"]]
+    assert repeats == [["new", "game facts", "entry 1", "entry 3"], ["new", "game facts"]]
 
 
 @pytest.mark.parametrize("item", [{"entry": "entry 2", "evidence": "x"},

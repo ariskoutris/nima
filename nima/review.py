@@ -26,7 +26,7 @@ MAX_SCREENSHOTS_PER_REVIEW = 30
 FindingKind = Literal["dialogue", "location", "mechanic", "other"]
 # A finding's repeats besides "entry N": a new fact, or one the game facts already state. Every
 # entry is named by a label as the knowledge shows it, so the answer has no mixed types.
-NEW, FACTS = "new", "facts"
+NEW, FACTS = "new", "game facts"
 FINDING_KINDS: tuple[str, ...] = get_args(FindingKind)
 VERDICTS: tuple[str, ...] = get_args(Verdict)
 # Key order makes the model summarise and cite evidence before it gives the verdict.
@@ -87,20 +87,20 @@ alone: what things look like and what they are, how the game responds to an acti
 characters say, and where fixed places and characters are. Leave out what holds only for this \
 visit, such as the layout of the area, tiles and positions, where items or exits were, or which \
 moves were blocked; the summary and evidence keep those. Leave out what the game facts already \
-say. When these turns show a learned entry again, give it as a finding with repeats: that entry as \
-"entry N", even when you word it differently or the details differ; repeats is "facts" for a \
-finding the game facts already state, and "new" for a new fact. dialogue: who said what, as \
-quoted, one finding per conversation with its boxes in order; location: where a named character or \
-place is, relative to named landmarks; mechanic: how the game responded to an action, only when \
-the turns show it clearly; other: anything else, such as what something looks like, menu choices \
-or prices. Name characters only as the game state names them. Leave out the player's progress, \
-plans and guesses. Findings come only from the turns and the final screen given here, not from the \
-progress or the previous task. Each finding also gives turn: the number of the first turn whose \
-screen or game state shows it (a turn's screen is the one before its action, so what an action \
-brings up shows on the next turn), 0 for the final screen only when the final screen itself shows \
-it; and where: the most specific place you are sure the finding applies to, made as general as it \
-needs to be to stay true ("around the harbour town", "north of the harbour town"), or "" when you \
-have no place in mind."""
+say. When these turns show a learned entry again, give it as a finding with repeats: that entry \
+as "entry N", even when you word it differently or the details differ; repeats is "game facts" \
+for a finding the Game facts section already states, and "new" for a new fact. dialogue: who said \
+what, as quoted, one finding per conversation with its boxes in order; location: where a named \
+character or place is, relative to named landmarks; mechanic: how the game responded to an \
+action, only when the turns show it clearly; other: anything else, such as what something looks \
+like, menu choices or prices. Name characters only as the game state names them. Leave out the \
+player's progress, plans and guesses. Findings come only from the turns and the final screen \
+given here, not from the progress or the previous task. Each finding also gives turn: the number \
+of the first turn whose screen or game state shows it (a turn's screen is the one before its \
+action, so what an action brings up shows on the next turn), 0 for the final screen only when the \
+final screen itself shows it; and where: the most specific place you are sure the finding applies \
+to, made as general as it needs to be to stay true ("around the harbour town", "north of the \
+harbour town"), or "" when you have no place in mind."""
 
 
 @dataclass(frozen=True)
