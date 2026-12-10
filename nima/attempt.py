@@ -84,8 +84,8 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
 
     The game runs while the model thinks and is halted when this returns. ``between_turns``
     receives the task's turn number with the game halted before each turn and once after the
-    attempt ends, when the game has been observed as it ended; raising Interrupted before a
-    turn ends the attempt as interrupted.
+    attempt ends, when the game has been observed as it ended; raising Interrupted ends the
+    attempt as interrupted, even after its last turn.
     """
     actor.set_task(task)
     log.record_attempt_start(number, task)
@@ -122,7 +122,10 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
                 actions += transition is not None and (transition.sent or unsent > limit)
     if ended in ("stop", "model_error"):
         session.observe()  # the game ran on while the model thought
-        between_turns(actor.turn_number)
+        try:
+            between_turns(actor.turn_number)
+        except Interrupted:
+            ended, outcome, reasoning = "interrupted", None, None
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
     return Attempt(number, task, ended, outcome, actions, turns, error,
                    round(time.monotonic() - started, 2), reasoning)

@@ -100,3 +100,14 @@ def test_between_turns_can_interrupt_the_attempt_which_is_not_reviewed(tmp_path)
         "interrupted", 1, None)
     assert reviewer.reviews == []
     assert rows(tmp_path / "run/turns.jsonl")[-1]["ended"] == "interrupted"
+
+
+def test_an_interruption_after_a_stop_ends_the_attempt_as_interrupted(tmp_path):
+    def interrupt_after_the_stop(turn_number):
+        if turn_number == 1:
+            raise Interrupted
+
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"], votes(True)))
+    attempt = play_attempt(actor, session, log, number=1, task="Find exit", limit=5,
+                           between_turns=interrupt_after_the_stop)
+    assert (attempt.ended, attempt.outcome, attempt.turns) == ("interrupted", None, 1)
