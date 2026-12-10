@@ -18,6 +18,7 @@ Origin = Literal["given", "added", "explore"]
 # What stalls a task: something it needs is missing (money, an item, bag space, stock), or
 # there is no lead. Only a task with no lead is explored for one.
 Blocker = Literal["missing", "no_lead"]
+EXPLORE_LABEL, END_LABEL = "explore", "end"  # the answer's next, besides "task N"
 # Explorations in a row with no reopen or add between them; after these, none is offered.
 MAX_IDLE_EXPLORATIONS = 2
 EXPLORATION = """\
@@ -64,13 +65,14 @@ may have unblocked. cites must include an attempt or entry newer than the task s
 story would need now: a place, character or item they show, or something a character asked \
 for. text: one direct command the actor can carry out. Never a way to get something missing \
 (stall instead), a step of a task already listed, or a guess. At most {MAX_OPEN_ADDED} \
-added tasks are open at once, and the new task gets the next id.
-  - task: the task's id (not for add). reason: why, citing what shows it. cites: the \
-attempts or knowledge entries that show it, at least one.
-- next: the id of the open task to play next. "explore" when no task is open after your \
+added tasks are open at once, and the new task gets the next number.
+  - task: the task, as "task N" (not for add). reason: why, citing what shows it. cites: \
+the attempts and knowledge entries that show it, at least one, as "attempt N" or "entry N".
+- next: the open task to play next, as "task N", the same task your reasoning chose. \
+"explore" when no task is open after your \
 update and a task is capped or stalled for no lead: the actor then looks for leads for those \
 tasks, in one attempt; after {MAX_IDLE_EXPLORATIONS} explorations in a row with no reopen \
-or add, explore is no longer offered. null only when no task is open after your update; to \
+or add, explore is no longer offered. "end" only when no task is open after your update; to \
 end with an open task, stall or abandon it first. Choose the same task again \
 when its last attempt ran out of actions while still making progress.
 - guidance: for the next task, what the reviews and the knowledge entries show that the actor \
@@ -79,9 +81,9 @@ what worked. Short lines of facts a review's summary or evidence or an entry sho
 the actor's own reasoning when it stopped, which is a claim, and not a plan or guesses. Don't \
 repeat the game facts or how the controls work: the actor has them. Places the attempts \
 searched without finding what the task needs are worth saying; places they didn't reach are \
-not leads. "" when nothing would help or next is null.
-- entries, when the answer format asks for it: the numbers of the learned entries the actor \
-needs for the next task, at most {RETRIEVE_MAX}; the actor reads only these besides the game \
+not leads. "" when nothing would help or next is "end".
+- entries, when the answer format asks for it: the learned entries the actor needs for the \
+next task, as "entry N", at most {RETRIEVE_MAX}; the actor reads only these besides the game \
 facts."""
 
 
@@ -476,68 +478,63 @@ def render(input: OrchestratorInput) -> str:
 
 
 def _schema(input: OrchestratorInput) -> dict:
-    """The answer's shape, narrowed to this task list: each update names only a task in a
-    state it applies to (an added task can be reopened only while another fits), add is
-    offered only while another added task fits, every update cites at least one attempt or
-    shown entry, and the next task is one that is open, that a reopen can open, or that an
-    add would create."""
+    """The answer's shape, narrowed to this task list. Every task, attempt and entry is named
+    by a flat string label as the input shows it ("task 3", "attempt 2", "entry 5"): mixed
+    types and nested choices made the model answer a value its reasoning didn't choose, or
+    loop in whitespace until its tokens ran out. Each update names only a task in a state it
+    applies to (an added task can be reopened only while another fits), add is offered only
+    while another added task fits, every update cites at least one attempt or shown entry,
+    and next is a task that is open, that a reopen can open or that an add would create,
+    "explore" while an exploration can be legal, or "end"."""
     attempts = sorted({hand_off.attempt.number for task in input.tasks
                        for hand_off in task.hand_offs})
-    cite_kinds = [{"type": "object", "additionalProperties": False,
-                   "required": ["kind", "number"],
-                   "properties": {"kind": {"type": "string", "enum": [kind]},
-                                  "number": {"type": "integer", "enum": numbers}}}
-                  for kind, numbers in (("attempt", attempts), ("entry", list(input.entries)))
-                  if numbers]
+    labels = [f"attempt {number}" for number in attempts] + [
+        f"entry {number}" for number in input.entries]
+    cites = {"type": "array", "minItems": 1, "items": {"type": "string", "enum": labels}}
     updates: list[dict] = [{"type": "null"}]
     for kind, states in APPLIES_TO.items():
-        ids = [task.id for task in input.tasks if task.state in states
+        ids = [f"task {task.id}" for task in input.tasks if task.state in states
                and task.origin != "explore"
                and not (kind == "reopen" and task.origin == "added" and not can_add(input.tasks))]
-        if ids and cite_kinds:
+        if ids and labels:
             variant = {"type": "object", "additionalProperties": False,
                        "required": ["kind", "task", "reason", "cites"],
                        "properties": {"kind": {"type": "string", "enum": [kind]},
-                                      "task": {"type": "integer", "enum": ids},
+                                      "task": {"type": "string", "enum": ids},
                                       "reason": {"type": "string"},
-                                      "cites": {"type": "array", "minItems": 1,
-                                                "items": {"anyOf": cite_kinds}}}}
+                                      "cites": cites}}
             if kind == "stall":
                 variant["required"].append("blocker")
                 variant["properties"]["blocker"] = {"type": "string",
                                                     "enum": ["missing", "no_lead"]}
             updates.append(variant)
-    if can_add(input.tasks) and cite_kinds:
+    if can_add(input.tasks) and labels:
         updates.append({"type": "object", "additionalProperties": False,
                         "required": ["kind", "text", "reason", "cites"],
                         "properties": {"kind": {"type": "string", "enum": ["add"]},
                                        "text": {"type": "string"},
                                        "reason": {"type": "string"},
-                                       "cites": {"type": "array", "minItems": 1,
-                                                 "items": {"anyOf": cite_kinds}}}})
-    choosable = [task.id for task in input.tasks if task.state == "open" or (
+                                       "cites": cites}})
+    choosable = [f"task {task.id}" for task in input.tasks if task.state == "open" or (
         task.state in APPLIES_TO["reopen"] and task.origin != "explore")]
-    if can_add(input.tasks) and cite_kinds:
-        choosable.append(len(input.tasks) + 1)
-    next_task: list[dict] = [{"type": "null"}]
+    if can_add(input.tasks) and labels:
+        choosable.append(f"task {len(input.tasks) + 1}")
     # An exploration needs a task capped or stalled for no lead, or an open one this answer
     # can stall for no lead.
-    if input.explorations_left > 0 and (explorable(input.tasks) or cite_kinds and any(
+    if input.explorations_left > 0 and (explorable(input.tasks) or labels and any(
             task.state == "open" and task.origin != "explore" for task in input.tasks)):
-        next_task.insert(0, {"type": "string", "enum": ["explore"]})
-    if choosable:
-        next_task.insert(0, {"type": "integer", "enum": choosable})
+        choosable.append(EXPLORE_LABEL)
     schema = {"type": "object", "additionalProperties": False,
               "required": ["reasoning", "update", "next", "guidance"],
               "properties": {"reasoning": {"type": "string"},
                              "update": {"anyOf": updates},
-                             "next": {"anyOf": next_task},
+                             "next": {"type": "string", "enum": [*choosable, END_LABEL]},
                              "guidance": {"type": "string"}}}
     if retrieves(input.entries):
         schema["required"].append("entries")
         schema["properties"]["entries"] = {
             "type": "array", "maxItems": RETRIEVE_MAX,
-            "items": {"type": "integer", "enum": list(input.entries)}}
+            "items": {"type": "string", "enum": [f"entry {n}" for n in input.entries]}}
     return schema
 
 
@@ -572,45 +569,57 @@ def parse(answer: object, model: str, shown: tuple[int, ...]) -> Choice:
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     chosen = None
     if retrieving:
-        chosen = answer["entries"]
-        if not isinstance(chosen, list) or not all(isinstance(n, int) for n in chosen):
-            raise ValueError(f"{model} returned invalid entries: {chosen!r}")
-        chosen = tuple(dict.fromkeys(chosen))
+        if not isinstance(answer["entries"], list):
+            raise ValueError(f"{model} returned invalid entries: {answer['entries']!r}")
+        chosen = tuple(dict.fromkeys(_number(label, "entry", model)
+                                     for label in answer["entries"]))
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
-    if (not isinstance(reasoning, str) or not isinstance(answer["guidance"], str)
-            or not (next_task in (None, "explore") or isinstance(next_task, int))):
+    if not isinstance(reasoning, str) or not isinstance(answer["guidance"], str):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
+    match next_task:
+        case "explore":
+            next_choice: Next = Explore()
+        case "end":
+            next_choice = None
+        case _:
+            next_choice = _number(next_task, "task", model)
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
-                  Explore() if next_task == "explore" else next_task,
-                  answer["guidance"].strip(), chosen)
+                  next_choice, answer["guidance"].strip(), chosen)
+
+
+def _number(label: object, kind: str, model: str) -> int:
+    """The number in a label such as "task 3"."""
+    prefix, _, number = label.partition(" ") if isinstance(label, str) else ("", "", "")
+    if prefix != kind or not number.isdigit():
+        raise ValueError(f"{model} returned an invalid {kind}: {label!r}")
+    return int(number)
 
 
 def _update(update: object, model: str) -> Update:
     if not isinstance(update, dict) or update.get("kind") not in (*APPLIES_TO, "add"):
         raise ValueError(f"{model} returned an invalid update: {update!r}")
-    # An added task is named by its text; every other update names a task by its id.
-    target, kind = ("text", str) if update["kind"] == "add" else ("task", int)
-    if (not isinstance(update.get(target), kind) or not isinstance(update.get("reason"), str)
-            or not isinstance(update.get("cites"), list)):
+    if (not isinstance(update.get("reason"), str) or not isinstance(update.get("cites"), list)
+            or (update["kind"] == "add" and not isinstance(update.get("text"), str))):
         raise ValueError(f"{model} returned an invalid update: {update!r}")
     cites = []
-    for cite in update["cites"]:
-        if (not isinstance(cite, dict) or cite.get("kind") not in ("attempt", "entry")
-                or not isinstance(cite.get("number"), int)):
-            raise ValueError(f"{model} returned an invalid citation: {cite!r}")
-        cites.append(Cite(cite["kind"], cite["number"]))
+    for label in update["cites"]:
+        kind = label.partition(" ")[0] if isinstance(label, str) else ""
+        if kind not in ("attempt", "entry"):
+            raise ValueError(f"{model} returned an invalid citation: {label!r}")
+        cites.append(Cite(kind, _number(label, kind, model)))
     reason = update["reason"].strip()
+    if update["kind"] == "add":
+        return Add(update["text"].strip(), reason, tuple(cites))
+    task = _number(update.get("task"), "task", model)
     match update["kind"]:
-        case "add":
-            return Add(update["text"].strip(), reason, tuple(cites))
         case "stall":
             if update.get("blocker") not in ("missing", "no_lead"):
                 raise ValueError(f"{model} returned an invalid stall: {update!r}")
-            return Stall(update["task"], reason, tuple(cites), update["blocker"])
+            return Stall(task, reason, tuple(cites), update["blocker"])
         case "reopen":
-            return Reopen(update["task"], reason, tuple(cites))
+            return Reopen(task, reason, tuple(cites))
         case _:
-            return Abandon(update["task"], reason, tuple(cites))
+            return Abandon(task, reason, tuple(cites))
 
 
 def retrieves(entries: tuple[int, ...]) -> bool:
