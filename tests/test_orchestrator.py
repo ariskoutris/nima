@@ -7,9 +7,10 @@ import pytest
 
 from nima import chat
 from nima.attempt import Attempt, HandOff
-from nima.chat import ChatSettings
+from nima.chat import ChatSettings, InvalidAnswer
 from nima.orchestrator import (
     MAX_IDLE_EXPLORATIONS,
+    REJECTION_SHOWN,
     RETRIEVE_ABOVE,
     RETRIEVE_MAX,
     Abandon,
@@ -203,9 +204,11 @@ def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch)
 
 
 @pytest.mark.parametrize("answer", [
-    {"reasoning": "x", "next": 1, "update": None, "guidance": ""},
-    {"reasoning": "x", "next": "task 1", "guidance": ""},
-    {"reasoning": "x", "next": "task 1", "update": None, "guidance": ""},
+    {"reasoning": "x", "next": 1, "update": None, "guidance": []},
+    {"reasoning": "x", "next": "task 1", "guidance": []},
+    {"reasoning": "x", "next": "task 1", "update": None, "guidance": [1]},
+    {"reasoning": "x", "next": "task 1", "update": None, "guidance": ["x" * 201]},
+    {"reasoning": "x", "next": "task 1", "update": None, "guidance": ["x"] * 5},
     {"reasoning": "x", "next": "task 1", "guidance": [], "update": {
         "kind": "add", "task": "task 1", "reason": "", "cites": []}},
     {"reasoning": "x", "next": "task 1", "guidance": [], "update": {
@@ -215,7 +218,7 @@ def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch)
 def test_a_malformed_answer_is_rejected(monkeypatch, answer):
     answering(monkeypatch, answer, [])
     tasks = played()
-    with pytest.raises(ValueError, match="invalid"):
+    with pytest.raises(InvalidAnswer, match="must"):
         ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), None))
 
 
@@ -338,7 +341,7 @@ def test_above_the_threshold_the_answer_must_choose_entries(monkeypatch):
     schema = sent[0]["response_format"]["json_schema"]["schema"]
     assert "entries" in schema["required"]
     assert schema["properties"]["entries"]["maxItems"] == RETRIEVE_MAX
-    with pytest.raises(ValueError, match="invalid choice"):
+    with pytest.raises(InvalidAnswer, match="must have the fields"):
         ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (1,), None))
 
 
@@ -418,13 +421,16 @@ class FailsOnce:
 
 def test_an_invalid_answer_is_asked_again_with_why_and_other_failures_are_not():
     tasks = played()
-    orchestrator = FailsOnce(ValueError("exhausted max_tokens " + "x" * 1000),
+    orchestrator = FailsOnce(InvalidAnswer("exhausted max_tokens " + "x" * 1000),
                              Choice("Go.", None, 1, "", None))
     assert orchestrate(orchestrator, tasks, asked(tasks)) == orchestrator.choice
     assert orchestrator.inputs[1].rejected.startswith("exhausted max_tokens")
-    assert len(orchestrator.inputs[1].rejected) == 300
-    down = FailsOnce(OSError("down"), Choice("Go.", None, 1, "", None))
-    assert orchestrate(down, tasks, asked(tasks)) == OrchestratorError("OSError: down")
+    assert len(orchestrator.inputs[1].rejected) == REJECTION_SHOWN
+    for error in (OSError("down"), ValueError("no choices")):
+        failing = FailsOnce(error, Choice("Go.", None, 1, "", None))
+        assert orchestrate(failing, tasks, asked(tasks)) == OrchestratorError(
+            f"{type(error).__name__}: {error}")
+        assert len(failing.inputs) == 1
 
 
 def test_guidance_lines_are_joined_and_a_new_task_needs_an_add(monkeypatch):

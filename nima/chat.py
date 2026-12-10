@@ -79,6 +79,11 @@ def post(settings: ChatSettings, key: str | None, messages: list[dict], schema: 
         return json.load(response)
 
 
+class InvalidAnswer(ValueError):
+    """A model's answer that was cut off or isn't in its answer format, as opposed to an
+    endpoint failure: asking again may get a valid one."""
+
+
 def first_choice(response: dict, model: str) -> dict:
     """Return a chat response's first choice.
 
@@ -95,15 +100,16 @@ def decode(response: dict, model: str) -> object:
     """Return a chat response's answer as decoded JSON.
 
     Raises:
-        ValueError: when there is no answer, or it was cut off or isn't JSON.
+        ValueError: when the response has no answer, as with an endpoint error.
+        InvalidAnswer: when the answer was cut off or isn't JSON.
     """
     choice = first_choice(response, model)
     if choice.get("finish_reason") == "length":
-        raise ValueError(f"{model} exhausted max_tokens before answering")
+        raise InvalidAnswer(f"{model} exhausted max_tokens before answering")
     try:
         return json.loads(choice["message"]["content"])
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"{model} returned an invalid answer") from exc
+        raise InvalidAnswer(f"{model} returned an invalid answer") from exc
 
 
 def internal_reasoning(response: dict | None) -> str | None:

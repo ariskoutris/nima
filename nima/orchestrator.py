@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from nima.attempt import HandOff
-from nima.chat import ChatSettings, api_key, conversation, decode, post
+from nima.chat import ChatSettings, InvalidAnswer, api_key, conversation, decode, post
 from nima.memory import Progress
 from nima.review import Review
 
@@ -20,7 +20,7 @@ Origin = Literal["given", "added", "explore"]
 Blocker = Literal["missing", "no_lead"]
 # The answer's next, besides "task N": the task its add creates, an exploration, or none.
 NEW_LABEL, EXPLORE_LABEL, END_LABEL = "new task", "explore", "end"
-# Guidance lines and their length; a free-text field with no end let the answer loop.
+# Guidance lines and their length, bounded so the answer can't run on until its tokens end.
 GUIDANCE_LINES, GUIDANCE_LINE_LENGTH = 4, 200
 # Explorations in a row with no reopen or add between them; after these, none is offered.
 MAX_IDLE_EXPLORATIONS = 2
@@ -36,10 +36,9 @@ MAX_OPEN_ADDED = 2
 RETRIEVE_ABOVE = 30
 RETRIEVE_MAX = 15
 ORCHESTRATOR_MAX_TOKENS = 8192
-# An answer that breaks a rule, or that is invalid (cut off, or not the answer format), goes
-# back to the orchestrator with why this many times before the run ends in error, as a
-# rejected tool call does. Invalid answers were decoding faults that a new call avoids: the
-# answer looped in whitespace until its tokens ran out.
+# An answer that breaks a rule, or that is cut off or not in the answer format, goes back to
+# the orchestrator with why this many times before the run ends in error, as a rejected tool
+# call does.
 MAX_REJECTED_CHOICES = 1
 REJECTION_SHOWN = 300  # characters of why an answer was rejected, which may quote the answer
 # The states each update applies to; a task in any other state can't take it.
@@ -74,13 +73,12 @@ for. text: one direct command the actor can carry out. Never a way to get someth
 added tasks are open at once. To play it next, answer next "new task".
   - task: the task, as "task N" (not for add). reason: why, citing what shows it. cites: \
 the attempts and knowledge entries that show it, at least one, as "attempt N" or "entry N".
-- next: the open task to play next, as "task N", the same task your reasoning chose. \
-"explore" when no task is open after your \
-update and a task is capped or stalled for no lead: the actor then looks for leads for those \
-tasks, in one attempt; after {MAX_IDLE_EXPLORATIONS} explorations in a row with no reopen \
-or add, explore is no longer offered. "end" only when no task is open after your update; to \
-end with an open task, stall or abandon it first. Choose the same task again \
-when its last attempt ran out of actions while still making progress.
+- next: the open task to play next, as "task N", the same task your reasoning chose. "explore" \
+when no task is open after your update and a task is capped or stalled for no lead: the actor \
+then looks for leads for those tasks, in one attempt; after {MAX_IDLE_EXPLORATIONS} explorations \
+in a row with no reopen or add, explore is no longer offered. "end" only when no task is open \
+after your update; to end with an open task, stall or abandon it first. Choose the same task \
+again when its last attempt ran out of actions while still making progress.
 - guidance: up to {GUIDANCE_LINES} short lines for the next task, what the reviews and the \
 knowledge entries show that the actor playing it should know: where the places and characters it \
 needs are, what failed and why, what worked. Facts a review's summary or evidence or an entry \
@@ -432,7 +430,7 @@ def orchestrate(orchestrator: Orchestrator, tasks: TaskList, input: Orchestrator
         try:
             result = orchestrator.choose(input)
             tasks.check(result, input.entries)
-        except ValueError as exc:  # RuleBreak included
+        except (RuleBreak, InvalidAnswer) as exc:
             result = OrchestratorError(f"{type(exc).__name__}: {exc}")
             record(input, result)
             if rejections == MAX_REJECTED_CHOICES:
@@ -487,9 +485,8 @@ def render(input: OrchestratorInput) -> str:
 
 def _schema(input: OrchestratorInput) -> dict:
     """The answer's shape, narrowed to this task list. Every task, attempt and entry is named
-    by a flat string label as the input shows it ("task 3", "attempt 2", "entry 5"): mixed
-    types and nested choices made the model answer a value its reasoning didn't choose, or
-    loop in whitespace until its tokens ran out. Each update names only a task in a state it
+    by a flat string label as the input shows it ("task 3", "attempt 2", "entry 5"), so the
+    answer repeats the names its reasoning uses. Each update names only a task in a state it
     applies to (an added task can be reopened only while another fits), add is offered only
     while another added task fits, every update cites at least one attempt or shown entry,
     and next is a task that is open, that a reopen can open or that an add would create,
@@ -571,32 +568,39 @@ def parse(answer: object, model: str, input: OrchestratorInput) -> Choice:
     shown entries are more than RETRIEVE_ABOVE; "new task" is the id an add would get.
 
     Raises:
-        ValueError: when the answer doesn't have the schema's shape.
+        InvalidAnswer: when the answer doesn't have the schema's shape, naming what is wrong
+            first.
     """
     retrieving = retrieves(input.entries)
     keys = {"reasoning", "update", "next", "guidance"} | ({"entries"} if retrieving else set())
     if not isinstance(answer, dict) or answer.keys() != keys:
-        raise ValueError(f"{model} returned an invalid choice: {answer!r}")
+        raise InvalidAnswer(f"the answer must have the fields {sorted(keys)}; {model} "
+                            f"returned {answer!r}")
     chosen = None
     if retrieving:
         if not isinstance(answer["entries"], list):
-            raise ValueError(f"{model} returned invalid entries: {answer['entries']!r}")
+            raise InvalidAnswer(f"entries must be a list; {model} returned "
+                                f"{answer['entries']!r}")
         chosen = tuple(dict.fromkeys(_number(label, "entry", model)
                                      for label in answer["entries"]))
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
     guidance = answer["guidance"]
-    if (not isinstance(reasoning, str) or not isinstance(guidance, list)
-            or not all(isinstance(line, str) for line in guidance)):
-        raise ValueError(f"{model} returned an invalid choice: {answer!r}")
-    match next_task:
-        case "new task":
-            next_choice: Next = len(input.tasks) + 1
-        case "explore":
-            next_choice = Explore()
-        case "end":
-            next_choice = None
-        case _:
-            next_choice = _number(next_task, "task", model)
+    if not isinstance(reasoning, str):
+        raise InvalidAnswer(f"reasoning must be a string; {model} returned {reasoning!r}")
+    if (not isinstance(guidance, list) or len(guidance) > GUIDANCE_LINES
+            or not all(isinstance(line, str) and len(line) <= GUIDANCE_LINE_LENGTH
+                       for line in guidance)):
+        raise InvalidAnswer(f"guidance must be at most {GUIDANCE_LINES} lines of at most "
+                            f"{GUIDANCE_LINE_LENGTH} characters; {model} returned "
+                            f"{guidance!r}")
+    if next_task == NEW_LABEL:
+        next_choice: Next = len(input.tasks) + 1
+    elif next_task == EXPLORE_LABEL:
+        next_choice = Explore()
+    elif next_task == END_LABEL:
+        next_choice = None
+    else:
+        next_choice = _number(next_task, "task", model)
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
                   next_choice, "\n".join(line.strip() for line in guidance if line.strip()),
                   chosen)
@@ -606,21 +610,24 @@ def _number(label: object, kind: str, model: str) -> int:
     """The number in a label such as "task 3"."""
     prefix, _, number = label.partition(" ") if isinstance(label, str) else ("", "", "")
     if prefix != kind or not number.isdigit():
-        raise ValueError(f"{model} returned an invalid {kind}: {label!r}")
+        raise InvalidAnswer(f"{kind} must be named as \"{kind} N\"; {model} returned {label!r}")
     return int(number)
 
 
 def _update(update: object, model: str) -> Update:
     if not isinstance(update, dict) or update.get("kind") not in (*APPLIES_TO, "add"):
-        raise ValueError(f"{model} returned an invalid update: {update!r}")
+        raise InvalidAnswer(f"update must be null or a stall, reopen, abandon or add with its "
+                            f"fields; {model} returned {update!r}")
     if (not isinstance(update.get("reason"), str) or not isinstance(update.get("cites"), list)
             or (update["kind"] == "add" and not isinstance(update.get("text"), str))):
-        raise ValueError(f"{model} returned an invalid update: {update!r}")
+        raise InvalidAnswer(f"update must be null or a stall, reopen, abandon or add with its "
+                            f"fields; {model} returned {update!r}")
     cites = []
     for label in update["cites"]:
         kind = label.partition(" ")[0] if isinstance(label, str) else ""
         if kind not in ("attempt", "entry"):
-            raise ValueError(f"{model} returned an invalid citation: {label!r}")
+            raise InvalidAnswer(f"cites must be \"attempt N\" or \"entry N\"; {model} "
+                                f"returned {label!r}")
         cites.append(Cite(kind, _number(label, kind, model)))
     reason = update["reason"].strip()
     if update["kind"] == "add":
@@ -629,7 +636,8 @@ def _update(update: object, model: str) -> Update:
     match update["kind"]:
         case "stall":
             if update.get("blocker") not in ("missing", "no_lead"):
-                raise ValueError(f"{model} returned an invalid stall: {update!r}")
+                raise InvalidAnswer(f"a stall's blocker must be missing or no_lead; {model} "
+                                    f"returned {update.get('blocker')!r}")
             return Stall(task, reason, tuple(cites), update["blocker"])
         case "reopen":
             return Reopen(task, reason, tuple(cites))

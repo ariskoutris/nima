@@ -73,8 +73,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   top-level task the reviews or entries point to; never a way to get a missing resource, a step
   of a listed task or a guess; not repeating a listed task; at most `MAX_OPEN_ADDED` added
   tasks open at once). Each cites the attempts or entries that show it. Its answer format
-  offers each update only for tasks in a state it applies to. A choice that breaks a rule is
-  asked again once with the rule, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
+  offers each update only for tasks in a state it applies to and names every task, attempt
+  and entry by its label ("task 3"). A choice that breaks a rule, or an answer cut off or out
+  of format, is asked again once with why, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
   entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
 - exploration: a one-attempt task the orchestrator chooses with `explore` when no task is open
   and one is capped or stalled for no lead: the actor looks for where those tasks can be
