@@ -84,21 +84,21 @@ because it holds only for another place.
 alone: what things look like and what they are, how the game responds to an action, what \
 characters say, and where fixed places and characters are. Leave out what holds only for this \
 visit, such as the layout of the area, tiles and positions, where items or exits were, or which \
-moves were blocked; the summary and evidence keep those. Leave out what the game facts \
-already say. When these turns show a learned entry again, give it as a finding with repeats: \
-that entry's number, even when you word it differently or the details differ; repeats is \
-"facts" for a finding the game facts already state, and null for a new fact. dialogue: who \
-said what, as quoted, one finding per conversation with its boxes in order; location: where \
-a named character or place is, relative to named landmarks; mechanic: how the game \
-responded to an action, only when the turns show it clearly; other: anything else, such as what something looks like, menu choices or prices. \
-Name characters only as the game state names them. \
-Leave out the player's progress, plans and guesses. Findings come only from the turns and the \
-final screen given here, not from the progress or the previous task. Each finding also gives turn: \
-the number of the first turn whose screen or game state shows it (a turn's screen is the one \
-before its action, so what an action brings up shows on the next turn), 0 for the final screen \
-only when the final screen itself shows it; and where: the most specific place you are sure the \
-finding applies to, made as general as it needs to be to stay true ("around the harbour town", \
-"north of the harbour town"), or "" when you have no place in mind."""
+moves were blocked; the summary and evidence keep those. Leave out what the game facts already \
+say. When these turns show a learned entry again, give it as a finding with repeats: that entry's \
+number, even when you word it differently or the details differ; repeats is "facts" for a finding \
+the game facts already state, and null for a new fact. dialogue: who said what, as quoted, one \
+finding per conversation with its boxes in order; location: where a named character or place is, \
+relative to named landmarks; mechanic: how the game responded to an action, only when the turns \
+show it clearly; other: anything else, such as what something looks like, menu choices or prices. \
+Name characters only as the game state names them. Leave out the player's progress, plans and \
+guesses. Findings come only from the turns and the final screen given here, not from the progress \
+or the previous task. Each finding also gives turn: the number of the first turn whose screen or \
+game state shows it (a turn's screen is the one before its action, so what an action brings up \
+shows on the next turn), 0 for the final screen only when the final screen itself shows it; and \
+where: the most specific place you are sure the finding applies to, made as general as it needs to \
+be to stay true ("around the harbour town", "north of the harbour town"), or "" when you have no \
+place in mind."""
 
 
 @dataclass(frozen=True)
