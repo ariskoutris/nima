@@ -55,9 +55,9 @@ for. text: one direct command the actor can carry out. Never a way to get someth
 added tasks are open at once, and the new task gets the next id.
   - task: the task's id (not for add). reason: why, citing what shows it. cites: the \
 attempts or knowledge entries that show it, at least one.
-- next: the id of the open task to play next, or null when no open task can be attempted. \
-Choose the same task again when its last attempt ran out of actions while still making \
-progress.
+- next: the id of the open task to play next. null only when no task is open after your \
+update; to end with an open task, stall or abandon it first. Choose the same task again \
+when its last attempt ran out of actions while still making progress.
 - guidance: for the next task, what the reviews and the knowledge entries show that the actor \
 playing it should know: where the places and characters it needs are, what failed and why, \
 what worked. Short lines of facts a review's summary or evidence or an entry shows; never \
@@ -234,8 +234,8 @@ class TaskList:
         of this run or shown entry; a stall, reopen or abandon must name a task in a state it
         applies to, and a reopen must cite something newer than when the task was set aside;
         an add needs new text, and neither an add nor a reopen of an added task may leave more
-        than MAX_OPEN_ADDED added tasks open; the next task must be open once the update is
-        applied."""
+        than MAX_OPEN_ADDED added tasks open; once the update is applied, the next task must
+        be open, and there may be none only when no task is open."""
         states = {task.id: task.state for task in self._tasks}
         if choice.update is not None:
             id, state = self._check_update(choice.update, entries)
@@ -251,6 +251,9 @@ class TaskList:
                                 f"{len(choice.entries)}")
             if unknown := sorted(set(choice.entries) - set(entries)):
                 raise RuleBreak(f"entries {unknown} are not shown")
+        opened = sorted(id for id, state in states.items() if state == "open")
+        if choice.next is None and opened:
+            raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it first")
         if choice.next is not None and states.get(choice.next) != "open":
             raise RuleBreak(f"the next task must be open: task {choice.next} is "
                              f"{states.get(choice.next, 'not in the list')}")

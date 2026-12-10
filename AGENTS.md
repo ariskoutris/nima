@@ -65,7 +65,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   `MAX_ATTEMPTS` attempts since it was opened.
 - orchestrator: the model request before each attempt in a task list run that reads the task
   list with every task's attempts, stops and reviews, and the knowledge, and returns at most one
-  update and the next task, or none (`Orchestrator`, `ChatOrchestrator`). Updates: stall (an
+  update and the next task, or none once no task is open (`Orchestrator`,
+  `ChatOrchestrator`). Updates: stall (an
   open task can't progress now: something it needs is missing or there is no lead; it waits
   until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
   than when it was set aside), abandon (the evidence shows it can never be done) and add (a new

@@ -47,7 +47,7 @@ def played(*hand_offs, texts=("Buy a berry", "Store money")):
 FIRST = (Cite("attempt", 1),)
 
 
-def stall(task=1, cites=FIRST, next=None):
+def stall(task=1, cites=FIRST, next=2):
     return Choice("Why.", Stall(task, "Money is 0.", cites), next, "", None)
 
 
@@ -129,10 +129,17 @@ def test_a_reopened_task_is_capped_only_after_its_attempts_since():
 def test_abandon_ends_a_stalled_task():
     tasks = played(hand_off(1, "stop"))
     tasks.apply(stall(), entries=())
-    tasks.apply(Choice("Why.", Abandon(1, "Never sold here.", (Cite("attempt", 1),)), None, "",
+    tasks.apply(Choice("Why.", Abandon(1, "Never sold here.", (Cite("attempt", 1),)), 2, "",
                        None),
                 entries=())
     assert tasks.task(1).state == "abandoned"
+
+
+def test_no_next_task_is_allowed_only_once_no_task_is_open():
+    tasks = played(hand_off(1, "stop"), texts=("Buy a berry",))
+    with pytest.raises(RuleBreak, match="task 1 is open: choose it, or stall or abandon it"):
+        tasks.check(Choice("Done here.", None, None, "", None), entries=())
+    tasks.check(stall(next=None), entries=())
 
 
 def test_a_task_progress_is_its_latest_review():
@@ -233,7 +240,7 @@ def test_with_nothing_to_cite_the_schema_allows_no_update(monkeypatch):
     assert schema["properties"]["update"]["anyOf"] == [{"type": "null"}]
 
 
-def add(text, cites=FIRST, next=None):
+def add(text, cites=FIRST, next=1):
     return Choice("Why.", Add(text, "Attempt 1 shows it.", cites), next, "", None)
 
 
@@ -289,7 +296,7 @@ def test_reopening_an_added_task_may_not_exceed_the_open_added_limit():
     tasks = played(hand_off(1))
     tasks.apply(add("Talk to Persian", next=3), entries=())
     tasks.record(3, hand_off(2), max_attempts=3, newest_entry=0)
-    tasks.apply(Choice("No lead.", Stall(3, "No lead.", (Cite("attempt", 2),)), None, "", None), ())
+    tasks.apply(Choice("No lead.", Stall(3, "No lead.", (Cite("attempt", 2),)), 1, "", None), ())
     tasks.apply(add("Talk to Kecleon"), entries=())
     tasks.apply(add("Talk to Gulpin"), entries=())
     with pytest.raises(RuleBreak, match="more than 2 added tasks open"):
