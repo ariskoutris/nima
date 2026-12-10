@@ -56,7 +56,7 @@ Results, frames, save states and model responses are saved under `runs/benchmark
 uv run --env-file .env -m nima.play_tasks --tasks tasks.txt
 ```
 
-Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt judges whether it is done. Before each attempt, an orchestrator chooses the next task in any order: it resumes a task, switches to another, sets one aside (stalled or abandoned) when the attempts show it can't progress, or adds a task the reviews point to. The run ends when the orchestrator chooses no task, after a cap on attempts, or at the first error. The task list, a report, save states and model responses are saved under `runs/tasks/`.
+Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt judges whether it is done. Before each attempt, an orchestrator chooses the next task in any order: it resumes a task, switches to another, sets one aside (stalled or abandoned) when the attempts show it can't progress, adds a task the reviews point to, or, when every remaining task is set aside, explores for leads. The run ends when the orchestrator chooses no task, after a cap on attempts, or at the first error. The task list, a report, save states and model responses are saved under `runs/tasks/`.
 
 ## Development
 

@@ -13,7 +13,18 @@ from nima.review import Review
 
 TaskState = Literal["open", "done", "capped", "stalled", "abandoned"]
 CiteKind = Literal["attempt", "entry"]
-Origin = Literal["given", "added"]  # from the task file, or added by the orchestrator
+# From the task file, added by the orchestrator, or an exploration code wrote.
+Origin = Literal["given", "added", "explore"]
+# What stalls a task: something it needs is missing (money, an item, bag space, stock), or
+# there is no lead. Only a task with no lead is explored for one.
+Blocker = Literal["missing", "no_lead"]
+# Explorations in a row with no reopen or add between them; after these, none is offered.
+MAX_IDLE_EXPLORATIONS = 2
+EXPLORATION = """\
+Explore to find leads for tasks that were set aside: {tasks}. Talk to characters you haven't \
+talked to and go to places you haven't been. Stop as complete once you find where one of them \
+can be carried out, and as stuck when nothing new is within reach. Don't try to get money or \
+items."""
 # Added tasks still open at once; more would let guesses crowd out the given tasks.
 MAX_OPEN_ADDED = 2
 # Above this many shown entries the orchestrator picks, for the next task, at most
@@ -41,10 +52,11 @@ aside: only reopen or abandon apply to it, and only an open task can be chosen.
 First reconcile the task list with at most one update, then choose the next task.
 - reasoning: what the attempts show about each open task, then your update and choice.
 - update: null when the list needs no change. Otherwise one of:
-  - stall: the task can't progress now. Stall it when the actor stopped because something it \
-needs is missing or unavailable, such as money, an item, bag space or what a shop stocks, or \
-when there is no lead. reason: what is missing, as the attempts show it. A stalled task waits \
-until something changes; don't look for a way to get what is missing.
+  - stall: the task can't progress now. blocker: "missing" when the actor stopped because \
+something it needs is missing or unavailable, such as money, an item, bag space or what a shop \
+stocks; "no_lead" when the attempts found no way to carry it out, such as where a character \
+or place is. reason: what is missing, as the attempts show it. A stalled task waits until \
+something changes; don't look for a way to get what is missing.
   - reopen: a stalled or capped task that something learned or done since it was set aside \
 may have unblocked. cites must include an attempt or entry newer than the task shows.
   - abandon: the evidence shows the task can never be done.
@@ -55,8 +67,11 @@ for. text: one direct command the actor can carry out. Never a way to get someth
 added tasks are open at once, and the new task gets the next id.
   - task: the task's id (not for add). reason: why, citing what shows it. cites: the \
 attempts or knowledge entries that show it, at least one.
-- next: the id of the open task to play next. null only when no task is open after your \
-update; to end with an open task, stall or abandon it first. Choose the same task again \
+- next: the id of the open task to play next. "explore" when no task is open after your \
+update and a task is capped or stalled for no lead: the actor then looks for leads for those \
+tasks, in one attempt; after {MAX_IDLE_EXPLORATIONS} explorations in a row with no reopen \
+or add, explore is no longer offered. null only when no task is open after your update; to \
+end with an open task, stall or abandon it first. Choose the same task again \
 when its last attempt ran out of actions while still making progress.
 - guidance: for the next task, what the reviews and the knowledge entries show that the actor \
 playing it should know: where the places and characters it needs are, what failed and why, \
@@ -85,6 +100,7 @@ class Stall:
     task: int
     reason: str
     cites: tuple[Cite, ...]
+    blocker: Blocker
 
 
 @dataclass(frozen=True)
@@ -118,13 +134,22 @@ Update = Stall | Reopen | Abandon | Add
 
 
 @dataclass(frozen=True)
+class Explore:
+    """Play an exploration next: one attempt to find leads for the tasks capped or stalled for
+    no lead."""
+
+
+Next = int | Explore | None  # a task's id, an exploration, or nothing left to play
+
+
+@dataclass(frozen=True)
 class Choice:
     """The orchestrator's answer: at most one update to the task list, then the task to play
     next, None when no open task can be attempted."""
 
     reasoning: str
     update: Update | None
-    next: int | None
+    next: Next
     guidance: str  # for the next task; "" for none
     # The learned entries the actor reads for the next task; None for all of them.
     entries: tuple[int, ...] | None
@@ -149,6 +174,7 @@ class Task:
     text: str
     state: TaskState = "open"
     reason: str = ""  # why it was added or last stalled, reopened or abandoned
+    blocker: Blocker | None = None  # what stalled it, while it is stalled
     origin: Origin = "given"
     cites: tuple[Cite, ...] = ()  # what an added task was added on
     hand_offs: tuple[HandOff, ...] = ()
@@ -175,6 +201,7 @@ class OrchestratorInput:
     knowledge: str
     entries: tuple[int, ...]
     last: int | None
+    explorations_left: int  # before MAX_IDLE_EXPLORATIONS in a row is reached
     rejected: str | None = None  # the rule the previous answer to this input broke
 
 
@@ -194,6 +221,11 @@ class TaskList:
         if not texts:
             raise ValueError("a task list needs at least one task")
         self._tasks = [Task(number, text.strip()) for number, text in enumerate(texts, 1)]
+        self._idle_explorations = 0  # in a row, with no reopen or add since
+
+    @property
+    def explorations_left(self) -> int:
+        return MAX_IDLE_EXPLORATIONS - self._idle_explorations
 
     @property
     def tasks(self) -> tuple[Task, ...]:
@@ -209,7 +241,8 @@ class TaskList:
 
     def record(self, id: int, hand_off: HandOff, max_attempts: int, newest_entry: int) -> Task:
         """Add a hand-off to an open task: a complete verdict makes it done, and otherwise its
-        max_attempts-th attempt since it was opened caps it. A hand-off without a review, which
+        max_attempts-th attempt since it was opened caps it, an exploration's first. A
+        hand-off without a review, which
         ends the run, leaves its state as it was.
 
         Raises:
@@ -226,106 +259,152 @@ class TaskList:
             return task
         if hand_off.review.verdict == "complete":
             task = replace(task, state="done")
-        elif len(hand_offs) - task.opened_at >= max_attempts:
+        elif len(hand_offs) - task.opened_at >= (1 if task.origin == "explore" else max_attempts):
             task = replace(task, state="capped", set_aside_at=task.last_seen)
         self._tasks[id - 1] = task
         return task
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
-        """Raise RuleBreak if the choice breaks a rule: an update must cite at least one attempt
-        of this run or shown entry; a stall, reopen or abandon must name a task in a state it
-        applies to, and a reopen must cite something newer than when the task was set aside;
-        an add needs new text, and neither an add nor a reopen of an added task may leave more
-        than MAX_OPEN_ADDED added tasks open; once the update is applied, the next task must
-        be open, and there may be none only when no task is open."""
-        states = {task.id: task.state for task in self._tasks}
-        if choice.update is not None:
-            id, state = self._check_update(choice.update, entries)
-            states[id] = state
-        if choice.entries is None and retrieves(entries):
-            raise RuleBreak(f"with more than {RETRIEVE_ABOVE} entries, choose the entries the "
-                            "actor reads")
-        if choice.entries is not None:
-            if not retrieves(entries):
-                raise RuleBreak(f"entries are chosen only above {RETRIEVE_ABOVE} shown entries")
-            if len(choice.entries) > RETRIEVE_MAX:
-                raise RuleBreak(f"choose at most {RETRIEVE_MAX} entries, not "
-                                f"{len(choice.entries)}")
-            if unknown := sorted(set(choice.entries) - set(entries)):
-                raise RuleBreak(f"entries {unknown} are not shown")
-        opened = sorted(id for id, state in states.items() if state == "open")
-        if choice.next is None and opened:
-            raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it first")
-        if choice.next is not None and states.get(choice.next) != "open":
-            raise RuleBreak(f"the next task must be open: task {choice.next} is "
-                             f"{states.get(choice.next, 'not in the list')}")
+        """Raise RuleBreak if the choice breaks a rule. An update must cite at least one
+        attempt of this run or shown entry; a stall, reopen or abandon must name a task, never
+        an exploration, in a state it applies to, and a reopen must cite something newer than
+        when the task was set aside; an add needs new text, and neither an add nor a reopen of
+        an added task may leave more than MAX_OPEN_ADDED added tasks open. Above
+        RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them. Once the
+        update is applied, the next task must be open; an exploration or nothing is allowed
+        only when no task is open, and an exploration only while one is left and a task is
+        capped or stalled for no lead."""
+        self._check_entries(choice.entries, entries)
+        after = self._after(choice.update, entries)
+        opened = [task.id for task in after if task.state == "open"]
+        match choice.next:
+            case int(id) if id not in opened:
+                state = after[id - 1].state if 1 <= id <= len(after) else "not in the list"
+                raise RuleBreak(f"the next task must be open: task {id} is {state}")
+            case None | Explore() if opened:
+                raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it "
+                                "first")
+            case Explore() if self.explorations_left <= 0:
+                raise RuleBreak(f"{MAX_IDLE_EXPLORATIONS} explorations in a row found nothing "
+                                "to reopen or add")
+            case Explore() if not explorable(tuple(after)):
+                raise RuleBreak("explore only for a task capped or stalled for no lead")
 
-    def apply(self, choice: Choice, entries: tuple[int, ...]) -> None:
-        """Apply the choice's update after checking the whole choice.
+    def apply(self, choice: Choice, entries: tuple[int, ...]) -> int | None:
+        """Apply the choice's update after checking the whole choice, and return the id of
+        the task to play next: an exploration is added as a task of its own.
 
         Raises:
             RuleBreak: when the choice breaks a rule (see ``check``).
         """
         self.check(choice, entries)
-        match choice.update:
-            case None:
-                return
-            case Stall(task=id, reason=reason):
-                task = self.task(id)
-                self._tasks[id - 1] = replace(task, state="stalled", reason=reason,
-                                              set_aside_at=task.last_seen)
-            case Reopen(task=id, reason=reason):
-                task = self.task(id)
-                self._tasks[id - 1] = replace(task, state="open", reason=reason,
-                                              opened_at=len(task.hand_offs))
-            case Abandon(task=id, reason=reason):
-                self._tasks[id - 1] = replace(self.task(id), state="abandoned", reason=reason)
-            case Add(text=text, reason=reason, cites=cites):
-                self._tasks.append(Task(len(self._tasks) + 1, text.strip(), reason=reason,
-                                        origin="added", cites=cites))
+        self._tasks = self._after(choice.update, entries)
+        if isinstance(choice.update, Reopen | Add):
+            self._idle_explorations = 0
+        match choice.next:
+            case Explore():
+                self._idle_explorations += 1
+                self._tasks.append(Task(len(self._tasks) + 1, exploration(self.tasks),
+                                        origin="explore"))
+                return len(self._tasks)
+            case _:
+                return choice.next
 
-    def _check_update(self, update: Update, entries: tuple[int, ...]) -> tuple[int, TaskState]:
-        kind = type(update).__name__.lower()
+    def _check_entries(self, chosen: tuple[int, ...] | None, shown: tuple[int, ...]) -> None:
+        if chosen is None:
+            if retrieves(shown):
+                raise RuleBreak(f"with more than {RETRIEVE_ABOVE} entries, choose the entries "
+                                "the actor reads")
+            return
+        if not retrieves(shown):
+            raise RuleBreak(f"entries are chosen only above {RETRIEVE_ABOVE} shown entries")
+        if len(chosen) > RETRIEVE_MAX:
+            raise RuleBreak(f"choose at most {RETRIEVE_MAX} entries, not {len(chosen)}")
+        if unknown := sorted(set(chosen) - set(shown)):
+            raise RuleBreak(f"entries {unknown} are not shown")
+
+    def _after(self, update: Update | None, entries: tuple[int, ...]) -> list[Task]:
+        """The tasks once the update is applied.
+
+        Raises:
+            RuleBreak: when the update breaks a rule.
+        """
+        tasks = list(self._tasks)
+        if update is None:
+            return tasks
+        self._check_cites(update, entries)
+        if isinstance(update, Add):
+            self._check_add(update)
+            return [*tasks, Task(len(tasks) + 1, update.text.strip(), reason=update.reason,
+                                 origin="added", cites=update.cites)]
+        task = self._target(update)
+        match update:
+            case Stall(reason=reason, blocker=blocker):
+                tasks[task.id - 1] = replace(task, state="stalled", reason=reason,
+                                             blocker=blocker, set_aside_at=task.last_seen)
+            case Reopen(reason=reason):
+                self._check_reopen(task, update)
+                tasks[task.id - 1] = replace(task, state="open", reason=reason, blocker=None,
+                                             opened_at=len(task.hand_offs))
+            case Abandon(reason=reason):
+                tasks[task.id - 1] = replace(task, state="abandoned", reason=reason,
+                                             blocker=None)
+        return tasks
+
+    def _check_cites(self, update: Update, entries: tuple[int, ...]) -> None:
         if not update.cites:
-            raise RuleBreak(f"{kind} must cite what shows it")
+            raise RuleBreak(f"{type(update).__name__.lower()} must cite what shows it")
         attempts = {hand_off.attempt.number for each in self._tasks for hand_off in each.hand_offs}
         for cite in update.cites:
             known = attempts if cite.kind == "attempt" else set(entries)
             if cite.number not in known:
                 raise RuleBreak(f"cited {cite.kind} {cite.number} is not in this run")
-        if isinstance(update, Add):
-            return len(self._tasks) + 1, self._check_add(update)
+
+    def _target(self, update: Stall | Reopen | Abandon) -> Task:
+        kind = type(update).__name__.lower()
         try:
             task = self.task(update.task)
         except ValueError as exc:
             raise RuleBreak(str(exc)) from exc
+        if task.origin == "explore":
+            raise RuleBreak(f"task {task.id} is an exploration, which no update changes")
         if task.state not in APPLIES_TO[kind]:
             raise RuleBreak(f"cannot {kind} task {task.id}: it is {task.state}")
-        match update:
-            case Stall():
-                return task.id, "stalled"
-            case Reopen():
-                if task.origin == "added" and not can_add(self.tasks):
-                    raise RuleBreak(f"reopening task {task.id} would leave more than "
-                                    f"{MAX_OPEN_ADDED} added tasks open")
-                attempt, entry = task.set_aside_at
-                if not any(cite.number > (attempt if cite.kind == "attempt" else entry)
-                           for cite in update.cites):
-                    raise RuleBreak(f"reopening task {task.id} must cite an attempt after "
-                                    f"{attempt} or an entry after {entry}")
-                return task.id, "open"
-            case Abandon():
-                return task.id, "abandoned"
-        raise TypeError(f"not an update: {update!r}")
+        return task
 
-    def _check_add(self, update: Add) -> TaskState:
+    def _check_reopen(self, task: Task, update: Reopen) -> None:
+        if task.origin == "added" and not can_add(self.tasks):
+            raise RuleBreak(f"reopening task {task.id} would leave more than "
+                            f"{MAX_OPEN_ADDED} added tasks open")
+        attempt, entry = task.set_aside_at
+        if not any(cite.number > (attempt if cite.kind == "attempt" else entry)
+                   for cite in update.cites):
+            raise RuleBreak(f"reopening task {task.id} must cite an attempt after "
+                            f"{attempt} or an entry after {entry}")
+
+    def _check_add(self, update: Add) -> None:
         if not update.text.strip():
             raise RuleBreak("an added task needs text")
         if not can_add(self.tasks):
             raise RuleBreak(f"{MAX_OPEN_ADDED} added tasks are already open")
         if _same(update.text) in {_same(task.text) for task in self._tasks}:
             raise RuleBreak(f"task {update.text.strip()!r} is already in the list")
-        return "open"
+
+
+def explorable(tasks: tuple[Task, ...]) -> tuple[Task, ...]:
+    """The tasks an exploration looks for leads for: those capped, and those stalled for no
+    lead, explorations excepted."""
+    return tuple(task for task in tasks if task.origin != "explore" and (
+        task.state == "capped" or (task.state == "stalled" and task.blocker == "no_lead")))
+
+
+def exploration(tasks: tuple[Task, ...]) -> str:
+    """The exploration's text, naming each task it looks for leads for and why it is set
+    aside."""
+    return EXPLORATION.format(tasks="; ".join(
+        f"{task.text!r} ({task.reason if task.state == 'stalled' else 'capped after '
+                           + str(len(task.hand_offs)) + ' attempts'})"
+        for task in explorable(tasks)))
 
 
 Recorder = Callable[["OrchestratorInput", "Choice | OrchestratorError"], object]
@@ -362,7 +441,11 @@ def render(input: OrchestratorInput) -> str:
     lines = [input.knowledge, "", "# Task list", ""] if input.knowledge else ["# Task list", ""]
     for task in input.tasks:
         state = f"{task.state}: {task.reason}" if task.reason else task.state
-        if task.state in ("stalled", "capped"):
+        if task.blocker == "no_lead":
+            state += " (no lead)"
+        if task.origin == "explore":
+            state = f"exploration, {task.state}"
+        elif task.state in ("stalled", "capped"):
             attempt, entry = task.set_aside_at
             state += (f"; a reopen must cite an attempt after {attempt} or an entry after "
                       f"{entry}")
@@ -409,15 +492,21 @@ def _schema(input: OrchestratorInput) -> dict:
     updates: list[dict] = [{"type": "null"}]
     for kind, states in APPLIES_TO.items():
         ids = [task.id for task in input.tasks if task.state in states
+               and task.origin != "explore"
                and not (kind == "reopen" and task.origin == "added" and not can_add(input.tasks))]
         if ids and cite_kinds:
-            updates.append({"type": "object", "additionalProperties": False,
-                            "required": ["kind", "task", "reason", "cites"],
-                            "properties": {"kind": {"type": "string", "enum": [kind]},
-                                           "task": {"type": "integer", "enum": ids},
-                                           "reason": {"type": "string"},
-                                           "cites": {"type": "array", "minItems": 1,
-                                                     "items": {"anyOf": cite_kinds}}}})
+            variant = {"type": "object", "additionalProperties": False,
+                       "required": ["kind", "task", "reason", "cites"],
+                       "properties": {"kind": {"type": "string", "enum": [kind]},
+                                      "task": {"type": "integer", "enum": ids},
+                                      "reason": {"type": "string"},
+                                      "cites": {"type": "array", "minItems": 1,
+                                                "items": {"anyOf": cite_kinds}}}}
+            if kind == "stall":
+                variant["required"].append("blocker")
+                variant["properties"]["blocker"] = {"type": "string",
+                                                    "enum": ["missing", "no_lead"]}
+            updates.append(variant)
     if can_add(input.tasks) and cite_kinds:
         updates.append({"type": "object", "additionalProperties": False,
                         "required": ["kind", "text", "reason", "cites"],
@@ -426,11 +515,16 @@ def _schema(input: OrchestratorInput) -> dict:
                                        "reason": {"type": "string"},
                                        "cites": {"type": "array", "minItems": 1,
                                                  "items": {"anyOf": cite_kinds}}}})
-    choosable = [task.id for task in input.tasks
-                 if task.state in ("open", *APPLIES_TO["reopen"])]
+    choosable = [task.id for task in input.tasks if task.state == "open" or (
+        task.state in APPLIES_TO["reopen"] and task.origin != "explore")]
     if can_add(input.tasks) and cite_kinds:
         choosable.append(len(input.tasks) + 1)
     next_task: list[dict] = [{"type": "null"}]
+    # An exploration needs a task capped or stalled for no lead, or an open one this answer
+    # can stall for no lead.
+    if input.explorations_left > 0 and (explorable(input.tasks) or cite_kinds and any(
+            task.state == "open" and task.origin != "explore" for task in input.tasks)):
+        next_task.insert(0, {"type": "string", "enum": ["explore"]})
     if choosable:
         next_task.insert(0, {"type": "integer", "enum": choosable})
     schema = {"type": "object", "additionalProperties": False,
@@ -484,10 +578,11 @@ def parse(answer: object, model: str, shown: tuple[int, ...]) -> Choice:
         chosen = tuple(dict.fromkeys(chosen))
     reasoning, update, next_task = answer["reasoning"], answer["update"], answer["next"]
     if (not isinstance(reasoning, str) or not isinstance(answer["guidance"], str)
-            or not (next_task is None or isinstance(next_task, int))):
+            or not (next_task in (None, "explore") or isinstance(next_task, int))):
         raise ValueError(f"{model} returned an invalid choice: {answer!r}")
     return Choice(reasoning.strip(), None if update is None else _update(update, model),
-                  next_task, answer["guidance"].strip(), chosen)
+                  Explore() if next_task == "explore" else next_task,
+                  answer["guidance"].strip(), chosen)
 
 
 def _update(update: object, model: str) -> Update:
@@ -509,7 +604,9 @@ def _update(update: object, model: str) -> Update:
         case "add":
             return Add(update["text"].strip(), reason, tuple(cites))
         case "stall":
-            return Stall(update["task"], reason, tuple(cites))
+            if update.get("blocker") not in ("missing", "no_lead"):
+                raise ValueError(f"{model} returned an invalid stall: {update!r}")
+            return Stall(update["task"], reason, tuple(cites), update["blocker"])
         case "reopen":
             return Reopen(update["task"], reason, tuple(cites))
         case _:

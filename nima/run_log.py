@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Mapping
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
 from nima.knowledge import Knowledge, Learned, to_row
-from nima.orchestrator import Add, Choice, OrchestratorError, OrchestratorInput, render
+from nima.orchestrator import Add, Choice, Explore, OrchestratorError, OrchestratorInput, render
 from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 40  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 41  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -152,20 +152,23 @@ class RunLog:
     def record_orchestration(self, input: OrchestratorInput, result: Choice | OrchestratorError,
                              response: dict | None) -> None:
         """Record the orchestrator's choice, or why it failed, in turns.jsonl, and what it was
-        shown and answered in orchestrator_calls.jsonl. An added task is logged with the id it
-        gets."""
+        shown and answered in orchestrator_calls.jsonl. An added task and an exploration are
+        logged with the id they get."""
         match result:
             case OrchestratorError(message):
                 fields = {"error": message, "choice": None}
             case Choice():
                 update = result.update
+                added = len(input.tasks) + isinstance(update, Add)
                 fields = {"error": None, "choice": {
-                    "reasoning": result.reasoning, "next": result.next,
+                    "reasoning": result.reasoning,
+                    "next": "explore" if isinstance(result.next, Explore) else result.next,
+                    "exploration": added + 1 if isinstance(result.next, Explore) else None,
                     "guidance": result.guidance,
                     "entries": None if result.entries is None else list(result.entries),
                     "update": None if update is None else {
                         "kind": type(update).__name__.lower(), **dataclasses.asdict(update),
-                        **({"task": len(input.tasks) + 1} if isinstance(update, Add) else {})}}}
+                        **({"task": added} if isinstance(update, Add) else {})}}}
             case _:
                 raise TypeError(f"not an orchestrator result: {result!r}")
         self._orchestrations += 1

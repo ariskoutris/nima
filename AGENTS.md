@@ -60,15 +60,15 @@ One term per concept in code, prompts, log fields, flags and docs:
   (`orchestrator.TaskList`). It grows into a tree rooted at "beat the game", whose children are
   prerequisites that must be completed first; a prerequisite is added only for a dependency the
   game states (a place closed until an event, a character who asks for something first), never
-  for a missing resource. Until then every task is top-level: given in the task file, or added
-  by the orchestrator. Code marks a task done on a complete verdict and capped at
-  `MAX_ATTEMPTS` attempts since it was opened.
+  for a missing resource. Until then every task is top-level: given in the task file, added
+  by the orchestrator, or an exploration. Code marks a task done on a complete verdict and
+  capped at `MAX_ATTEMPTS` attempts since it was opened, an exploration after one.
 - orchestrator: the model request before each attempt in a task list run that reads the task
   list with every task's attempts, stops and reviews, and the knowledge, and returns at most one
   update and the next task, or none once no task is open (`Orchestrator`,
   `ChatOrchestrator`). Updates: stall (an
-  open task can't progress now: something it needs is missing or there is no lead; it waits
-  until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
+  open task can't progress now, with its blocker: something it needs is missing, or there is
+  no lead; it waits until something changes), reopen (a stalled or capped task, citing an attempt or entry newer
   than when it was set aside), abandon (the evidence shows it can never be done) and add (a new
   top-level task the reviews or entries point to; never a way to get a missing resource, a step
   of a listed task or a guess; not repeating a listed task; at most `MAX_OPEN_ADDED` added
@@ -76,6 +76,11 @@ One term per concept in code, prompts, log fields, flags and docs:
   offers each update only for tasks in a state it applies to. A choice that breaks a rule is
   asked again once with the rule, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
   entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
+- exploration: a one-attempt task the orchestrator chooses with `explore` when no task is open
+  and one is capped or stalled for no lead: the actor looks for where those tasks can be
+  carried out, never for money or items, and stops as complete once it finds one. No update
+  changes it; a task reopened on its attempt reads the entries it learned. After
+  `MAX_IDLE_EXPLORATIONS` in a row with no reopen or add, it is no longer offered.
 - guidance: short lines the orchestrator writes for the task it chooses, drawn only from reviews
   and knowledge entries, never from the actor's stop reasoning (where things are, what failed
   and why, what worked). The actor sees it with the task until the next choice, and the review
