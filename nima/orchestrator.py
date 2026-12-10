@@ -227,14 +227,49 @@ class Orchestrator(Protocol):
 class TaskList:
     """The tasks of a run, each top-level for now, with the rules for changing them."""
 
-    def __init__(self, texts: tuple[str, ...]) -> None:
-        """Raises:
-            ValueError: when there are no tasks.
-        """
-        if not texts:
-            raise ValueError("a task list needs at least one task")
+    def __init__(self, texts: tuple[str, ...] = ()) -> None:
         self._tasks = [Task(number, text.strip()) for number, text in enumerate(texts, 1)]
-        self._idle_explorations = 0  # in a row, with no reopen or add since
+        self._idle_explorations = 0  # in a row, with no reopen, add or operator change since
+
+    def give(self, text: str) -> Task:
+        """Add a task the operator gives, as a given task.
+
+        Raises:
+            ValueError: when the text is empty or repeats a task in the list.
+        """
+        self._check_text(text, None)
+        self._tasks.append(Task(len(self._tasks) + 1, text.strip()))
+        self._idle_explorations = 0
+        return self._tasks[-1]
+
+    def edit(self, id: int, text: str) -> Task:
+        """Replace a task's text as the operator wrote it: the task is a new command, open
+        with all its attempts ahead of it.
+
+        Raises:
+            ValueError: when there is no such task, it is an exploration, or the text is empty
+                or repeats another task.
+        """
+        task = self._operated(id)
+        self._check_text(text, id)
+        self._tasks[id - 1] = replace(task, text=text.strip(), state="open",
+                                      reason="edited by the operator", blocker=None,
+                                      opened_at=len(task.hand_offs))
+        self._idle_explorations = 0
+        return self._tasks[id - 1]
+
+    def remove(self, id: int) -> Task:
+        """Abandon a task as the operator asks; it keeps its id and attempts.
+
+        Raises:
+            ValueError: when there is no such task or it is already abandoned.
+        """
+        task = self.task(id)
+        if task.state == "abandoned":
+            raise ValueError(f"task {id} is already abandoned")
+        self._tasks[id - 1] = replace(task, state="abandoned", reason="removed by the operator",
+                                      blocker=None)
+        return self._tasks[id - 1]
 
     @property
     def explorations_left(self) -> int:
@@ -336,6 +371,18 @@ class TaskList:
                 return len(self._tasks)
             case _:
                 return choice.next
+
+    def _operated(self, id: int) -> Task:
+        task = self.task(id)
+        if task.origin == "explore":
+            raise ValueError(f"task {id} is an exploration, which code writes")
+        return task
+
+    def _check_text(self, text: str, id: int | None) -> None:
+        if not text.strip():
+            raise ValueError("a task needs text")
+        if _same(text) in {_same(task.text) for task in self._tasks if task.id != id}:
+            raise ValueError(f"task {text.strip()!r} is already in the list")
 
     def _check_entries(self, chosen: tuple[int, ...] | None, shown: tuple[int, ...]) -> None:
         if chosen is None:

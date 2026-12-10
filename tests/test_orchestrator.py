@@ -59,9 +59,31 @@ def stall(task=1, cites=FIRST, next=2):
     return Choice("Why.", Stall(task, "Money is 0.", cites, "missing"), next, "", None)
 
 
-def test_a_task_list_needs_a_task():
-    with pytest.raises(ValueError, match="at least one task"):
-        TaskList(())
+def test_the_operator_gives_edits_and_removes_tasks():
+    tasks = TaskList()
+    assert tasks.give(" Buy a berry ").text == "Buy a berry"
+    with pytest.raises(ValueError, match="already in the list"):
+        tasks.give("buy a berry.")
+    with pytest.raises(ValueError, match="needs text"):
+        tasks.give("  ")
+    for number in (1, 2, 3):
+        tasks.record(1, hand_off(number), max_attempts=3, newest_entry=0)
+    edited = tasks.edit(1, "Buy an Oran Berry")
+    assert (edited.text, edited.state, edited.reason) == (
+        "Buy an Oran Berry", "open", "edited by the operator")
+    tasks.record(1, hand_off(4), max_attempts=3, newest_entry=0)
+    assert tasks.task(1).state == "open"  # its attempts count from the edit
+    removed = tasks.remove(1)
+    assert (removed.state, removed.reason) == ("abandoned", "removed by the operator")
+    with pytest.raises(ValueError, match="already abandoned"):
+        tasks.remove(1)
+
+
+def test_the_operator_cannot_edit_an_exploration():
+    tasks = played(hand_off(1), hand_off(2), hand_off(3), texts=("Buy a berry",))
+    tasks.apply(Choice("Why.", None, Explore(), "", None), entries=())
+    with pytest.raises(ValueError, match="exploration"):
+        tasks.edit(2, "Walk west")
 
 
 def test_a_complete_review_makes_a_task_done_and_its_third_attempt_caps_it():

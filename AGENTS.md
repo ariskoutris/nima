@@ -60,8 +60,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   (`orchestrator.TaskList`). It grows into a tree rooted at "beat the game", whose children are
   prerequisites that must be completed first; a prerequisite is added only for a dependency the
   game states (a place closed until an event, a character who asks for something first), never
-  for a missing resource. Until then every task is top-level: given in the task file, added
-  by the orchestrator, or an exploration. Code marks a task done on a complete verdict and
+  for a missing resource. Until then every task is top-level: given in the task file or by the
+  operator, added by the orchestrator, or an exploration. The operator may also edit a task's
+  text, which opens it again as a new command, or remove it, which abandons it. Code marks a task done on a complete verdict and
   capped at `MAX_ATTEMPTS` attempts since it was opened, an exploration after one.
 - orchestrator: the model request before each attempt in a task list run that reads the task
   list with every task's attempts, stops and reviews, and the knowledge, and returns at most one
