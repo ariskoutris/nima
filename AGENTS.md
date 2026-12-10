@@ -116,8 +116,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   as far as the review is sure ("" when it has no place in mind), and the screenshot and position
   of the turn that shows it, or of the final screen; a turn's screenshot finds its row in the run
   log, which names the task, attempt and turn. What holds only for this visit, such as a dungeon
-  floor's layout, stays in the summary and evidence. Each finding becomes an entry in long-term
-  memory.
+  floor's layout, stays in the summary and evidence. Each new finding becomes an entry in long-term
+  memory; one that repeats an entry confirms it.
 - short-term memory: recent reasoning, observations and turns, plus the notes, progress and
   information retrieved for the current task and the previous task with its last review's
   verdict and summary (`ShortTermMemory`). Recent turns outlast a task change, each labelled
@@ -126,18 +126,24 @@ One term per concept in code, prompts, log fields, flags and docs:
 - long-term memory (knowledge): a journal of observations, experiences and information gathered
   during play (`knowledge.Knowledge`). The agent draws on it to plan new tasks, judge which are
   feasible and prioritize; task information comes from here. It starts with prerequisite
-  information such as `knowledge/game-facts.md`, and with the entries and retractions of an
-  earlier run's `knowledge.jsonl` when a runner is given one (`--learned`). Each run writes those
+  information such as `knowledge/game-facts.md`, and with the entries, retractions and
+  confirmations of an earlier run's `knowledge.jsonl` when a runner is given one (`--learned`).
+  Each run writes those
   it starts with and learns to its own `knowledge.jsonl`. Not "guide". This two-level split is
   fixed.
 - entry: one item of long-term memory learned in play: a review's finding, tagged with the run,
   task and attempt whose review made it (`knowledge.Entry`). Entries are append-only; a finding
-  repeating the text of an entry not retracted, ignoring case and the final period, is dropped.
+  the review marks as a repeat becomes a confirmation, and one repeating the text of an entry
+  not retracted, ignoring case and the final period, is dropped.
   The model and the review see every entry not retracted, numbered in the order learned, from
   the turn after the review that made it, the same task's next attempt included. In a task
   list run with more than `RETRIEVE_ABOVE` such entries, the model reads only those the
   orchestrator retrieves for the task plus those the task's own reviews learned; reviews still
   read every entry.
+- confirmation: a review's finding that restates an entry it was shown, even in other words
+  (`knowledge.Confirmation`), tagged like an entry. It adds no entry; the entry is shown with
+  how many times it was seen again. A finding the review marks as restating the game facts is
+  dropped.
 - retraction: a review's judgement, with evidence, that an entry it was shown is contradicted
   by its turns (`knowledge.Retraction`), tagged like an entry. The entry keeps its number and
   its row, and the model and later reviews no longer see it.

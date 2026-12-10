@@ -34,6 +34,7 @@ def test_config_snapshots_knowledge(tmp_path):
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
                       "run": {"kind": "test"}, "entries_loaded": 0, "retractions_loaded": 0,
+                      "confirmations_loaded": 0,
                       "knowledge": {"file": "knowledge.txt",
                                     "sha256": hashlib.sha256(b"Use the map.").hexdigest()}}
     assert (tmp_path / "knowledge.txt").read_text() == "Use the map."
@@ -182,7 +183,8 @@ def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
             "error": None, "attempt": 7}.items() <= reviewed.items()
     assert reviewed["findings"] == [{"kind": "location", "text": "The door is north.",
                                      "where": "around the hall",
-                                     "screenshot": "frames/000003.png", "position": [16, 32]}]
+                                     "screenshot": "frames/000003.png", "position": [16, 32],
+                                     "repeats": None}]
     assert {"error": "TimeoutError: timed out", "shown_turns": None,
             "findings": None, "attempt": 8}.items() <= failed.items()
 

@@ -41,11 +41,14 @@ REVIEW_SCHEMA = {
         "findings": {"type": "array", "items": {
             "type": "object",
             # Key order makes the model name the turn and the place before the fact.
+            # repeats comes after the text, so the model compares the fact it wrote.
             "properties": {"kind": {"type": "string", "enum": list(FINDING_KINDS)},
                            "turn": {"type": "integer"},
                            "where": {"type": "string"},
-                           "text": {"type": "string"}},
-            "required": ["kind", "turn", "where", "text"],
+                           "text": {"type": "string"},
+                           "repeats": {"anyOf": [{"type": "null"},
+                                                 {"type": "string", "enum": ["facts"]}]}},
+            "required": ["kind", "turn", "where", "text", "repeats"],
             "additionalProperties": False}}},
     "required": ["summary", "evidence", "verdict", "contradicted", "findings"],
     "additionalProperties": False,
@@ -81,10 +84,13 @@ because it holds only for another place.
 alone: what things look like and what they are, how the game responds to an action, what \
 characters say, and where fixed places and characters are. Leave out what holds only for this \
 visit, such as the layout of the area, tiles and positions, where items or exits were, or which \
-moves were blocked; the summary and evidence keep those. Leave out what the game knowledge already \
-says. dialogue: who said what, as quoted; location: where a named character or place is, relative \
-to named landmarks; mechanic: how the game responded to an action, only when the turns show it \
-clearly; other: anything else, such as what something looks like, menu choices or prices. \
+moves were blocked; the summary and evidence keep those. Leave out what the game facts \
+already say. When these turns show a learned entry again, give it as a finding with repeats: \
+that entry's number, even when you word it differently or the details differ; repeats is \
+"facts" for a finding the game facts already state, and null for a new fact. dialogue: who \
+said what, as quoted, one finding per conversation with its boxes in order; location: where \
+a named character or place is, relative to named landmarks; mechanic: how the game \
+responded to an action, only when the turns show it clearly; other: anything else, such as what something looks like, menu choices or prices. \
 Name characters only as the game state names them. \
 Leave out the player's progress, plans and guesses. Findings come only from the turns and the \
 final screen given here, not from the progress or the previous task. Each finding also gives turn: \
@@ -107,6 +113,8 @@ class Finding:
     # its row in the run log, which names the task, attempt and turn.
     screenshot: str
     position: tuple[int, int] | None  # the player's, on that screen
+    # The shown entry it restates, "facts" when the game facts already say it, None when new.
+    repeats: int | Literal["facts"] | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +174,10 @@ def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
         unknown = [item.entry for item in result.contradicted if item.entry not in input.entries]
         if unknown:
             raise ValueError(f"contradicted entries not shown to the review: {unknown}")
+        unknown = [finding.repeats for finding in result.findings
+                   if isinstance(finding.repeats, int) and finding.repeats not in input.entries]
+        if unknown:
+            raise ValueError(f"repeated entries not shown to the review: {unknown}")
         return result
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
@@ -285,15 +297,23 @@ def _text(value: object, field: str, model: str) -> str:
 
 
 def _schema(entries: tuple[int, ...]) -> dict:
-    """REVIEW_SCHEMA with contradictions limited to the entries the review is shown."""
+    """REVIEW_SCHEMA with contradictions and repeats limited to the entries the review is
+    shown."""
     contradicted = REVIEW_SCHEMA["properties"]["contradicted"]
+    findings = REVIEW_SCHEMA["properties"]["findings"]
     if entries:
         item = contradicted["items"]
         properties = item["properties"] | {"entry": {"type": "integer", "enum": list(entries)}}
         contradicted = contradicted | {"items": item | {"properties": properties}}
+        item = findings["items"]
+        repeats = {"anyOf": [*item["properties"]["repeats"]["anyOf"],
+                             {"type": "integer", "enum": list(entries)}]}
+        findings = findings | {"items": item | {
+            "properties": item["properties"] | {"repeats": repeats}}}
     else:
         contradicted = contradicted | {"maxItems": 0}
-    properties = REVIEW_SCHEMA["properties"] | {"contradicted": contradicted}
+    properties = REVIEW_SCHEMA["properties"] | {"contradicted": contradicted,
+                                                "findings": findings}
     return REVIEW_SCHEMA | {"properties": properties}
 
 
@@ -309,14 +329,16 @@ def _contradiction(item: object, entries: tuple[int, ...], model: str) -> Contra
 def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str) -> Finding:
     """A finding from the answer, with the screen of the turn it cites; turn 0 is the final
     screen."""
-    if (not isinstance(item, dict) or item.keys() != {"kind", "turn", "where", "text"}
+    if (not isinstance(item, dict)
+            or item.keys() != {"kind", "turn", "where", "text", "repeats"}
+            or not (item["repeats"] in (None, "facts") or type(item["repeats"]) is int)
             or item["kind"] not in FINDING_KINDS or not isinstance(item["text"], str)
             or not item["text"].strip() or not isinstance(item["where"], str)
             or type(item["turn"]) is not int or not 0 <= item["turn"] <= len(turns)):
         raise ValueError(f"{model} returned an invalid finding: {item!r}")
     shown = turns[item["turn"] - 1].observation if item["turn"] else final
     return Finding(item["kind"], one_line(item["text"]), one_line(item["where"]),
-                   shown.screenshot, shown.game_state.position)
+                   shown.screenshot, shown.game_state.position, item["repeats"])
 
 
 def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:

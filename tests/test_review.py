@@ -36,7 +36,7 @@ PRESS_A = Press("A")
 ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
           "verdict": "complete", "contradicted": [],
           "findings": [{"kind": "dialogue", "turn": 1, "where": " around the pond ",
-                        "text": " Lombre: 'Hello\n there.' "}]}
+                        "text": " Lombre: 'Hello\n there.' ", "repeats": None}]}
 
 
 def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
@@ -203,8 +203,8 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
 
 
 def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
-    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign."},
-                {"kind": "other", "turn": 0, "where": "", "text": "A menu."}]
+    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign.", "repeats": None},
+                {"kind": "other", "turn": 0, "where": "", "text": "A menu.", "repeats": None}]
     answering(monkeypatch, ANSWER | {"findings": findings})
     second = Turn(Observation(FRAME, "frames/000002.png", GameState((120, 80), None, "up")),
                   Context("Talk to Lombre", "", (), STATE), PRESS_A, "On.", None)
@@ -228,6 +228,10 @@ def test_the_schema_offers_only_the_shown_entries(monkeypatch):
                    ["contradicted"] for payload in sent)
     assert shown["items"]["properties"]["entry"]["enum"] == [1, 3]
     assert none["maxItems"] == 0
+    repeats = [payload["response_format"]["json_schema"]["schema"]["properties"]["findings"]
+               ["items"]["properties"]["repeats"]["anyOf"] for payload in sent]
+    assert repeats[0][-1] == {"type": "integer", "enum": [1, 3]}
+    assert repeats[1] == [{"type": "null"}, {"type": "string", "enum": ["facts"]}]
 
 
 @pytest.mark.parametrize("item", [{"entry": 2, "evidence": "x"}, {"entry": 1, "evidence": " "},
@@ -387,3 +391,10 @@ def test_the_review_reads_which_actions_were_not_sent(monkeypatch):
     texts = [part.get("text") or "" for part in sent[0]["messages"][1]["content"]]
     assert any("Action: A (not sent: the screen changed before it arrived)" in text
                for text in texts)
+
+
+def test_a_finding_that_repeats_an_entry_not_shown_is_a_review_error(monkeypatch):
+    finding = {"kind": "other", "turn": 1, "where": "", "text": "A sign.", "repeats": 2}
+    answering(monkeypatch, ANSWER | {"findings": [finding]})
+    result = review(ChatReviewer(SETTINGS), review_input([turn()], entries=(1,)))
+    assert isinstance(result, ReviewError) and "repeated entries not shown" in result.message

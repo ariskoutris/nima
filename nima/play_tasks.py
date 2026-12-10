@@ -178,7 +178,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries and retractions "
+                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
+                             "confirmations "
                              "the agent starts with")
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     parser.add_argument("--output", type=Path, default=Path("runs/tasks") / timestamp,

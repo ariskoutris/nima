@@ -442,7 +442,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries and retractions "
+                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
+                             "confirmations "
                              "the agent starts with")
     parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)

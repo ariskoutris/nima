@@ -322,8 +322,8 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
               checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
               learned: tuple[Learned, ...] = ()) -> list[dict]:
     """Play the chain's cases in order in one session, grading each from wherever the
-    case before left the game, until all are played or one ends in an error. Entries and
-    retractions learned in a case carry to the cases after it."""
+    case before left the game, until all are played or one ends in an error. Entries,
+    retractions and confirmations learned in a case carry to the cases after it."""
     known = Knowledge(knowledge, learned)
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
@@ -418,7 +418,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries and retractions "
+                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
+                             "confirmations "
                              "the agent starts with")
     played = parser.add_mutually_exclusive_group()
     played.add_argument("--case", action="append", choices=[case.id for case in CASES])

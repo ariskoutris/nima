@@ -39,7 +39,19 @@ class Retraction:
     attempt: int | None
 
 
-Learned = Entry | Retraction
+@dataclass(frozen=True)
+class Confirmation:
+    """A review's finding that restates an entry, kept as support for it, tagged like an
+    entry."""
+
+    entry: int
+    screenshot: str  # the screen that shows it again, relative to the run directory
+    run: str
+    task: str
+    attempt: int | None
+
+
+Learned = Entry | Retraction | Confirmation
 
 
 class Knowledge:
@@ -53,6 +65,7 @@ class Knowledge:
         self._facts = facts.strip()
         self._entries: list[Entry] = []
         self._retractions: list[Retraction] = []
+        self._confirmations: list[Confirmation] = []
         for item in learned:
             match item:
                 case Entry():
@@ -60,6 +73,9 @@ class Knowledge:
                 case Retraction():
                     self._check(item.entry)
                     self._retractions.append(item)
+                case Confirmation():
+                    self._check(item.entry)
+                    self._confirmations.append(item)
 
     @property
     def facts(self) -> str:
@@ -71,12 +87,17 @@ class Knowledge:
 
     @property
     def learned(self) -> tuple[Learned, ...]:
-        """The entries, then the retractions, in an order that reads back to the same knowledge."""
-        return (*self._entries, *self._retractions)
+        """The entries, then the retractions and confirmations, in an order that reads back to
+        the same knowledge."""
+        return (*self._entries, *self._retractions, *self._confirmations)
 
     @property
     def retractions(self) -> tuple[Retraction, ...]:
         return tuple(self._retractions)
+
+    @property
+    def confirmations(self) -> tuple[Confirmation, ...]:
+        return tuple(self._confirmations)
 
     def shown(self, among: tuple[int, ...] | None = None) -> tuple[int, ...]:
         """The numbers of the entries the model reads: those not retracted, and only those
@@ -109,29 +130,58 @@ class Knowledge:
             raise ValueError(f"no knowledge entry {number}: there are {len(self._entries)}")
 
     def learn(self, findings: Iterable[Finding], *, run: str, task: str,
-              attempt: int | None) -> tuple[Entry, ...]:
-        """Add each finding as an entry tagged with where it came from, unless its text repeats
-        an entry not retracted, and return the new entries."""
+              attempt: int | None) -> tuple[Entry | Confirmation, ...]:
+        """Add each new finding as an entry tagged with where it came from, and return what was
+        added. A finding the review marked as repeating an entry confirms it instead; one
+        repeating the game facts, or whose text repeats an entry not retracted, is dropped.
+
+        Raises:
+            ValueError: when a finding repeats an entry that doesn't exist.
+        """
         # Reviews after a resume restate findings, sometimes with only case or punctuation
         # changed.
         # A retracted fact may be learned again: a later review may show it after all.
-        known = {_same(self._entries[number - 1].text) for number in self.shown()}
-        new = []
+        findings = tuple(findings)
         for finding in findings:
+            if isinstance(finding.repeats, bool):
+                raise ValueError(f"not an entry number: {finding.repeats!r}")
+            if isinstance(finding.repeats, int):
+                self._check(finding.repeats)
+        shown = set(self.shown())
+        known = {_same(self._entries[number - 1].text) for number in shown}
+        confirmed: set[int] = set()  # one review confirms an entry once
+        new: list[Entry | Confirmation] = []
+        for finding in findings:
+            match finding.repeats:
+                case "facts":
+                    continue
+                case int(number):
+                    # A retracted entry isn't confirmed: the review judged it wrong.
+                    if number in shown and number not in confirmed:
+                        confirmed.add(number)
+                        new.append(Confirmation(number, finding.screenshot, run, task,
+                                                attempt))
+                    continue
             if _same(finding.text) in known:
                 continue
             known.add(_same(finding.text))
             new.append(Entry(finding.kind, finding.text, finding.where, run, task, attempt,
                              finding.screenshot, finding.position))
-        self._entries.extend(new)
+        self._entries.extend(item for item in new if isinstance(item, Entry))
+        self._confirmations.extend(item for item in new if isinstance(item, Confirmation))
         return tuple(new)
+
+    def times_confirmed(self, number: int) -> int:
+        """How many times reviews after the one that made it restated an entry."""
+        return sum(confirmation.entry == number for confirmation in self._confirmations)
 
     def text(self, among: tuple[int, ...] | None = None) -> str:
         """What the model reads: the facts, then the entries not retracted, only those
         ``among`` when given."""
         parts = [self._facts] if self._facts else []
         if shown := self.shown(among):
-            lines = [_line(number, self._entries[number - 1]) for number in shown]
+            lines = [_line(number, self._entries[number - 1], self.times_confirmed(number))
+                     for number in shown]
             parts.append("\n".join([LEARNED_HEADING, *lines]))
         return "\n\n".join(parts)
 
@@ -141,9 +191,11 @@ def _same(text: str) -> str:
     return text.casefold().rstrip(" .!")
 
 
-def _line(number: int, entry: Entry) -> str:
+def _line(number: int, entry: Entry, confirmations: int) -> str:
     place = f"{entry.where}: " if entry.where else ""
-    return f"- [{number}] {place}{entry.text}"
+    seen = {0: "", 1: " (seen again once)"}.get(confirmations,
+                                                 f" (seen again {confirmations} times)")
+    return f"- [{number}] {place}{entry.text}{seen}"
 
 
 def to_row(item: Learned) -> dict:
@@ -151,10 +203,11 @@ def to_row(item: Learned) -> dict:
 
 
 def read_learned(text: str) -> tuple[Learned, ...]:
-    """Read entries and retractions from JSON Lines, as a run's knowledge.jsonl holds them.
+    """Read entries, retractions and confirmations from JSON Lines, as a run's
+    knowledge.jsonl holds them.
 
     Raises:
-        ValueError: when a line is neither an entry nor a retraction.
+        ValueError: when a line is none of them.
     """
     learned: list[Learned] = []
     for number, line in enumerate(text.splitlines(), 1):
@@ -169,6 +222,8 @@ def read_learned(text: str) -> tuple[Learned, ...]:
             learned.append(Entry(**(row | {"position": position})))
         elif _is_retraction(row):
             learned.append(Retraction(**row))
+        elif _is_confirmation(row):
+            learned.append(Confirmation(**row))
         else:
             raise ValueError(f"line {number} is not a knowledge entry: {line}")
     return tuple(learned)
@@ -187,6 +242,13 @@ def _is_retraction(row: object) -> bool:
     return (isinstance(row, dict) and row.keys() == Retraction.__dataclass_fields__.keys()
             and type(row["entry"]) is int
             and all(isinstance(row[key], str) for key in ("evidence", "run", "task"))
+            and _is_attempt(row["attempt"]))
+
+
+def _is_confirmation(row: object) -> bool:
+    return (isinstance(row, dict) and row.keys() == Confirmation.__dataclass_fields__.keys()
+            and type(row["entry"]) is int
+            and all(isinstance(row[key], str) for key in ("screenshot", "run", "task"))
             and _is_attempt(row["attempt"]))
 
 

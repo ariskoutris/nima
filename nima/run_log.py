@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 41  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 42  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -56,7 +56,7 @@ class RunLog:
 
     turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
     saw and answered, linked to its turn row by ``turn``; knowledge.jsonl holds the knowledge
-    entries and retractions the run started with, then each one it learned.
+    entries, retractions and confirmations the run started with, then each one it learned.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
@@ -81,7 +81,8 @@ class RunLog:
         (output / "config.json").write_text(json.dumps({
             "format_version": FORMAT_VERSION, "model": model.name,
             "knowledge": snapshot, "entries_loaded": len(knowledge.entries),
-            "retractions_loaded": len(knowledge.retractions), "run": dict(run),
+            "retractions_loaded": len(knowledge.retractions),
+            "confirmations_loaded": len(knowledge.confirmations), "run": dict(run),
         }, indent=2) + "\n")
 
     @property
@@ -192,8 +193,8 @@ class RunLog:
                 raise TypeError(f"not a review: {result!r}")
 
     def record_learned(self, learned: tuple[Learned, ...]) -> None:
-        """Append entries and retractions to knowledge.jsonl, creating it even when there are
-        none."""
+        """Append entries, retractions and confirmations to knowledge.jsonl, creating it even
+        when there are none."""
         with (self._output / "knowledge.jsonl").open("a") as log:
             for item in learned:
                 log.write(json.dumps(to_row(item)) + "\n")

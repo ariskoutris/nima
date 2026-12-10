@@ -242,7 +242,8 @@ def test_a_stop_reviews_the_task_and_shows_its_findings(start_run):
     run.control({"task": "Find exit", "command": "start"})
     state = wait_until(run, lambda state: state["findings"] and idle(state))
     assert state["findings"] == [{"kind": "dialogue", "text": "Kecleon: 'Welcome!'", "where": "",
-                                  "screenshot": "frames/000001.png", "position": None}]
+                                  "screenshot": "frames/000001.png", "position": None,
+                                  "repeats": None}]
     [input] = reviewer.reviews
     task, turns, final = input.task, input.turns, input.final
     assert task == "Find exit" and [type(turn.action) for turn in turns] == [Press, Stop]

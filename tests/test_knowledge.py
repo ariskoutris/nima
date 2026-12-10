@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from nima.knowledge import Entry, Knowledge, Retraction, read_learned, to_row
+from nima.knowledge import Confirmation, Entry, Knowledge, Retraction, read_learned, to_row
 from nima.review import Contradiction, Finding
 
 STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
@@ -122,3 +122,41 @@ def test_the_model_can_read_only_some_learned_entries_with_their_numbers():
     assert knowledge.text((2,)).splitlines()[-1] == (
         "- [2] Stepping onto the stairs opens a Stairs menu.")
     assert knowledge.text(()) == "# Game facts"
+
+
+def test_a_repeat_confirms_its_entry_and_a_repeat_of_the_facts_is_dropped():
+    knowledge = Knowledge("# Game facts\n- A talks.")
+    knowledge.learn([STAIRS], run="runs/a", task="Find the stairs", attempt=1)
+    again = Finding("other", "Stairs: a white barred tile.", "", "frames/000050.png", None, 1)
+    facts = Finding("mechanic", "A talked to Lombre.", "", "frames/000051.png", None, "facts")
+    new = knowledge.learn([again, facts], run="runs/a", task="Find the stairs", attempt=2)
+    assert new == (Confirmation(1, "frames/000050.png", "runs/a", "Find the stairs", 2),)
+    assert len(knowledge.entries) == 1 and knowledge.times_confirmed(1) == 1
+    assert knowledge.text().endswith(f"- [1] in dungeons: {STAIRS.text} (seen again once)")
+    rows = "\n".join(json.dumps(to_row(item)) for item in knowledge.learned)
+    assert Knowledge("", read_learned(rows)).times_confirmed(1) == 1
+
+
+def test_a_repeat_of_no_entry_is_refused():
+    with pytest.raises(ValueError, match="no knowledge entry 3"):
+        Knowledge().learn([Finding("other", "x", "", "f.png", None, 3)], run="r", task="t",
+                          attempt=1)
+
+
+def test_one_review_confirms_an_entry_once_and_never_a_retracted_one():
+    knowledge = Knowledge()
+    knowledge.learn([STAIRS, MENU], run="runs/a", task="t", attempt=1)
+    knowledge.retract([Contradiction(2, "No menu.")], run="runs/a", task="t", attempt=2)
+    again = [Finding("other", "x", "", "f.png", None, 1), Finding("other", "y", "", "f.png",
+                                                                  None, 1),
+             Finding("other", "z", "", "f.png", None, 2)]
+    assert len(knowledge.learn(again, run="runs/a", task="t", attempt=2)) == 1
+    assert (knowledge.times_confirmed(1), knowledge.times_confirmed(2)) == (1, 0)
+
+
+def test_a_bad_repeat_leaves_the_knowledge_unchanged():
+    knowledge = Knowledge()
+    with pytest.raises(ValueError):
+        knowledge.learn([STAIRS, Finding("other", "x", "", "f.png", None, 9)], run="r",
+                        task="t", attempt=1)
+    assert knowledge.entries == ()

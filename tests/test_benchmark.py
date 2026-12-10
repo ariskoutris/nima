@@ -315,7 +315,8 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     assert result["verdict"] == "complete" and result["verdict_agrees"]
     assert {"event": "review", "error": None, "verdict": "complete",
             "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'", "where": "",
-                          "screenshot": "frames/000001.png", "position": None}]}.items() <= (
+                          "screenshot": "frames/000001.png", "position": None,
+                                  "repeats": None}]}.items() <= (
         log[-2].items())
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
