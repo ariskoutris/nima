@@ -299,7 +299,9 @@ class TaskList:
                                 "answer update null")
             case int(id) if id not in opened:
                 state = after[id - 1].state if 1 <= id <= len(after) else "not in the list"
-                raise RuleBreak(f"the next task must be open: task {id} is {state}")
+                play_added = (f'; to play the task your add creates, answer next "{NEW_LABEL}"'
+                              if isinstance(choice.update, Add) else "")
+                raise RuleBreak(f"the next task must be open: task {id} is {state}{play_added}")
             case None | Explore() if opened:
                 raise RuleBreak(f"task {opened[0]} is open: choose it, or stall or abandon it "
                                 "first")

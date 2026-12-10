@@ -114,6 +114,10 @@ def test_a_new_task_is_chosen_only_with_the_add_that_creates_it():
     with pytest.raises(RuleBreak, match="no add: an answer makes one update, so add now"):
         tasks.check(Choice("Why.", abandon, 3, "", None), entries=())
     tasks.check(Choice("Why.", Add("Talk to Kecleon", "Seen.", FIRST), 3, "", None), entries=())
+    tasks.apply(stall(next=2), entries=())
+    with pytest.raises(RuleBreak, match='task 1 is stalled; to play the task your add creates, '
+                                        'answer next "new task"'):
+        tasks.check(Choice("Why.", Add("Talk to Kecleon", "Seen.", FIRST), 1, "", None), entries=())
 
 
 def test_a_stall_says_what_a_capped_task_waits_for():
