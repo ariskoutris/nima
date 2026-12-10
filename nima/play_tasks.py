@@ -15,12 +15,13 @@ from typing import TYPE_CHECKING, Literal
 from emulator import GbaEmulator
 from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actor import Actor
-from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, play_hand_off
+from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, HandOff, play_hand_off
 from nima.chat import read_settings
 from nima.knowledge import Knowledge, Learned, read_learned
 from nima.model import ChatModel
 from nima.orchestrator import (
     ChatOrchestrator,
+    Choice,
     Orchestrator,
     OrchestratorError,
     OrchestratorInput,
@@ -35,6 +36,8 @@ from nima.run_log import RunLog
 from nima.session import Checkpoint, GameplaySession, read_checkpoint
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     from nima.model import Model
 
 # Enough for four given tasks of three attempts each. Added tasks and explorations share it, so
@@ -66,19 +69,78 @@ def read_tasks(path: Path) -> tuple[str, ...]:
     return tasks
 
 
+class TaskRun:
+    """A task list played in one session: before each attempt the orchestrator updates the
+    list and chooses the next task, which the actor then plays. Choosing the task just
+    played resumes it, and returning to one played earlier starts it with its last
+    progress. Attempts are numbered from ``attempts``, which may outlive the list."""
+
+    def __init__(self, tasks: TaskList, actor: Actor, known: Knowledge, log: RunLog,
+                 session: GameplaySession, orchestrator: Orchestrator, reviewer: Reviewer,
+                 attempts: Iterator[int], limit: int = ATTEMPT_LIMIT) -> None:
+        self.tasks = tasks
+        self._actor, self._known, self._log, self._session = actor, known, log, session
+        self._orchestrator, self._reviewer = orchestrator, reviewer
+        self._attempts, self._limit = attempts, limit
+        self._playing: tuple[int, str] | None = None  # the task the actor has, with its text
+        self._last: int | None = None  # the attempt that just ended
+        # The entries each task's own reviews learned, and those learned in the attempts a
+        # reopen cites, which the actor reads on that task whatever the orchestrator chooses.
+        self._own: dict[int, set[int]] = {}
+        self._learned_in: dict[int, set[int]] = {}  # by attempt number
+        self.choice: Choice | None = None  # the orchestrator's latest accepted choice
+
+    def choose(self) -> int | None | OrchestratorError:
+        """Ask the orchestrator for its update and next task and apply them; return the task
+        to play, set up for the actor, or None when it chose none."""
+        input = OrchestratorInput(self.tasks.tasks, self._known.text(), self._known.shown(),
+                                  self._last, self.tasks.explorations_left)
+        choice = orchestrate(self._orchestrator, self.tasks, input, lambda asked, result: (
+            self._log.record_orchestration(asked, result, self._orchestrator.last_response)))
+        if isinstance(choice, OrchestratorError):
+            return choice
+        chosen = self.tasks.apply(choice, input.entries)
+        self.choice = choice
+        if isinstance(choice.update, Reopen):
+            self._own.setdefault(choice.update.task, set()).update(*(
+                self._learned_in.get(cite.number, set()) if cite.kind == "attempt"
+                else {cite.number} for cite in choice.update.cites))
+        if chosen is None:
+            return None
+        task = self.tasks.task(chosen)
+        if (task.id, task.text) != self._playing:
+            self._actor.start_task(task.text, task.progress())
+            self._playing = (task.id, task.text)
+        self._actor.set_guidance(choice.guidance)
+        self._actor.retrieve(None if choice.entries is None
+                             else tuple(sorted({*choice.entries, *self._own.get(task.id, ())})))
+        return chosen
+
+    def play(self, id: int, between_turns: Callable[[int], object] = lambda _: None) -> HandOff:
+        """Play one attempt of task ``id``, as ``choose`` returned it, review it and record it
+        in the list."""
+        task = self.tasks.task(id)
+        before = set(self._known.shown())
+        hand_off = play_hand_off(self._actor, self._session, self._log, self._reviewer,
+                                 task.text, next(self._attempts), self._limit, between_turns)
+        number = hand_off.attempt.number
+        self._learned_in[number] = set(self._known.shown()) - before
+        self._own.setdefault(id, set()).update(self._learned_in[number])
+        self._last = number
+        self.tasks.record(id, hand_off, MAX_ATTEMPTS, max(self._known.shown(), default=0))
+        return hand_off
+
+
 def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer: Reviewer,
                orchestrator: Orchestrator, checkpoint: Checkpoint, output: Path,
                knowledge: str = "", limit: int = ATTEMPT_LIMIT, start: str = "",
                learned: tuple[Learned, ...] = (),
                max_run_attempts: int = MAX_RUN_ATTEMPTS) -> RunResult:
-    """Play the task list in one session from ``checkpoint``. Before each attempt the
-    orchestrator updates the list and chooses the next task; choosing the task just played
-    resumes it, and returning to one played earlier starts it with its last progress. The
-    run ends when the orchestrator chooses none, after ``max_run_attempts`` attempts, or at
-    the first model, review or orchestrator error. The actor starts with ``learned``, and
-    what it learns carries to later tasks. ``tasks.json`` and ``report.md`` in ``output``
-    are rewritten as the list changes; ``start`` names the checkpoint in the run's
-    configuration.
+    """Play the task list in one session from ``checkpoint`` (see ``TaskRun``). The run ends
+    when the orchestrator chooses none, after ``max_run_attempts`` attempts, or at the first
+    model, review or orchestrator error. The actor starts with ``learned``, and what it
+    learns carries to later tasks. ``tasks.json`` and ``report.md`` in ``output`` are
+    rewritten as the list changes; ``start`` names the checkpoint in the run's configuration.
 
     Raises:
         ValueError: when the action limit or the run's attempt cap is less than one.
@@ -91,57 +153,32 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
                                  "attempt_limit": limit, "max_attempts": MAX_ATTEMPTS,
                                  "max_run_attempts": max_run_attempts},
                  known)
-    actor = Actor(log.model, known)
     session = GameplaySession(game, output)
     session.load(checkpoint)
-    tasks = TaskList(texts)
-    numbers = itertools.count(1)
-    current = last = None
+    run = TaskRun(TaskList(texts), Actor(log.model, known), known, log, session, orchestrator,
+                  reviewer, itertools.count(1), limit)
     played = 0
-    # The entries each task's own reviews learned, and those learned in the attempts a reopen
-    # cites, which the actor reads on that task whatever the orchestrator chooses.
-    own: dict[int, set[int]] = {}
-    learned_in: dict[int, set[int]] = {}  # by attempt number
 
     def end(ended: RunEnding, error: str | None = None) -> RunResult:
-        result = RunResult(ended, error, tasks.tasks, played)
+        result = RunResult(ended, error, run.tasks.tasks, played)
         report(result, output)
         return result
 
     while played < max_run_attempts:
-        input = OrchestratorInput(tasks.tasks, known.text(), known.shown(), last,
-                                  tasks.explorations_left)
-        choice = orchestrate(orchestrator, tasks, input, lambda asked, result: (
-            log.record_orchestration(asked, result, orchestrator.last_response)))
-        if isinstance(choice, OrchestratorError):
-            return end("error", choice.message)
-        chosen = tasks.apply(choice, input.entries)
-        if isinstance(choice.update, Reopen):
-            own.setdefault(choice.update.task, set()).update(*(
-                learned_in.get(cite.number, set()) if cite.kind == "attempt" else {cite.number}
-                for cite in choice.update.cites))
-        report(RunResult(None, None, tasks.tasks, played), output)
+        chosen = run.choose()
+        if isinstance(chosen, OrchestratorError):
+            return end("error", chosen.message)
+        report(RunResult(None, None, run.tasks.tasks, played), output)
         if chosen is None:
             return end("none_chosen")
-        task = tasks.task(chosen)
-        if task.id != current:
-            actor.start_task(task.text, task.progress())
-            current = task.id
-        actor.set_guidance(choice.guidance)
-        actor.retrieve(None if choice.entries is None
-                       else tuple(sorted({*choice.entries, *own.get(task.id, ())})))
-        before = set(known.shown())
-        hand_off = play_hand_off(actor, session, log, reviewer, task.text, next(numbers), limit)
-        learned_in[hand_off.attempt.number] = set(known.shown()) - before
-        own.setdefault(task.id, set()).update(learned_in[hand_off.attempt.number])
-        played, last = played + 1, hand_off.attempt.number
-        tasks.record(task.id, hand_off, MAX_ATTEMPTS, max(known.shown(), default=0))
+        hand_off = run.play(chosen)
+        played += 1
         if hand_off.attempt.ended == "model_error":
             return end("error", f"model error: {hand_off.attempt.error}")
         if isinstance(hand_off.review, ReviewError):
             return end("error", f"review error: {hand_off.review.message}")
-        report(RunResult(None, None, tasks.tasks, played), output)
-    if not any(task.state == "open" for task in tasks.tasks):
+        report(RunResult(None, None, run.tasks.tasks, played), output)
+    if not any(task.state == "open" for task in run.tasks.tasks):
         return end("none_open")
     return end("attempt_cap")
 
