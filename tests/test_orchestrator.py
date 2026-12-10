@@ -148,6 +148,18 @@ def test_a_reopen_must_cite_something_newer_than_the_set_aside():
     assert (tasks.task(1).state, tasks.task(1).reason) == ("open", "Store done.")
 
 
+def test_what_a_capped_task_s_last_attempt_found_can_reopen_it():
+    tasks = TaskList(("Buy a berry",))
+    for number, newest in ((1, 1), (2, 2), (3, 4)):
+        tasks.record(1, hand_off(number), max_attempts=3, newest_entry=newest)
+    with pytest.raises(RuleBreak, match="an attempt after 2 or an entry after 2"):
+        tasks.check(Choice("Why.", Reopen(1, "x", (Cite("attempt", 2),)), 1, "", None),
+                    entries=(1, 2, 3, 4))
+    for cite in (Cite("attempt", 3), Cite("entry", 3)):
+        tasks.check(Choice("Why.", Reopen(1, "Found Kecleon.", (cite,)), 1, "", None),
+                    entries=(1, 2, 3, 4))
+
+
 def test_a_reopened_task_is_capped_only_after_its_attempts_since():
     tasks = played(hand_off(1), hand_off(2), hand_off(3))
     tasks.record(2, hand_off(4, verdict="complete"), max_attempts=3, newest_entry=0)

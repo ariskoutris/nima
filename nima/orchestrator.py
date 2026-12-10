@@ -67,7 +67,8 @@ or what a shop stocks; "no_lead" when the attempts found no way to carry it out,
 a character or place is. reason: what is missing, as the attempts show it. A stalled task \
 waits until something changes; don't look for a way to get what is missing.
   - reopen: a stalled or capped task that something learned or done since it was set aside \
-may have unblocked. cites must include an attempt or entry newer than the task shows.
+may have unblocked, such as a capped task's last attempt finding where it can be carried out. \
+cites must include an attempt or entry newer than the task shows.
   - abandon: the evidence shows the task can never be done.
   - add: a new task the reviews or entries point to, that the tasks in the list or the game's \
 story would need now: a place, character or item they show, or something a character asked \
@@ -251,9 +252,9 @@ class TaskList:
 
     def record(self, id: int, hand_off: HandOff, max_attempts: int, newest_entry: int) -> Task:
         """Add a hand-off to an open task: a complete verdict makes it done, and otherwise its
-        max_attempts-th attempt since it was opened caps it, an exploration's first. A
-        hand-off without a review, which
-        ends the run, leaves its state as it was.
+        max_attempts-th attempt since it was opened caps it, an exploration's first, set aside
+        as of before that attempt. A hand-off without a review, which ends the run, leaves its
+        state as it was.
 
         Raises:
             ValueError: when the task is not open.
@@ -261,6 +262,7 @@ class TaskList:
         task = self.task(id)
         if task.state != "open":
             raise ValueError(f"task {id} is {task.state}, not open")
+        before = task.last_seen
         hand_offs = (*task.hand_offs, hand_off)
         task = replace(task, hand_offs=hand_offs,
                        last_seen=(hand_off.attempt.number, newest_entry))
@@ -270,7 +272,8 @@ class TaskList:
         if hand_off.review.verdict == "complete":
             task = replace(task, state="done")
         elif len(hand_offs) - task.opened_at >= (1 if task.origin == "explore" else max_attempts):
-            task = replace(task, state="capped", set_aside_at=task.last_seen)
+            # Set aside as of before its last attempt, so what that attempt found can reopen it.
+            task = replace(task, state="capped", set_aside_at=before)
         self._tasks[id - 1] = task
         return task
 
