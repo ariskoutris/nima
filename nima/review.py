@@ -23,10 +23,6 @@ REVIEW_MAX_TOKENS = 8192
 # several calls in one response.
 MAX_SCREENSHOTS_PER_CALL = 10
 MAX_SCREENSHOTS_PER_REVIEW = 30
-# With only the first and last turns sent, reviews of 30-action attempts loaded screenshots in
-# 2.7 calls on average and most reached the tool round limit, whose answer was then invalid in
-# 5 of 112 reviews (simplify-20261213 ablation runs).
-KEY_TURN_SPACING = 10
 VERDICTS: tuple[str, ...] = get_args(Verdict)
 # Key order makes the model summarise and cite evidence before it gives the verdict.
 REVIEW_SCHEMA = {
@@ -116,9 +112,9 @@ def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
 
 
 def _key_turns(turns: Sequence[Turn]) -> list[int]:
-    """The numbers of the turns whose screenshots the review is sent: every
-    KEY_TURN_SPACING-th from the first, and the last."""
-    return sorted({*range(1, len(turns) + 1, KEY_TURN_SPACING), len(turns)})
+    """The numbers of the turns whose screenshots the review is sent: the first and the
+    last."""
+    return sorted({1, len(turns)})
 
 
 class _Screenshots:
