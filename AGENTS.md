@@ -56,32 +56,33 @@ experiments and deletion over backwards compatibility.
 ## Names
 One term per concept in code, prompts, log fields, flags and docs:
 - task: what the actor is currently pursuing; the model ends it by choosing the action `Stop`.
-- task list: the tasks of a run, each open, done or set aside with a reason
-  (`orchestrator.TaskList`). It grows into a tree rooted at "beat the game", whose children are
-  prerequisites that must be completed first; a prerequisite is added only for a dependency the
-  game states (a place closed until an event, a character who asks for something first), never
-  for a missing resource. Until then every task is top-level: given in the task file or by the
-  operator, added by the orchestrator, or an exploration. The operator may also edit a task's
-  text, which opens it again as a new command, or remove it from the list. Code marks a task
-  done on a complete verdict and sets it aside after `MAX_ATTEMPTS` attempts since it was
-  opened, an exploration after one.
-- orchestrator: the model request before each attempt in a task list run that reads the task
-  list, with each task's attempts and latest review, and the knowledge, and returns the open
-  tasks it sets aside, each with its reason, and what to play next: a task, a new task with its
-  text, an exploration, or the end once no task is open and no exploration is offered
-  (`Orchestrator`, `ChatOrchestrator`). Choosing a set-aside task opens it again; a task both set aside and chosen stays open. Its
-  prompt asks it to choose a set-aside task only when something learned since shows a way, and
-  never to add a way to get a missing resource, except selling an item the reviews show the
-  team holds several of, a step or narrower version of a listed task, or what only its own
-  knowledge of the game suggests. Its answer format names every task and entry by its label ("task 3"). Code rejects a choice that sets aside a task that isn't
-  open, chooses a done task, repeats a listed task's text or ends while a task is open. A
-  rejected choice, or an answer cut off or out of format, is asked again once with why, then
-  ends the run as an error. Above `RETRIEVE_ABOVE` shown entries it also retrieves at most
-  `RETRIEVE_MAX` of them for the next task.
-- exploration: a one-attempt task the orchestrator chooses with `explore` while a task is set
-  aside: the actor looks for where the set-aside tasks can be carried out, never for money or
-  items, and stops as complete once it finds one. After `MAX_IDLE_EXPLORATIONS` in a row with
-  no task reopened or added, it is no longer offered.
+- task list: the tasks of a run, each open, done or set aside with its blocker (something it needs
+  is missing, or no lead) and a reason (`orchestrator.TaskList`). It grows into a tree rooted at
+  "beat the game", whose children are prerequisites that must be completed first; a prerequisite is
+  added only for a dependency the game states (a place closed until an event, a character who asks
+  for something first), never for a missing resource. Until then every task is top-level: given in
+  the task file or by the operator, added by the orchestrator, or an exploration. The operator may
+  also edit a task's text, which opens it again as a new command, or remove it from the list. Code
+  marks a task done on a complete verdict and sets it aside for no lead after `MAX_ATTEMPTS`
+  attempts since it was opened, an exploration after one.
+- orchestrator: the model request before each attempt in a task list run that reads the task list,
+  with each task's attempts and latest review, and the knowledge, and returns the open tasks it sets
+  aside, each with its blocker and reason, and what to play next: a task, a new task with its text,
+  an exploration, or the end once no task is open and no exploration is offered (`Orchestrator`,
+  `ChatOrchestrator`). Choosing a set-aside task opens it again. Its prompt asks it to choose a
+  set-aside task only when something learned since shows a way, and to add only something the game
+  asks for that no listed task covers (a character's request, an event the game announced), never a
+  way to get a missing resource, except selling an item the reviews show the team holds several of,
+  a step or narrower version of a listed task, or what only its own knowledge of the game suggests.
+  Its answer format names every task and entry by its label ("task 3"). Code rejects a choice that
+  sets aside a task that isn't open or the task it plays, chooses a done task, repeats a listed
+  task's text or ends while a task is open. A rejected choice, or an answer cut off or out of
+  format, is asked again once with why, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
+  entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
+- exploration: a one-attempt task the orchestrator chooses with `explore` while a task is set aside
+  for no lead: the actor looks for where those tasks can be carried out, never for money or items,
+  and stops as complete once it finds one. After `MAX_IDLE_EXPLORATIONS` in a row with no task
+  reopened or added, it is no longer offered.
 - guidance: a few sentences the orchestrator writes for the task it chooses, drawn only from
   reviews and knowledge entries (where things are, what failed and why, what worked). The actor
   sees it with the task until the next choice, and the review of those turns sees it as a claim
@@ -94,8 +95,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   (`attempt.play_hand_off`), that reads the previous task with its last review's verdict and
   summary, the task's progress and the turns since as text (game state, reasoning and actions)
   with screenshots of every `KEY_TURN_SPACING`-th turn from the first, the last turn and the
-  final screen, and may load the
-  screenshots of other turns with a tool. It returns a summary, evidence, a verdict and findings
+  final screen, and may load the screenshots of other turns with a tool. It returns a summary, evidence, a verdict and findings
   for the whole task (`Reviewer`, `ChatReviewer`). It reads a snapshot of the memory
   (`ReviewInput`), and its progress is kept only for the task and turns that snapshot holds
   (`attempt.review_turns`).

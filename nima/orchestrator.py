@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal, Protocol
+from typing import Literal, Protocol, get_args
 
 from nima.attempt import MAX_ATTEMPTS, HandOff
 from nima.chat import ChatSettings, InvalidAnswer, api_key, conversation, decode, post
@@ -15,6 +15,9 @@ TaskState = Literal["open", "done", "set_aside"]
 # Given in the task file or by the operator, added by the orchestrator, or an exploration code
 # wrote.
 Origin = Literal["given", "added", "explore"]
+# Why a task is set aside: something it needs is missing, or no attempt found where or how to
+# carry it out. Only the second is explored for.
+Blocker = Literal["missing", "no_lead"]
 # The answer's next, besides "task N": the task new describes, an exploration, or none.
 NEW_LABEL, EXPLORE_LABEL, END_LABEL = "new task", "explore", "end"
 # Bounded so the answer can't run on until its tokens end.
@@ -47,21 +50,25 @@ it aside after {MAX_ATTEMPTS} attempts since it was opened. You get the game kno
 task list: each task's state, its attempts and its latest review.
 
 - reasoning: what the attempts show about the open tasks, then your choice.
-- set_aside: open tasks that can't progress now, each with the reason the attempts show: what \
-is missing, or that no attempt found a way. A set-aside task waits until something changes. [] \
-when none.
+- set_aside: open tasks that can't progress now, each with its blocker and the reason the \
+attempts show: "missing" when something it needs is missing, such as money or an item, saying \
+what; "no_lead" when no attempt found where or how to carry it out. A set-aside task waits \
+until something changes. Don't set aside the task next chooses. [] when none.
 - next: the task to play, as "task N". Choose the same task again while its attempts are making \
 progress. Choose a set-aside task only when something learned since it was set aside, in an \
 attempt or a knowledge entry, shows a way forward, and say what in your reasoning. "new task" \
-to add and play the task written in new. "explore" when the tasks left are set aside for lack \
-of a lead: the actor spends one attempt looking for where they can be carried out. "end" only \
+to add and play the task written in new. "explore" when no task is open and a task is set \
+aside as "no_lead": the actor spends one attempt looking for where it can be carried out. \
+Exploring never finds what is missing. "end" only \
 when no task is open and the answer format doesn't offer "explore".
-- new: when next is "new task", one direct command that the reviews or entries point to: a \
-place, character or item they show, or something a character asked for. Never a step of a \
-listed task or a narrower version of one: to go on with a task, choose it, and put the step in \
-guidance. Never something only your own knowledge of the game suggests, and never a way to get \
-something missing, except selling an item the reviews or entries show the team holds several \
-of, when the money is worth more now than the item may be later. "" otherwise.
+- new: when next is "new task", one direct command for something the game asks for that no \
+listed task covers: a request a character made or an event the game announced, as the reviews \
+or entries show it. Not a character or place to visit only because an attempt saw it; \
+exploring does that. Never a step of a listed task or a narrower version of one: to go on with \
+a task, choose it, and put the step in guidance. Never something only your own knowledge of \
+the game suggests, and never a way to get something missing, except selling an item the \
+reviews or entries show the team holds several of, when the money is worth more now than the \
+item may be later. "" otherwise.
 - guidance: a few sentences for the actor on the next task, from the reviews and the knowledge \
 entries: where what it needs is, what failed and why, what worked. Not the game facts or the \
 controls, which the actor has, and not guesses. "" when nothing would help.
@@ -75,6 +82,7 @@ class SetAside:
     """Set an open task aside until something changes."""
 
     task: int
+    blocker: Blocker
     reason: str
 
 
@@ -124,6 +132,7 @@ class Task:
     text: str
     state: TaskState = "open"
     reason: str = ""  # why it was last set aside or changed
+    blocker: Blocker | None = None  # while set aside, except an exploration
     origin: Origin = "given"
     hand_offs: tuple[HandOff, ...] = ()
     opened_at: int = 0  # how many hand-offs it had when it was last opened
@@ -187,7 +196,7 @@ class TaskList:
         self._check_text(text, id)
         self._idle_explorations = 0
         return self._replace(replace(task, text=text.strip(), state="open",
-                                     reason="edited by the operator",
+                                     reason="edited by the operator", blocker=None,
                                      opened_at=len(task.hand_offs)))
 
     def remove(self, id: int) -> Task:
@@ -236,14 +245,16 @@ class TaskList:
             elif task.origin == "explore":
                 task = replace(task, state="set_aside", reason="explorations are played once")
             elif played >= max_attempts:
-                task = replace(task, state="set_aside", reason=f"capped after {played} attempts")
+                task = replace(task, state="set_aside", blocker="no_lead",
+                               reason=f"capped after {played} attempts")
         return self._replace(task)
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Raise RuleBreak if the choice breaks a rule: it sets aside only open tasks that
-        aren't explorations; next is a task in the list that isn't an exploration, a new task
-        whose text no task has, an exploration while one is left and a task is set aside
-        after the choice, or nothing only when no task is open after it. Above
+        aren't explorations, other than the one next chooses; next is a task in the list that
+        isn't an exploration, a new task whose text no task has, an exploration while one is
+        left and a task is set aside as no_lead after the choice, or nothing only when no task
+        is open after it. Above
         RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them."""
         self._check_entries(choice.entries, entries)
         set_aside = {item.task for item in choice.set_aside}
@@ -252,6 +263,10 @@ class TaskList:
             if task.state != "open" or task.origin == "explore":
                 raise RuleBreak(f"only an open task that isn't an exploration is set aside, "
                                 f"and task {id} is {self._kind(task)}")
+        if choice.next in set_aside:
+            raise RuleBreak(f"task {choice.next} can't be set aside and played: leave it out "
+                            "of set_aside to play it, or choose another next")
+        no_lead = {item.task for item in choice.set_aside if item.blocker == "no_lead"}
         playable = [task for task in self._tasks if task.origin != "explore"]
         match choice.next:
             case int(id):
@@ -266,33 +281,33 @@ class TaskList:
             case Explore() if self.explorations_left <= 0:
                 raise RuleBreak(f"{MAX_IDLE_EXPLORATIONS} explorations in a row found nothing "
                                 "to reopen or add")
-            case Explore() if not any(task.state == "set_aside" or task.id in set_aside
-                                      for task in playable):
-                raise RuleBreak("explore looks for leads for tasks set aside, and none is")
+            case Explore() if not any(
+                    (task.state == "set_aside" and task.blocker == "no_lead")
+                    or task.id in no_lead for task in playable):
+                raise RuleBreak('explore looks for where tasks set aside as "no_lead" can be '
+                                "carried out, and none is")
             case None if (opened := [task.id for task in playable if task.state == "open"
                                      and task.id not in set_aside]):
                 raise RuleBreak(f"task {opened[0]} is open: choose it, or set it aside first")
 
     def apply(self, choice: Choice, entries: tuple[int, ...]) -> int | None:
         """Apply the choice after checking it and return the id of the task to play next: a
-        task set aside before this choice opens again with all its attempts ahead of it, a
-        task this choice sets aside and plays stays open, and a new task or an exploration
-        is added to the list.
+        task set aside before this choice opens again with all its attempts ahead of it,
+        and a new task or an exploration is added to the list.
 
         Raises:
             RuleBreak: when the choice breaks a rule (see ``check``).
         """
         self.check(choice, entries)
         for item in choice.set_aside:
-            if item.task != choice.next:
-                self._replace(replace(self.task(item.task), state="set_aside",
-                                      reason=item.reason))
+            self._replace(replace(self.task(item.task), state="set_aside",
+                                  blocker=item.blocker, reason=item.reason))
         match choice.next:
             case int(id):
                 task = self.task(id)
                 if task.state == "set_aside":
                     self._idle_explorations = 0
-                    self._replace(replace(task, state="open", reason="",
+                    self._replace(replace(task, state="open", reason="", blocker=None,
                                           opened_at=len(task.hand_offs)))
                 return id
             case NewTask(text=text):
@@ -344,11 +359,10 @@ class TaskList:
 
 
 def exploration(tasks: tuple[Task, ...]) -> str:
-    """The exploration's text, naming each task set aside that it looks for leads for, and
-    why it is set aside."""
+    """The exploration's text, naming each task set aside for lack of a lead, and why."""
     return EXPLORATION.format(tasks="; ".join(
         f"{task.text!r} ({task.reason})" for task in tasks
-        if task.state == "set_aside" and task.origin != "explore"))
+        if task.state == "set_aside" and task.blocker == "no_lead"))
 
 
 Recorder = Callable[["OrchestratorInput", "Choice | OrchestratorError"], object]
@@ -386,6 +400,8 @@ def render(input: OrchestratorInput) -> str:
     lines = [input.knowledge, "", "# Task list", ""] if input.knowledge else ["# Task list", ""]
     for task in input.tasks:
         state = task.state.replace("_", " ")
+        if task.blocker:
+            state += f", {task.blocker.replace('_', ' ')}"
         if task.reason:
             state += f": {task.reason}"
         if task.origin != "given":
@@ -421,13 +437,18 @@ def _schema(input: OrchestratorInput) -> dict:
     playable = [task for task in input.tasks if task.origin != "explore"]
     opened = [f"task {task.id}" for task in playable if task.state == "open"]
     set_aside: dict = ({"type": "object", "additionalProperties": False,
-                        "required": ["task", "reason"],
+                        "required": ["task", "blocker", "reason"],
                         "properties": {"task": {"type": "string", "enum": opened},
+                                       "blocker": {"type": "string",
+                                                   "enum": list(get_args(Blocker))},
                                        "reason": {"type": "string"}}}
                        if opened else {"type": "object"})
     choosable = [f"task {task.id}" for task in playable if task.state != "done"]
-    # An exploration needs a task set aside, or an open one this answer can set aside.
-    explorable = input.explorations_left > 0 and bool(choosable)
+    # An exploration needs a task set aside as no_lead, or an open one this answer can set
+    # aside so.
+    explorable = input.explorations_left > 0 and any(
+        task.state == "open" or task.blocker == "no_lead"
+        for task in playable if task.state != "done")
     choosable += [NEW_LABEL, *([EXPLORE_LABEL] if explorable else [])]
     schema = {"type": "object", "additionalProperties": False,
               "required": ["reasoning", "set_aside", "next", "new", "guidance"],
@@ -511,12 +532,13 @@ def parse(answer: object, model: str, input: OrchestratorInput) -> Choice:
 
 def _set_aside(items: object, model: str) -> tuple[SetAside, ...]:
     if not isinstance(items, list) or not all(
-            isinstance(item, dict) and item.keys() == {"task", "reason"}
-            and isinstance(item["reason"], str) for item in items):
-        raise InvalidAnswer(f"set_aside must be a list of tasks with reasons; {model} returned "
-                            f"{items!r}")
-    return tuple(SetAside(_number(item["task"], "task", model), item["reason"].strip())
-                 for item in items)
+            isinstance(item, dict) and item.keys() == {"task", "blocker", "reason"}
+            and item["blocker"] in get_args(Blocker) and isinstance(item["reason"], str)
+            for item in items):
+        raise InvalidAnswer(f"set_aside must be a list of tasks with blockers and reasons; "
+                            f"{model} returned {items!r}")
+    return tuple(SetAside(_number(item["task"], "task", model), item["blocker"],
+                          item["reason"].strip()) for item in items)
 
 
 def _number(label: object, kind: str, model: str) -> int:
