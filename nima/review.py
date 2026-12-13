@@ -45,7 +45,7 @@ are exact), the player's reasoning and its action. Screenshots come with the fir
 turns, and the final screen shows the game after the last action; call screenshots for the \
 other turns whose screens you need to check a claim. The player's reasoning and its claim that \
 the task is done are not evidence: judge from the screens and the game state. Describe \
-evidence in words, without turn numbers.
+evidence in words, without turn numbers. Then answer with a JSON object of these fields:
 
 - summary: what the player has done on the whole task, where it ended and, if the task isn't \
 done, what stands in the way. Your summary and evidence become the task's progress: keep \
