@@ -15,6 +15,7 @@ from nima.actions import Press, Stop
 from nima.chat import ChatSettings, image
 from nima.memory import Context, Progress, ReviewInput, Turn
 from nima.review import (
+    KEY_TURN_SPACING,
     MAX_SCREENSHOTS_PER_CALL,
     MAX_SCREENSHOTS_PER_REVIEW,
     REVIEW_INSTRUCTIONS,
@@ -53,7 +54,7 @@ def frame(number: int) -> Frame:
 
 
 def numbered_turns(count: int) -> list[Turn]:
-    """Turns, each with its own frame: only the first and last are key turns."""
+    """Turns, each with its own frame."""
     return [turn(frame=frame(number)) for number in range(1, count + 1)]
 
 
@@ -295,33 +296,53 @@ def test_invalid_screenshot_arguments_are_rejected_back_to_the_model(monkeypatch
     assert call.error.startswith("invalid screenshots arguments")
 
 
+def key_turns(count: int) -> list[int]:
+    return sorted({*range(1, count + 1, KEY_TURN_SPACING), count})
+
+
+def other_turns(count: int) -> list[int]:
+    return [number for number in range(1, count + 1) if number not in key_turns(count)]
+
+
+def test_key_turns_are_every_spacing_th_turn_and_the_last(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    count = 2 * KEY_TURN_SPACING + 5
+    result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
+    assert result.shown_turns == (1, KEY_TURN_SPACING + 1, 2 * KEY_TURN_SPACING + 1, count)
+    content = sent[0]["messages"][1]["content"]
+    assert sum(part["type"] == "image_url" for part in content) == 5  # and the final screen
+
+
 def test_one_call_loads_at_most_its_share_of_new_turns(monkeypatch):
-    count = MAX_SCREENSHOTS_PER_CALL + 3
-    allowed = list(range(2, MAX_SCREENSHOTS_PER_CALL + 2))
+    count = MAX_SCREENSHOTS_PER_CALL + 5
+    allowed, extra = other_turns(count)[:MAX_SCREENSHOTS_PER_CALL], other_turns(count)[-1]
     responding(monkeypatch, loading({"turns": [1, *allowed, count]}), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
-    assert result.shown_turns == (1, *allowed, count)  # turns 1 and the last were shown
-    sent = responding(monkeypatch, loading({"turns": [*allowed, count - 1]}), answered())
+    # key turns already shown don't count
+    assert result.shown_turns == tuple(sorted({*key_turns(count), *allowed}))
+    sent = responding(monkeypatch, loading({"turns": [*allowed, extra]}), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     assert f"at most {MAX_SCREENSHOTS_PER_CALL} new" in sent[1]["messages"][-1]["content"]
-    assert result.shown_turns == (1, count)
+    assert result.shown_turns == tuple(key_turns(count))
 
 
 def test_a_review_loads_at_most_its_budget_across_calls_and_responses(monkeypatch):
-    count = MAX_SCREENSHOTS_PER_REVIEW + 5
-    batches = [list(range(start, start + MAX_SCREENSHOTS_PER_CALL))
-               for start in range(2, MAX_SCREENSHOTS_PER_REVIEW + 2, MAX_SCREENSHOTS_PER_CALL)]
+    count = MAX_SCREENSHOTS_PER_REVIEW + 10
+    others = other_turns(count)
+    batches = [others[start:start + MAX_SCREENSHOTS_PER_CALL]
+               for start in range(0, MAX_SCREENSHOTS_PER_REVIEW, MAX_SCREENSHOTS_PER_CALL)]
     calls = [{"turns": batch} for batch in batches]
+    shown = len(key_turns(count)) + MAX_SCREENSHOTS_PER_REVIEW
     responding(monkeypatch, loading(*calls), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
-    assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
+    assert len(result.shown_turns) == shown
     sent = responding(monkeypatch, loading(calls[0]), loading(calls[1]),
-                      loading(calls[2], {"turns": [count - 1]}), answered())
+                      loading(calls[2], {"turns": [others[-1]]}), answered())
     result = ChatReviewer(SETTINGS).review(review_input(numbered_turns(count)))
     rejection = next(message for message in sent[3]["messages"]
                      if message.get("tool_call_id") == "call-1")
     assert f"at most {MAX_SCREENSHOTS_PER_REVIEW} in all" in rejection["content"]
-    assert len(result.shown_turns) == MAX_SCREENSHOTS_PER_REVIEW + 2
+    assert len(result.shown_turns) == shown
 
 
 def test_no_tool_is_offered_when_every_turn_was_shown(monkeypatch):

@@ -93,7 +93,8 @@ One term per concept in code, prompts, log fields, flags and docs:
 - review: the model request after a task stops, or after each attempt
   (`attempt.play_hand_off`), that reads the previous task with its last review's verdict and
   summary, the task's progress and the turns since as text (game state, reasoning and actions)
-  with screenshots of the first and last turns and the final screen, and may load the
+  with screenshots of every `KEY_TURN_SPACING`-th turn from the first, the last turn and the
+  final screen, and may load the
   screenshots of other turns with a tool. It returns a summary, evidence, a verdict and findings
   for the whole task (`Reviewer`, `ChatReviewer`). It reads a snapshot of the memory
   (`ReviewInput`), and its progress is kept only for the task and turns that snapshot holds
