@@ -216,7 +216,6 @@ class RunLog:
         self._turns += 1
         calls, self._calls[:] = self._calls.copy(), []
         model_input = {"task": context.task, "guidance": context.guidance,
-                       "notes": list(context.notes),
                        "screenshot": observation.screenshot,
                        "game_state": dataclasses.asdict(context.game_state),
                        "memory": [{"screenshot": recent.observation.screenshot,
@@ -246,7 +245,7 @@ class RunLog:
 
 
 def _reply_fields(turn: Turn) -> dict:
-    return {"reasoning": turn.reasoning, "note": turn.note}
+    return {"reasoning": turn.reasoning}
 
 
 def _append(path: Path, row: dict) -> dict:

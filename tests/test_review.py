@@ -39,9 +39,9 @@ ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
                         "text": " Lombre: 'Hello\n there.' ", "repeats": "new"}]}
 
 
-def turn(reasoning="Lombre is below.", action=PRESS_A, note=None, frame=FRAME) -> Turn:
+def turn(reasoning="Lombre is below.", action=PRESS_A, frame=FRAME) -> Turn:
     observation = Observation(frame, "frames/000001.png", STATE)
-    return Turn(observation, Context("Talk to Lombre", "", (), STATE), action, reasoning, note)
+    return Turn(observation, Context("Talk to Lombre", "", (), STATE), action, reasoning)
 
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
@@ -57,7 +57,7 @@ def frame(number: int) -> Frame:
 
 
 def numbered_turns(count: int) -> list[Turn]:
-    """Turns without notes, each with its own frame: only the first and last are key turns."""
+    """Turns, each with its own frame: only the first and last are key turns."""
     return [turn(frame=frame(number)) for number in range(1, count + 1)]
 
 
@@ -106,12 +106,12 @@ def loading(*calls):
 def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     turns = [turn(frame=frame(1)), turn(frame=frame(2)),
-             turn(note="Done: Lombre answered.", frame=frame(3)), turn(frame=frame(4)),
+             turn(frame=frame(3)), turn(frame=frame(4)),
              turn("Done.", Stop("complete"), frame=frame(5))]
     result = ChatReviewer(SETTINGS).review(review_input(turns))
     assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
                             (Finding("dialogue", "Lombre: 'Hello there.'", "around the pond",
-                                     "frames/000001.png", (100, 100)),), (1, 3, 5))
+                                     "frames/000001.png", (100, 100)),), (1, 5))
     [payload] = sent
     assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
     [tool] = payload["tools"]
@@ -128,15 +128,15 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
                         "# Final screen"]
     screens = [content[index - 1]["text"] for index, part in enumerate(content)
                if part["type"] == "image_url"]
-    # The first turn, the turn with a note, the last turn and the final screen.
-    assert screens == ["## Turn 1", "## Turn 3", "## Turn 5", "# Final screen"]
+    # The first turn, the last turn and the final screen.
+    assert screens == ["## Turn 1", "## Turn 5", "# Final screen"]
     assert [part for part in content if part["type"] == "image_url"] == [
-        image(frame(1)), image(frame(3)), image(frame(5)), image(FINAL.frame)]
+        image(frame(1)), image(frame(5)), image(FINAL.frame)]
     texts = [part["text"] for part in content if part["type"] == "text"]
     assert ("Game state: player position (100, 100) pixels, facing down\n"
             "Characters on screen, offset from you in pixels:\n"
             "- Lombre: 16 down, facing up\n"
-            "Reasoning: Lombre is below.\nAction: A\nNote: Done: Lombre answered.") in texts
+            "Reasoning: Lombre is below.\nAction: A") in texts
     assert texts[-1] == "Game state: player position (100, 100) pixels, facing down"
 
 
@@ -176,7 +176,7 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
     previous = Progress("Find Lombre", "complete", "Found Lombre by the pond.", "Lombre is here.")
     progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
                         "Talk: nothing shows it.")
-    input = review_input([turn(note="Done: Lombre answered.")], progress=progress,
+    input = review_input([turn()], progress=progress,
                          previous_task=previous)
 
     ChatReviewer(SETTINGS).review(input)
@@ -194,7 +194,7 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
             "Game state: player position (100, 100) pixels, facing down\n"
             "Characters on screen, offset from you in pixels:\n"
             "- Lombre: 16 down, facing up\n"
-            "Reasoning: Lombre is below.\nAction: A\nNote: Done: Lombre answered."
+            "Reasoning: Lombre is below.\nAction: A"
         )},
         {"type": "text", "text": "# Final screen"},
         image(FINAL.frame),

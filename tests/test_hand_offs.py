@@ -58,13 +58,13 @@ def test_next_step_caps_an_incomplete_task_at_one_attempt():
     assert next_step(attempt("limit"), review("incomplete"), 1, max_attempts=1) == "capped"
 
 
-def test_a_task_at_its_limit_resumes_with_its_memory_and_progress_in_place_of_notes(tmp_path):
-    model = ScriptedModel(["A"], notes=["Found: the exit is north."])
+def test_a_task_at_its_limit_resumes_with_its_memory_and_progress(tmp_path):
+    model = ScriptedModel(["A"])
     result, actor = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete"]))
     assert result.status == "done"
     assert [hand_off.attempt.number for hand_off in result.hand_offs] == [1, 2]
     _, context, _ = model.calls[2]  # the first turn of attempt 2
-    assert len(context.memory) == 2 and context.notes == ()
+    assert len(context.memory) == 2
     assert context.progress is not None
 
 

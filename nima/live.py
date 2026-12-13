@@ -77,7 +77,6 @@ class Published:
     neither is changing."""
 
     history: list[dict]
-    notes: list[str]
 
 
 @dataclass(frozen=True)
@@ -140,7 +139,7 @@ class LiveRun:
         self._played = 0  # attempts of the current list
         self._playing: int | None = None  # the task whose attempt is in progress
         self._findings: list[Finding] = []  # from the last review
-        self._published_memory = Published([], [])
+        self._published_memory = Published([])
         self._condition = threading.Condition()
         self._mode = "paused"  # paused | running | one_turn
         self._idle = False  # the orchestrator chose no task since the list last changed
@@ -178,7 +177,6 @@ class LiveRun:
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
                     "history": self._published_memory.history,
-                    "notes": self._published_memory.notes,
                     "findings": [asdict(finding) for finding in self._findings],
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
@@ -469,7 +467,7 @@ class LiveRun:
         session = self._session
         assert session is not None
         with self._condition:
-            self._published_memory = Published(self._log.recent(), list(self._actor.notes))
+            self._published_memory = Published(self._log.recent())
         # The tick alone repeats after a reset; the image index alone misses idle ticks.
         if (session.image_index, session.tick) == self._published:
             return

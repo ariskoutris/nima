@@ -44,14 +44,14 @@ def test_read_tasks_takes_one_task_per_line_and_skips_blank_lines(tmp_path):
 
 
 def test_tasks_play_in_one_session_carrying_memory_and_the_previous_review(tmp_path):
-    model = ScriptedModel(["A"], votes(False, True), notes=["Found: the exit is north."])
+    model = ScriptedModel(["A"], votes(False, True))
     reviewer = ScriptedReviewer()
     result = run(tmp_path, model, reviewer)
     assert result.ended == "none_chosen" and result.attempts == 2
     assert [(task.text, task.state) for task in result.tasks] == [
         ("Find exit", "done"), ("Talk to Granbull", "done")]
     _, first_of_second_task, _ = model.calls[2]
-    assert first_of_second_task.notes == ()
+    assert first_of_second_task.progress is None
     assert [recent.task for recent in first_of_second_task.memory] == ["Find exit"]
     previous = Progress("Find exit", "complete", "Scripted summary.", "Scripted evidence.")
     assert first_of_second_task.previous_task == previous

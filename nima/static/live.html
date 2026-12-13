@@ -163,7 +163,7 @@
         <div class="view-nav" role="tablist" aria-label="Actor view">
           <button id="live-tab" class="view-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" tabindex="0">Turns</button>
           <button id="tasks-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tasks-view" tabindex="-1">Tasks <span id="tasks-count">0</span></button>
-          <button id="notes-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="notes-view" tabindex="-1">Notes <span id="notes-count">0</span></button>
+          <button id="findings-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="findings-view" tabindex="-1">Findings <span id="findings-count">0</span></button>
         </div>
         <section id="live-view" class="live-feed" role="tabpanel" aria-labelledby="live-tab" tabindex="0">
           <div class="card-head turn-feed-head"><h2>Turn feed</h2><span id="turn-count" class="muted">No turns yet</span></div>
@@ -187,9 +187,9 @@
           <div id="pending" class="pending" hidden><h3>Waiting to apply</h3><ul id="pending-list" class="task-list"></ul></div>
           <div class="orchestrator-view"><h3>Orchestrator's last choice</h3><div id="orchestrator"></div></div>
         </section>
-        <section id="notes-view" class="task-memory" role="tabpanel" aria-labelledby="notes-tab" tabindex="0" hidden>
-          <div class="card-head"><h2>Task notes</h2><span class="muted">Cleared when the task changes</span></div>
-          <div class="task-memory-body"><div id="notes"></div><h3>Findings of the last review</h3><div id="findings"></div></div>
+        <section id="findings-view" class="task-memory" role="tabpanel" aria-labelledby="findings-tab" tabindex="0" hidden>
+          <div class="card-head"><h2>Findings of the last review</h2><span class="muted">Replaced after each review</span></div>
+          <div class="task-memory-body"><div id="findings"></div></div>
         </section>
       </div>
       <div class="game-column">
@@ -251,7 +251,7 @@
     const say = (text, color) => { $('feedback').style.color = color; $('feedback').textContent = text; };
     const FOLLOW_THRESHOLD_PX = 32;
     let screenRevision = 0, screenUrl = null, currentState = null, resetCount = 0, followLatest = true;
-    let sending = false, shownTaskMemory = null, shownTasks = null, editing = null;
+    let sending = false, shownFindings = null, shownTasks = null, editing = null;
     const newTask = $('new-task');
     function addTask() {
       if (!newTask.value.trim()) return;
@@ -378,7 +378,7 @@
         followLatest = true;
         $('latest-button').hidden = true;
       }
-      renderTaskMemory(state.notes, state.findings);
+      renderFindings(state.findings);
       renderTurns(state.history);
     }
 
@@ -509,14 +509,11 @@
       text.focus();
     }
 
-    function renderTaskMemory(notes, findings) {
-      const key = JSON.stringify([notes, findings]);
-      if (key === shownTaskMemory) return;
-      shownTaskMemory = key;
-      $('notes-count').textContent = String(notes.length);
-      $('notes').replaceChildren(notes.length
-        ? list(notes, note => [note])
-        : element('div', 'Notes the actor keeps during the task will appear here.', 'muted'));
+    function renderFindings(findings) {
+      const key = JSON.stringify(findings);
+      if (key === shownFindings) return;
+      shownFindings = key;
+      $('findings-count').textContent = String(findings.length);
       $('findings').replaceChildren(findings.length
         ? list(findings, finding => [element('span', `(${finding.kind}) `, 'entry-label'),
             finding.where ? `${finding.text} [${finding.where}]` : finding.text])

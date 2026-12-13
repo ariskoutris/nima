@@ -6,7 +6,7 @@ from fakes import Game, ScriptedModel, start, votes
 from nima.actions import Press, Stop, Wait
 from nima.actor import Actor
 from nima.knowledge import Knowledge
-from nima.memory import MEMORY_TURNS, Context, ModelError, Progress
+from nima.memory import MEMORY_TURNS, Context, ModelError
 from nima.session import GameState
 
 
@@ -26,48 +26,6 @@ def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
                                    GameState(None, None, None))
     assert [entry.action for entry in turn.context.memory] == [Press("A")]
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
-
-
-def test_notes_are_kept_in_order_and_shown_on_later_turns(tmp_path):
-    model = ScriptedModel(["A"], notes=["Done: found Kecleon at the shop.", None,
-                                        "Failed: A facing away from Kecleon opened nothing."])
-    actor = actor_with(model)
-    session = start(tmp_path)
-    for _ in range(4):
-        actor.act(session)
-    assert model.calls[0][1].notes == ()
-    assert model.calls[2][1].notes == ("Done: found Kecleon at the shop.",)
-    assert actor.notes == model.calls[3][1].notes == (
-        "Done: found Kecleon at the shop.", "Failed: A facing away from Kecleon opened nothing.")
-
-
-def test_a_note_written_again_is_kept_once(tmp_path):
-    actor = actor_with(ScriptedModel(notes=["Done: talked to Kecleon.", "Done: talked to Kecleon",
-                                            "done: Talked to Kecleon.", "Done: Kecleon talked."]))
-    session = start(tmp_path)
-    turns = [actor.act(session)[0] for _ in range(4)]
-    assert actor.notes == ("Done: talked to Kecleon.", "Done: Kecleon talked.")
-    assert [turn.note for turn in turns] == ["Done: talked to Kecleon.", None, None,
-                                             "Done: Kecleon talked."]
-
-
-def test_a_stop_applies_its_note(tmp_path):
-    model = ScriptedModel(stop=votes(True), notes=["Done: talked to Kecleon."])
-    actor = actor_with(model)
-    turn, transition = actor.act(start(tmp_path))
-    assert transition is None and turn.note == "Done: talked to Kecleon."
-    assert actor.notes == ("Done: talked to Kecleon.",)
-
-
-def test_a_review_takes_the_place_of_the_notes_it_covered(tmp_path):
-    model = ScriptedModel(notes=["Done: a line.", "Found: the exit is north."])
-    actor = actor_with(model)
-    session = start(tmp_path)
-    actor.act(session)
-    input = actor.review_input(session.last_observation)
-    actor.accept_review(input, Progress("Find exit", "incomplete", "Walked north.", "Evidence."))
-    actor.act(session)
-    assert model.calls[-1][1].notes == () and actor.notes == ("Found: the exit is north.",)
 
 
 def test_a_review_reads_the_knowledge_the_turns_were_played_with(tmp_path):

@@ -61,14 +61,14 @@ You review a player's turns on a task in a video game. You get the task, the pre
 its last review when there is one, game knowledge when there is any, guidance the player was \
 given when there was any (a claim to check, not evidence), the task's progress when there is \
 one, and every turn since as text: the game state read from the game (the names and \
-positions of the characters on screen are exact), the player's reasoning, its action and any note \
-it wrote. Screenshots come with a few key turns, and the final screen shows the game after the \
+positions of the characters on screen are exact), the player's reasoning and its action. \
+Screenshots come with the first and last turns, and the final screen shows the game after the \
 last action. Before answering, call screenshots for the other turns whose screens you need to \
 verify a claim. The final screen is already provided. Use the game knowledge to interpret the \
-screens. Reasoning and notes can point to evidence to check. Your summary and evidence become the \
-task's progress. Keep prior claims supported by their recorded evidence and revise them when new \
-observations conflict. Treat any other claim as unconfirmed, but keep what the notes record that \
-is still needed, saying when nothing on screen confirms it. Use screenshots and game state to \
+screens. The player's reasoning can point to evidence to check. Your summary and evidence \
+become the task's progress. Keep prior claims supported by their recorded evidence and revise \
+them when new observations conflict. Treat any other claim as unconfirmed. Use screenshots and \
+game state to \
 support new claims, including what the player found and where. The player's conclusions and its \
 claim that the task is done are not evidence. Describe the evidence in words without turn numbers. \
 Then answer with a JSON object of these fields:
@@ -186,9 +186,9 @@ def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
 
 
 def _key_turns(turns: Sequence[Turn]) -> list[int]:
-    """The numbers of the turns whose screenshots the review is sent: the first, each with a
-    note, and the last."""
-    return sorted({1, len(turns), *(number for number, turn in enumerate(turns, 1) if turn.note)})
+    """The numbers of the turns whose screenshots the review is sent: the first and the
+    last."""
+    return sorted({1, len(turns)})
 
 
 class _Screenshots:
@@ -375,8 +375,6 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
         lines = [*_state(turn.observation), f"Reasoning: {turn.reasoning}",
                  f"Action: {name(turn.action)}"
                  + ("" if turn.sent else f" ({NOT_SENT})")]
-        if turn.note:
-            lines.append(f"Note: {turn.note}")
         content.append({"type": "text", "text": "\n".join(lines)})
     content += [{"type": "text", "text": "# Final screen"}, image(final.frame),
                 {"type": "text", "text": "\n".join(_state(final))}]

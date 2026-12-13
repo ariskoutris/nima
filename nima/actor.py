@@ -39,10 +39,6 @@ class Actor:
         return self._memory.recent
 
     @property
-    def notes(self) -> tuple[str, ...]:
-        return self._memory.notes
-
-    @property
     def progress(self) -> Progress | None:
         return self._memory.progress
 
@@ -111,7 +107,7 @@ class Actor:
         return self._knowledge.retract(contradicted, run=run, task=task, attempt=attempt)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
-        """Take one turn: observe, ask the model and apply its action and note."""
+        """Take one turn: observe, ask the model and apply its action."""
         if not self._memory.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
@@ -121,14 +117,13 @@ class Actor:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
             return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
-        note = self._memory.accept_note(reply.note)
         match reply.action:
             case Stop():
                 transition = None
             case action:
                 transition = session.apply(action)
         sent = transition is None or transition.sent
-        turn = Turn(observation, context, reply.action, reply.reasoning, note, sent)
+        turn = Turn(observation, context, reply.action, reply.reasoning, sent)
         self._memory.record_turn(turn, transition)
         return turn, transition
 

@@ -12,26 +12,24 @@ if TYPE_CHECKING:
     from emulator import Frame
     from nima.memory import Context
 
-# The model judges the screen and may add a note before it commits to an action.
+# The model judges the screen before it commits to an action.
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
         "reasoning": {"type": "string"},
-        "note": {"type": "string"},
         "action": {"type": "string", "enum": list(ACTION_NAMES)},
     },
-    "required": ["reasoning", "note", "action"],
+    "required": ["reasoning", "action"],
     "additionalProperties": False,
 }
 
 
 @dataclass(frozen=True)
 class Reply:
-    """The model's action and reasoning, and a note to keep (None for none)."""
+    """The model's action and reasoning."""
 
     action: Action
     reasoning: str
-    note: str | None
 
 
 class Model(Protocol):
@@ -70,15 +68,12 @@ class ChatModel:
             raise ValueError(f"{self.name} returned an unknown action: {answer['action']!r}")
         if not isinstance(answer["reasoning"], str) or not answer["reasoning"].strip():
             raise ValueError(f"{self.name} returned no reasoning: {answer['reasoning']!r}")
-        if not isinstance(answer["note"], str):
-            raise ValueError(f"{self.name} returned an invalid note: {answer['note']!r}")
-        return Reply(ACTIONS[answer["action"]], answer["reasoning"].strip(),
-                     prompts.one_line(answer["note"]) or None)
+        return Reply(ACTIONS[answer["action"]], answer["reasoning"].strip())
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, its guidance and progress, previous task, knowledge, notes
-    and actions, earlier turns, current frame."""
+    """Build the user message: task, its guidance and progress, previous task, knowledge and
+    actions, earlier turns, current frame."""
     text = [f"# Task\n{context.task}"]
     if context.guidance:
         text.append(f"# Guidance\n{context.guidance}")
@@ -92,8 +87,6 @@ def _content(context: Context, frame: Frame) -> list[dict]:
                     f"Review ({previous.verdict}): {previous.summary}")
     if context.knowledge:
         text.append(f"# Knowledge\n{context.knowledge}")
-    text.append("# Your notes\n" + ("\n".join(
-        f"- {note}" for note in context.notes) or "(none yet)"))
     text.append("# Actions\n" + "\n".join(
         f"- {action}: {description}"
         for action, description in prompts.ACTION_DESCRIPTIONS.items()))

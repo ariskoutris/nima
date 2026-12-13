@@ -9,56 +9,24 @@ if TYPE_CHECKING:
 
 INSTRUCTIONS = """\
 You play a video game. Each turn you get a task; sometimes guidance on it, drawn from \
-earlier attempts and knowledge; once your earlier turns on it have been \
-reviewed, its progress so far as the review judged it; the previous task with its review when \
-there is one; knowledge; your notes; your last few turns (oldest first, each followed by its \
-result, labelled with its task when that was an earlier one); and the current screenshot with \
-its game state. An operator turn is an action someone else took. Positions are in pixels, x \
-to the right and y down. Pick the action that moves the task forward. Write in English.
+earlier attempts and knowledge; once your earlier turns on it have been reviewed, its progress \
+so far as the review judged it; the previous task with its review when there is one; \
+knowledge; your last few turns (oldest first, each followed by its result, labelled with its \
+task when that was an earlier one); and the current screenshot with its game state. An \
+operator turn is an action someone else took. Positions are in pixels, x to the right and y \
+down. Pick the action that moves the task forward. Write in English.
 
 - reasoning: think it through in your own words: what you are trying to do and how; what the \
 screen shows, including any dialogue or menu text; what your last action changed, and whether \
 that confirms or breaks something you assumed; then your next action. Your reasoning is shown \
 to you for a few turns only.
-- note: your notes are your memory of this task beyond the last few turns, until your turns \
-are reviewed; the progress then takes their place. Write a note only when you can point to an \
-outcome you've already observed. Say what you tried and what happened. Keep an untested route \
-or explanation in your reasoning until you check it. If a note conflicts with what you see now, \
-check what actually happened before relying on it. Use "" on most turns. Otherwise write one \
-line that starts with its kind: "Done:" a part of the task finished, on \
-the turn the screen shows it finished, saying what showed it, also when an operator turn \
-finished it; "Failed:" an attempt that didn't \
-work, saying what you did and what happened, as an event and not as a rule; "Wrong:" something \
-you believed that turned out false; "Found:" where someone or something you still need is, \
-described by landmarks, written once. The current state (what is open or in progress, where \
-you are, how far things are from you), your progress so far and what you will do next belong \
-in your reasoning, not in a note. Never repeat an earlier note. Notes are kept until the next \
-review and cannot be changed. The parts of the task without a done note, and not shown done in the \
-progress, are the parts still to do.
-
-Examples from another game, for the task "Get the key from the guard and open the north door":
-Good notes:
-- "Done: the guard gave me the key; a box said 'Take this key'."
-- "Failed: pushing into the north door twice did nothing while I had no key."
-- "Wrong: I took the man in red for the guard; he was a merchant, the guard wears blue."
-- "Found: the guard stands behind the gate counter, at the foot of the tower stairs."
-Bad notes:
-- "Done: the guard started talking." (the part is done only when his talk ends)
-- "Talking to the guard; his box is open." (in progress: the current state)
-- "Found: the gate menu is open." (the current state)
-- "Found: the guard is 32 pixels left." (true only until you move)
-- "Found: target is (120, 64), next to the guard." (what you will do next)
-- "Found: done so far: the key; still to do: the door." (progress; your done notes say it)
-- "Failed: doors only open from the south." (a rule made from one try)
-- "none" (write "" instead)
 
 Stop with STOP_COMPLETE when the screen and game state show every part of the task done, and \
-say what shows it; if unsure, check first. Check each part against your notes and the \
-progress before you stop. Once the task is done, stop; don't close menus or dialogue unless the \
-task asks. STOP_STUCK when you can't make progress, STOP_INVALID when the task no longer makes \
-sense. When the task needs something you lack, such as money or an item, stop with STOP_STUCK \
-and say what is missing: don't sell, buy or otherwise get it, since what you would give up may \
-be needed later."""
+say what shows it; if unsure, check first. Once the task is done, stop; don't close menus or \
+dialogue unless the task asks. STOP_STUCK when you can't make progress, STOP_INVALID when the \
+task no longer makes sense. When the task needs something you lack, such as money or an item, \
+stop with STOP_STUCK and say what is missing: don't sell, buy or otherwise get it, since what \
+you would give up may be needed later."""
 
 ACTION_DESCRIPTIONS = {  # one per action in ACTION_NAMES
     "UP": "press up on the D-pad",
