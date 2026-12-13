@@ -25,7 +25,6 @@ from nima.orchestrator import (
     Orchestrator,
     OrchestratorError,
     OrchestratorInput,
-    Reopen,
     Task,
     TaskList,
     orchestrate,
@@ -84,15 +83,14 @@ class TaskRun:
         self._attempts, self._limit = attempts, limit
         self._playing: tuple[int, str] | None = None  # the task the actor has, with its text
         self._last: int | None = None  # the attempt that just ended
-        # The entries each task's own reviews learned, and those learned in the attempts a
-        # reopen cites, which the actor reads on that task whatever the orchestrator chooses.
+        # The entries each task's own reviews learned, which the actor reads on that task
+        # whatever the orchestrator chooses.
         self._own: dict[int, set[int]] = {}
-        self._learned_in: dict[int, set[int]] = {}  # by attempt number
         self.choice: Choice | None = None  # the orchestrator's latest accepted choice
 
     def choose(self) -> int | None | OrchestratorError:
-        """Ask the orchestrator for its update and next task and apply them; return the task
-        to play, set up for the actor, or None when it chose none."""
+        """Ask the orchestrator for its choice and apply it; return the task to play, set up
+        for the actor, or None when it chose none."""
         input = OrchestratorInput(self.tasks.tasks, self._known.text(), self._known.shown(),
                                   self._last, self.tasks.explorations_left)
         choice = orchestrate(self._orchestrator, self.tasks, input, lambda asked, result: (
@@ -101,10 +99,6 @@ class TaskRun:
             return choice
         chosen = self.tasks.apply(choice, input.entries)
         self.choice = choice
-        if isinstance(choice.update, Reopen):
-            self._own.setdefault(choice.update.task, set()).update(*(
-                self._learned_in.get(cite.number, set()) if cite.kind == "attempt"
-                else {cite.number} for cite in choice.update.cites))
         if chosen is None:
             return None
         task = self.tasks.task(chosen)
@@ -124,11 +118,9 @@ class TaskRun:
         before = set(self._known.shown())
         hand_off = play_hand_off(self._actor, self._session, self._log, self._reviewer,
                                  task.text, next(self._attempts), self._limit, between_turns)
-        number = hand_off.attempt.number
-        self._learned_in[number] = set(self._known.shown()) - before
-        self._own.setdefault(id, set()).update(self._learned_in[number])
-        self._last = number
-        self.tasks.record(id, hand_off, MAX_ATTEMPTS, max(self._known.shown(), default=0))
+        self._own.setdefault(id, set()).update(set(self._known.shown()) - before)
+        self._last = hand_off.attempt.number
+        self.tasks.record(id, hand_off, MAX_ATTEMPTS)
         return hand_off
 
 
@@ -196,7 +188,7 @@ def report(result: RunResult, output: Path) -> None:
         actions = sum(hand_off.attempt.actions for hand_off in task.hand_offs)
         progress = task.progress()
         last = f"{progress.verdict}: {progress.summary}" if progress else ""
-        state = f"{task.state}: {task.reason}" if task.reason else task.state
+        state = task.state.replace("_", " ") + (f": {task.reason}" if task.reason else "")
         lines.append(f"| {_cell(task.text)} | {_cell(state)} | {len(task.hand_offs)} | "
                      f"{actions} | {_cell(last)} |")
     (output / "report.md").write_text("\n".join(lines) + "\n")

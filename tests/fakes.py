@@ -78,8 +78,8 @@ class ScriptedModel:
 
 
 class ScriptedOrchestrator:
-    """Answer with scripted choices in order, then choose the first open task with no
-    update; raise ``error`` instead when given."""
+    """Answer with scripted choices in order, then choose the first open task and set
+    nothing aside; raise ``error`` instead when given."""
 
     def __init__(self, choices: Sequence[Choice] = (), error: Exception | None = None) -> None:
         self.choices = list(choices)
@@ -96,7 +96,7 @@ class ScriptedOrchestrator:
             return self.choices.pop(0)
         opened = [task.id for task in input.tasks if task.state == "open"]
         entries = input.entries[:RETRIEVE_MAX] if retrieves(input.entries) else None
-        return Choice("Scripted.", None, opened[0] if opened else None, "", entries)
+        return Choice("Scripted.", (), opened[0] if opened else None, "", entries)
 
 
 class ScriptedReviewer:

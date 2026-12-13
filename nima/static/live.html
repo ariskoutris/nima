@@ -107,7 +107,7 @@
     .badge { flex: none; padding: 1px 6px; border: 1px solid var(--line); font-size: .7rem; color: var(--muted); }
     .badge.open { color: #a7dbab; border-color: #a7dbab; }
     .badge.done { color: #a9d9b8; }
-    .badge.stalled, .badge.capped { color: var(--accent); border-color: var(--accent); }
+    .badge.set_aside { color: var(--accent); border-color: var(--accent); }
     .task-meta { margin-top: 4px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
     .task-buttons { display: flex; gap: 6px; margin-top: 8px; }
     .task-buttons .button { min-height: 30px; padding: 3px 9px; font-size: .72rem; }
@@ -460,7 +460,7 @@
       const choice = state.orchestrator;
       $('orchestrator').replaceChildren(...(choice ? [
         element('p', choice.reasoning),
-        element('p', choice.update ? `Update: ${choice.update.kind}${choice.update.task ? ` task ${choice.update.task}` : ''}${choice.update.text ? `: ${choice.update.text}` : ''}${choice.update.blocker ? ` (${choice.update.blocker})` : ''}: ${choice.update.reason}` : 'Update: none', 'task-meta')
+        element('p', choice.set_aside.length ? `Set aside: ${choice.set_aside.map(item => `task ${item.task}: ${item.reason}`).join('; ')}` : 'Set aside: none', 'task-meta')
       ] : [element('p', 'No choice yet.', 'muted')]));
     }
 
@@ -468,9 +468,9 @@
       const row = element('li', undefined, `task-row${playing ? ' playing' : ''}`);
       const top = element('div', undefined, 'task-top');
       top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'),
-                 element('span', playing ? 'playing' : item.state, `badge ${item.state}`));
+                 element('span', playing ? 'playing' : item.state.replace('_', ' '), `badge ${item.state}`));
       const meta = [ORIGIN[item.origin], `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`,
-                    item.blocker && (item.blocker === 'no_lead' ? 'no lead' : 'something missing'), item.reason].filter(Boolean).join(' · ');
+                    item.reason].filter(Boolean).join(' · ');
       row.append(top, element('div', meta, 'task-meta'));
       if (item.origin === 'explore') return row;
       const buttons = element('div', undefined, 'task-buttons');
@@ -478,7 +478,6 @@
       edit.type = remove.type = 'button';
       edit.addEventListener('click', () => editTask(row, item));
       remove.addEventListener('click', () => send('remove', {id: item.id, list: resetCount}));
-      remove.disabled = item.state === 'abandoned';
       buttons.append(edit, remove);
       row.append(buttons);
       return row;

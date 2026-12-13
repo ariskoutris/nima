@@ -82,7 +82,7 @@ def test_a_given_task_is_chosen_played_reviewed_and_the_run_idles_until_another(
     run.control({"command": "give", "text": "Find exit"})
     state = wait_until(run, lambda state: state["tasks"] and state["status"] == "idle")
     assert state["tasks"] == [{"id": 1, "text": "Find exit", "state": "done", "reason": "",
-                               "blocker": None, "origin": "given", "attempts": 1}]
+                               "origin": "given", "attempts": 1}]
     assert state["notice"] == "No task to play: give or edit a task to go on."
     assert state["orchestrator"]["reasoning"] == "Scripted."
     assert [row["source"] for row in state["history"]] == ["actor", "actor"]
@@ -141,8 +141,7 @@ def test_the_operator_removes_a_task_and_a_bad_change_leaves_the_list(start_run)
     state = wait_until(run, lambda state: state["notice"])
     assert state["notice"] == "Task list unchanged: task 'find exit.' is already in the list"
     run.control({"command": "remove", "id": 1, "list": 0})
-    state = wait_until(run, lambda state: state["tasks"][0]["state"] == "abandoned")
-    assert state["tasks"][0]["reason"] == "removed by the operator"
+    assert wait_until(run, lambda state: not state["tasks"])["tasks"] == []
 
 
 def test_loading_a_state_interrupts_the_attempt_and_starts_a_fresh_list(start_run):
@@ -317,4 +316,4 @@ def test_a_task_changed_while_the_orchestrator_chose_it_is_not_played(start_run)
     run.control({"command": "remove", "id": 1, "list": 0})
     gate.set()
     state = wait_until(run, lambda state: state["status"] == "idle")
-    assert state["tasks"][0]["state"] == "abandoned" and model.calls == []
+    assert state["tasks"] == [] and model.calls == []

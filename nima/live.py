@@ -166,16 +166,14 @@ class LiveRun:
                     "running": self._mode != "paused", "idle": self._idle,
                     "reset_count": self._reset_count,  # also the number of the task list
                     "tasks": [{"id": task.id, "text": task.text, "state": task.state,
-                               "reason": task.reason, "blocker": task.blocker,
-                               "origin": task.origin, "attempts": len(task.hand_offs)}
+                               "reason": task.reason, "origin": task.origin,
+                               "attempts": len(task.hand_offs)}
                               for task in tasks],
                     "playing": None if playing is None else {"id": playing.id,
                                                               "text": playing.text},
                     "orchestrator": None if choice is None else {
                         "reasoning": choice.reasoning, "guidance": choice.guidance,
-                        "update": None if choice.update is None else {
-                            "kind": type(choice.update).__name__.lower(),
-                            **asdict(choice.update)}},
+                        "set_aside": [asdict(item) for item in choice.set_aside]},
                     "pending": [self._describe(request) for request in self._requests
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,

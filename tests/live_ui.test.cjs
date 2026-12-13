@@ -84,7 +84,7 @@ function state() {
   return {status: 'thinking', running: true, idle: false, game_state: {}, model: 'sample', output: 'sample',
     tasks: [{id: 1, text: 'Explore', state: 'open', reason: '', blocker: null, origin: 'given', attempts: 0}],
     playing: {id: 1, text: 'Explore'}, pending: [],
-    orchestrator: {reasoning: 'Only task 1 is open.', guidance: 'The exit is north.', update: null},
+    orchestrator: {reasoning: 'Only task 1 is open.', guidance: 'The exit is north.', set_aside: []},
     actions: ['A'], notes: ['Found: Exit'], findings: [], reset_count: 0,
     history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'actor',
       reasoning: '<b>Reasoning stays plain text</b>', task: 'Explore', model_ms: 10, tick_before: 20}]};
@@ -256,13 +256,14 @@ test('the tasks tab lists every task and gives, edits and removes them', async (
   const {nodes, context, render} = page();
   const sent = answering(context);
   const tasks = [state().tasks[0],
-    {id: 2, text: 'Buy a berry', state: 'stalled', reason: 'Money is 0.', blocker: 'missing', origin: 'added', attempts: 3}];
+    {id: 2, text: 'Buy a berry', state: 'set_aside', reason: 'Money is 0.', origin: 'added', attempts: 3}];
   render({...state(), tasks});
   const rows = nodes['task-list'].children;
   assert.equal(rows.length, 2);
   assert.equal(rows[0].className, 'task-row playing');
   assert.equal(rows[1].children[1].textContent,
-    'added by the orchestrator · 3 attempts · something missing · Money is 0.');
+    'added by the orchestrator · 3 attempts · Money is 0.');
+  assert.equal(rows[1].children[0].children[2].textContent, 'set aside');
   assert.equal(nodes['tasks-count'].textContent, '1');
 
   nodes['new-task'].value = 'Talk to Granbull';
@@ -288,11 +289,11 @@ test('the tasks tab lists every task and gives, edits and removes them', async (
 test('the tasks tab shows waiting changes and the orchestrator\'s last choice', () => {
   const {nodes, render} = page();
   render({...state(), pending: ['edit task 1: Leave (after its attempt)'],
-    orchestrator: {reasoning: 'Money is 0.', guidance: '', update: {kind: 'stall', task: 1,
-      reason: 'No money.', cites: [], blocker: 'missing'}}});
+    orchestrator: {reasoning: 'Money is 0.', guidance: '',
+      set_aside: [{task: 1, reason: 'No money.'}, {task: 2, reason: 'No lead.'}]}});
   assert.equal(nodes['pending'].hidden, false);
   assert.equal(nodes['pending-list'].children[0].textContent, 'edit task 1: Leave (after its attempt)');
-  assert.equal(nodes['orchestrator'].children[1].textContent, 'Update: stall task 1 (missing): No money.');
+  assert.equal(nodes['orchestrator'].children[1].textContent, 'Set aside: task 1: No money.; task 2: No lead.');
 });
 
 
