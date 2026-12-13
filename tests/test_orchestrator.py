@@ -316,9 +316,10 @@ def explore(*set_aside, blocker="no_lead"):
 
 def test_exploring_adds_a_one_attempt_task_for_the_tasks_set_aside():
     tasks = played(hand_off(1), texts=("Buy a berry",))
-    for nothing_to_find in (explore(), explore(1, blocker="missing")):
-        with pytest.raises(RuleBreak, match='tasks set aside as "no_lead"'):
-            tasks.check(nothing_to_find, entries=())
+    with pytest.raises(RuleBreak, match="task 1 is open: choose it, or set it aside first"):
+        tasks.check(explore(), entries=())
+    with pytest.raises(RuleBreak, match='tasks set aside as "no_lead"'):
+        tasks.check(explore(1, blocker="missing"), entries=())
     id = tasks.apply(explore(1), entries=())
     task = tasks.task(id)
     assert (id, task.origin, task.state) == (2, "explore", "open")
@@ -410,3 +411,28 @@ def test_a_task_set_aside_may_be_named_again_with_a_new_reason():
     tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
     assert (tasks.task(1).state, tasks.task(1).blocker, tasks.task(1).reason) == (
         "set_aside", "no_lead", "No shop seen.")
+
+
+def test_the_schema_offers_explore_only_once_a_task_was_played(monkeypatch):
+    sent = []
+    answering(monkeypatch, answer("task 1"), sent)
+    ChatOrchestrator(SETTINGS).choose(asked(played(), "", (), None))
+    assert "explore" not in sent[0]["response_format"]["json_schema"]["schema"]["properties"][
+        "next"]["enum"]
+
+
+def test_an_open_task_is_chosen_or_set_aside_before_exploring():
+    tasks = each_played()
+    tasks.apply(choice(2, 1), entries=())
+    tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
+    with pytest.raises(RuleBreak, match="task 2 is open"):
+        tasks.check(explore(), entries=())
+    assert tasks.task(tasks.apply(explore(2), entries=())).origin == "explore"
+
+
+def test_the_orchestrator_does_not_add_back_a_task_the_operator_removed():
+    tasks = played(hand_off(1))
+    tasks.remove(2)
+    with pytest.raises(RuleBreak, match="the operator removed the task 'store money'"):
+        tasks.check(Choice("x", (), NewTask("store money"), "", None), entries=())
+    assert tasks.give("Store money").id == 3  # the operator may give it again

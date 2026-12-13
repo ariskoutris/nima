@@ -77,10 +77,10 @@ One term per concept in code, prompts, log fields, flags and docs:
   show the team holds several of, a step or narrower version of a listed task, or what only its own
   knowledge of the game suggests. Its answer format names every task and entry by its label ("task
   3"). Code rejects a choice that sets aside a done task, an exploration or an open task with no
-  attempt since it was opened, chooses a done task, repeats a listed task's text or ends while a
-  task is open. A rejected choice, or an answer cut off or out of format, is asked again once with
-  why, then ends the run as an error. Above `RETRIEVE_ABOVE` shown entries it also retrieves at most
-  `RETRIEVE_MAX` of them for the next task.
+  attempt since it was opened, chooses a done task, repeats a listed task's text or one the operator
+  removed, or ends or explores while a task is open. A rejected choice, or an answer cut off or out
+  of format, is asked again once with why, then ends the run as an error. Above `RETRIEVE_ABOVE`
+  shown entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
 - exploration: a one-attempt task the orchestrator chooses with `explore` while a task is set aside
   for no lead: the actor looks for where those tasks can be carried out, never for money or items,
   and stops as complete once it finds one. After `MAX_IDLE_EXPLORATIONS` in a row with no task

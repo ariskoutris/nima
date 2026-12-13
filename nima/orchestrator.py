@@ -173,6 +173,7 @@ class TaskList:
         self._tasks = [Task(number, text.strip()) for number, text in enumerate(texts, 1)]
         self._next_id = len(self._tasks) + 1
         self._idle_explorations = 0  # in a row, with no reopen, add or operator change since
+        self._removed: set[str] = set()  # texts the operator removed, which aren't added back
 
     def give(self, text: str) -> Task:
         """Add a task the operator gives.
@@ -182,6 +183,7 @@ class TaskList:
         """
         self._check_text(text, None)
         self._idle_explorations = 0
+        self._removed.discard(_same(text))
         return self._add(text, "given")
 
     def edit(self, id: int, text: str) -> Task:
@@ -209,6 +211,7 @@ class TaskList:
         """
         task = self.task(id)
         self._tasks.remove(task)
+        self._removed.add(_same(task.text))
         return task
 
     @property
@@ -254,10 +257,10 @@ class TaskList:
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Raise RuleBreak if the choice breaks a rule: it sets aside only tasks that aren't
         explorations and are set aside already or were played since they were opened; next
-        is a task in the list that isn't an exploration, a new task whose text no task has,
-        an exploration while one is left and a task is set aside as no_lead after the
-        choice, or nothing only when no task is open after it. Above RETRIEVE_ABOVE shown
-        entries it must choose at most RETRIEVE_MAX of them."""
+        is a task in the list that isn't an exploration, a new task whose text no task has
+        and the operator didn't remove, or, only when no task is open after the choice, an
+        exploration while one is left and a task is set aside as no_lead, or nothing. Above
+        RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them."""
         self._check_entries(choice.entries, entries)
         set_aside = {item.task for item in choice.set_aside} - {choice.next}
         for id in set_aside:
@@ -281,6 +284,12 @@ class TaskList:
                     self._check_text(text, None)
                 except ValueError as exc:
                     raise RuleBreak(str(exc)) from exc
+                if _same(text) in self._removed:
+                    raise RuleBreak(f"the operator removed the task {text.strip()!r}")
+            case None | Explore() if (opened := [task.id for task in playable
+                                                 if task.state == "open"
+                                                 and task.id not in set_aside]):
+                raise RuleBreak(f"task {opened[0]} is open: choose it, or set it aside first")
             case Explore() if self.explorations_left <= 0:
                 raise RuleBreak(f"{MAX_IDLE_EXPLORATIONS} explorations in a row found nothing "
                                 "to reopen or add")
@@ -289,9 +298,6 @@ class TaskList:
                     or task.id in no_lead for task in playable):
                 raise RuleBreak('explore looks for where tasks set aside as "no_lead" can be '
                                 "carried out, and none is")
-            case None if (opened := [task.id for task in playable if task.state == "open"
-                                     and task.id not in set_aside]):
-                raise RuleBreak(f"task {opened[0]} is open: choose it, or set it aside first")
 
     def apply(self, choice: Choice, entries: tuple[int, ...]) -> int | None:
         """Apply the choice after checking it and return the id of the task to play next: a
@@ -456,8 +462,7 @@ def _schema(input: OrchestratorInput) -> dict:
     # An exploration needs a task set aside as no_lead, or an open one this answer can set
     # aside so.
     explorable = input.explorations_left > 0 and any(
-        task.state == "open" or task.blocker == "no_lead"
-        for task in playable if task.state != "done")
+        _played(task) or task.blocker == "no_lead" for task in playable)
     choosable += [NEW_LABEL, *([EXPLORE_LABEL] if explorable else [])]
     schema = {"type": "object", "additionalProperties": False,
               "required": ["reasoning", "next", "new", "set_aside", "guidance"],
