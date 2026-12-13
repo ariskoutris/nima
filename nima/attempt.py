@@ -136,18 +136,15 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
 def review_turns(actor: Actor, reviewer: Reviewer, log: RunLog, final: Observation,
                  attempt: int | None) -> Review | ReviewError:
     """Review the actor's turns since its last review, log the result and, on success, keep
-    it as the task's progress, its findings as knowledge entries and its contradictions as
-    retractions of entries, which take effect from the actor's next turn."""
+    it as the task's progress and its findings as knowledge entries, which take effect from
+    the actor's next turn."""
     input = actor.review_input(final)
     result = review(reviewer, input)
     log.record_review(input.task, result, attempt)
     if isinstance(result, Review):
         actor.accept_review(input, result.progress(input.task))
-        run = str(log.directory.resolve())
-        log.record_learned(actor.retract(result.contradicted, run=run, task=input.task,
-                                         attempt=attempt))
-        log.record_learned(actor.learn(result.findings, run=run, task=input.task,
-                                       attempt=attempt))
+        log.record_learned(actor.learn(result.findings, run=str(log.directory.resolve()),
+                                       task=input.task, attempt=attempt))
     return result
 
 

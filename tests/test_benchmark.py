@@ -38,7 +38,6 @@ from nima.benchmark import (
 from nima.chat import ChatSettings
 from nima.knowledge import Entry, to_row
 from nima.ram_state import GameRam, Inventory
-from nima.review import Finding
 from nima.run_log import FORMAT_VERSION
 from nima.session import Checkpoint, GameplaySession, read_ss0, restore
 
@@ -302,8 +301,7 @@ def test_dialogue_reach_and_stop_are_separate(town):
 def test_each_case_reviews_its_turns_after_the_attempt(town):
     game, seeds, output = town
     case = next(case for case in CASES if case.id == "face_npc_talk")
-    reviewer = ScriptedReviewer([Finding("dialogue", "Lombre: 'Hello.'", "", "frames/000001.png",
-                                         None)])
+    reviewer = ScriptedReviewer(["Lombre: 'Hello.'"])
     result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
                       output / "reviewed")
     [input] = reviewer.reviews
@@ -314,9 +312,7 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     assert result["review_error"] is None
     assert result["verdict"] == "complete" and result["verdict_agrees"]
     assert {"event": "review", "error": None, "verdict": "complete",
-            "findings": [{"kind": "dialogue", "text": "Lombre: 'Hello.'", "where": "",
-                          "screenshot": "frames/000001.png", "position": None,
-                                  "repeats": None}]}.items() <= (
+            "findings": ["Lombre: 'Hello.'"]}.items() <= (
         log[-2].items())
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
@@ -644,9 +640,8 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
 def test_each_case_starts_from_the_loaded_entries_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
     case = Case("unreachable", "square", "Find Mew", "impossible")
-    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 1,
-                   "frames/000001.png", None)
-    learned = Finding("other", "Mew isn't in the square.", "", "frames/000001.png", None)
+    loaded = Entry("A opens doors.", "runs/earlier", "Open", 1)
+    learned = "Mew isn't in the square."
     models = []
     for name in ("one", "two"):
         models.append(model := ScriptedModel(stop=lambda: True))
@@ -654,14 +649,13 @@ def test_each_case_starts_from_the_loaded_entries_alone(tmp_path, monkeypatch):
                  {"square": Checkpoint(b"state")}, tmp_path / name, "", (loaded,))
     for model in models:
         knowledge = model.calls[0][1].knowledge
-        assert "A opens doors." in knowledge and learned.text not in knowledge
+        assert "A opens doors." in knowledge and learned not in knowledge
     assert len(rows(tmp_path / "two/knowledge.jsonl")) == 2
 
 
 def test_benchmark_loads_entries_from_an_earlier_run(tmp_path, monkeypatch):
     rom, core, entries = tmp_path / "game.gba", tmp_path / "core", tmp_path / "knowledge.jsonl"
-    entry = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 1, "frames/1.png",
-                  (3, 4))
+    entry = Entry("A opens doors.", "runs/earlier", "Open", 1)
     entries.write_text(json.dumps(to_row(entry)) + "\n")
     for path in (rom, core, *(tmp_path / f"{name}.ss0" for name in benchmark.CHECKPOINT_NAMES)):
         path.write_bytes(b"test")

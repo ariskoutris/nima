@@ -15,7 +15,7 @@ from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
-from nima.knowledge import Knowledge, Learned, read_learned
+from nima.knowledge import Entry, Knowledge, read_learned
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model
 from nima.prompts import INSTRUCTIONS
@@ -264,7 +264,7 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
-             learned: tuple[Learned, ...] = ()) -> dict:
+             learned: tuple[Entry, ...] = ()) -> dict:
     """Play the case as a normal task and grade it across all attempts. The actor starts with
     ``learned`` and learns from the case's reviews only."""
     known = Knowledge(knowledge, learned)
@@ -320,10 +320,10 @@ def _inventory_change(before: RamState, after: RamState) -> dict | None:
 
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
               checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
-              learned: tuple[Learned, ...] = ()) -> list[dict]:
+              learned: tuple[Entry, ...] = ()) -> list[dict]:
     """Play the chain's cases in order in one session, grading each from wherever the
-    case before left the game, until all are played or one ends in an error. Entries,
-    retractions and confirmations learned in a case carry to the cases after it."""
+    case before left the game, until all are played or one ends in an error. Entries learned
+    in a case carry to the cases after it."""
     known = Knowledge(knowledge, learned)
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
@@ -418,9 +418,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
-                             "confirmations "
-                             "the agent starts with")
+                        help="knowledge.jsonl of an earlier run: the entries the agent starts "
+                             "with")
     played = parser.add_mutually_exclusive_group()
     played.add_argument("--case", action="append", choices=[case.id for case in CASES])
     played.add_argument("--chain", choices=[chain.id for chain in CHAINS],

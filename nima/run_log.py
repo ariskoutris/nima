@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Mapping
 
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
-from nima.knowledge import Knowledge, Learned, to_row
+from nima.knowledge import Entry, Knowledge, to_row
 from nima.orchestrator import (
     Choice,
     Explore,
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from nima.model import Model, Reply
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 44  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 45  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -63,7 +63,7 @@ class RunLog:
 
     turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
     saw and answered, linked to its turn row by ``turn``; knowledge.jsonl holds the knowledge
-    entries, retractions and confirmations the run started with, then each one it learned.
+    entries the run started with, then each one it learned.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
@@ -84,12 +84,10 @@ class RunLog:
             data = knowledge.facts.encode("utf-8")
             (output / "knowledge.txt").write_bytes(data)
             snapshot = {"file": "knowledge.txt", "sha256": hashlib.sha256(data).hexdigest()}
-        self.record_learned(knowledge.learned)
+        self.record_learned(knowledge.entries)
         (output / "config.json").write_text(json.dumps({
             "format_version": FORMAT_VERSION, "model": model.name,
-            "knowledge": snapshot, "entries_loaded": len(knowledge.entries),
-            "retractions_loaded": len(knowledge.retractions),
-            "confirmations_loaded": len(knowledge.confirmations), "run": dict(run),
+            "knowledge": snapshot, "entries_loaded": len(knowledge.entries), "run": dict(run),
         }, indent=2) + "\n")
 
     @property
@@ -192,19 +190,18 @@ class RunLog:
                 self._write("review", {"task": task, "attempt": attempt, "error": message,
                                        "summary": None, "verdict": None, "evidence": None,
                                        "findings": None, "shown_turns": None,
-                                       "tool_calls": None, "contradicted": None})
+                                       "tool_calls": None})
             case Review():
                 self._write("review", {"task": task, "attempt": attempt, "error": None,
                                        **dataclasses.asdict(result)})
             case _:
                 raise TypeError(f"not a review: {result!r}")
 
-    def record_learned(self, learned: tuple[Learned, ...]) -> None:
-        """Append entries, retractions and confirmations to knowledge.jsonl, creating it even
-        when there are none."""
+    def record_learned(self, entries: tuple[Entry, ...]) -> None:
+        """Append entries to knowledge.jsonl, creating it even when there are none."""
         with (self._output / "knowledge.jsonl").open("a") as log:
-            for item in learned:
-                log.write(json.dumps(to_row(item)) + "\n")
+            for entry in entries:
+                log.write(json.dumps(to_row(entry)) + "\n")
 
     def _remember(self, row: dict) -> None:
         self._recent_id += 1

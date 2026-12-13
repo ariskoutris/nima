@@ -16,11 +16,9 @@ from nima.knowledge import Entry
 from nima.memory import Progress
 from nima.orchestrator import Choice, Explore, NewTask, SetAside
 from nima.play_tasks import play_tasks, read_tasks
-from nima.review import Contradiction, Finding
 from nima.session import Checkpoint
 
-STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
-                 "frames/000002.png", None)
+STAIRS = "The stairs look like a barred white tile."
 TASKS = ("Find exit", "Talk to Granbull")
 
 
@@ -190,8 +188,7 @@ def test_the_report_lists_each_task_and_its_attempts(tmp_path):
 
 
 def test_a_run_starts_with_loaded_entries_and_carries_what_it_learns(tmp_path):
-    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 3,
-                   "frames/000009.png", None)
+    loaded = Entry("A opens doors.", "runs/earlier", "Open", 3)
     model = ScriptedModel(stop=votes(True, True))
     orchestrator = ScriptedOrchestrator()
     result = run(tmp_path, model, ScriptedReviewer([STAIRS]), orchestrator,
@@ -199,37 +196,13 @@ def test_a_run_starts_with_loaded_entries_and_carries_what_it_learns(tmp_path):
     assert [task.state for task in result.tasks] == ["done", "done"]
     first, second = (context.knowledge for _, context, _ in model.calls)
     assert first.startswith("# Game facts\n\n# Learned in play")
-    assert "- (entry 1) A opens doors." in first and STAIRS.text not in first
-    assert STAIRS.text in second
+    assert "- (entry 1) A opens doors." in first and STAIRS not in first
+    assert STAIRS in second
     assert [input.entries for input in orchestrator.inputs] == [(1,), (1, 2), (1, 2)]
     assert [row["run"] for row in rows(tmp_path / "run/knowledge.jsonl")] == [
         "runs/earlier", str((tmp_path / "run").resolve())]
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["entries_loaded"] == 1 and config["run"]["kind"] == "task_list"
-
-
-def test_a_contradicted_entry_leaves_the_next_attempt_and_is_logged_retracted(tmp_path):
-    loaded = Entry("mechanic", "A opens doors.", "", "runs/earlier", "Open", 3,
-                   "frames/000009.png", None)
-    model = ScriptedModel(["A"])
-    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"],
-                                contradicted=[Contradiction(1, "A did nothing at the door.")])
-    run(tmp_path, model, reviewer, tasks=("Find exit",), learned=(loaded,))
-    assert ["A opens doors." in context.knowledge for _, context, _ in model.calls] == [
-        True, True, False, False]
-    first, second = reviewer.reviews
-    assert (first.entries, second.entries) == ((1,), ())
-    assert rows(tmp_path / "run/knowledge.jsonl")[1:] == [
-        {"entry": 1, "evidence": "A did nothing at the door.",
-         "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1}]
-
-
-def test_a_review_contradicting_an_entry_it_was_not_shown_ends_the_run_in_error(tmp_path):
-    reviewer = ScriptedReviewer(verdicts=["incomplete"],
-                                contradicted=[Contradiction(2, "Not shown.")])
-    result = run(tmp_path, ScriptedModel(["A"]), reviewer, tasks=("Find exit",), limit=1)
-    assert result.ended == "error" and "contradicted entries not shown" in result.error
-    assert rows(tmp_path / "run/knowledge.jsonl") == []
 
 
 def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(tmp_path):
@@ -260,8 +233,7 @@ def test_a_new_task_is_played_and_written_to_the_task_list(tmp_path):
 
 
 def test_the_actor_and_its_review_read_only_the_entries_chosen_for_the_task(tmp_path):
-    learned = tuple(Entry("other", f"Fact {number}.", "", "runs/earlier", "Old", 1,
-                          "frames/000001.png", None) for number in range(1, 33))
+    learned = tuple(Entry(f"Fact {number}.", "runs/earlier", "Old", 1) for number in range(1, 33))
     model = ScriptedModel(stop=votes(True))
     reviewer = ScriptedReviewer(verdicts=["complete"])
     orchestrator = ScriptedOrchestrator([Choice("Go.", (), 1, "", (2, 7))])
@@ -270,13 +242,12 @@ def test_the_actor_and_its_review_read_only_the_entries_chosen_for_the_task(tmp_
     knowledge = model.calls[0][1].knowledge
     assert "- (entry 2) Fact 2." in knowledge and "- (entry 7) Fact 7." in knowledge
     assert "Fact 3." not in knowledge
-    assert len(reviewer.reviews[0].entries) == 32  # the review reads every entry
+    assert "Fact 3." in reviewer.reviews[0].knowledge  # the review reads every entry
     assert len(orchestrator.inputs[0].entries) == 32
 
 
 def test_an_entry_a_task_learned_stays_with_its_next_attempts_whatever_is_chosen(tmp_path):
-    learned = tuple(Entry("other", f"Fact {number}.", "", "runs/earlier", "Old", 1,
-                          "frames/000001.png", None) for number in range(1, 32))
+    learned = tuple(Entry(f"Fact {number}.", "runs/earlier", "Old", 1) for number in range(1, 32))
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
     orchestrator = ScriptedOrchestrator([Choice("Go.", (), 1, "", (2,)),
@@ -284,7 +255,7 @@ def test_an_entry_a_task_learned_stays_with_its_next_attempts_whatever_is_chosen
     play_tasks(Game(), ("Find exit",), model, reviewer, orchestrator, Checkpoint(b"state"),
                tmp_path / "run", limit=1, learned=learned)
     assert "- (entry 32)" not in model.calls[0][1].knowledge
-    assert f"- (entry 32) in dungeons: {STAIRS.text}" in model.calls[1][1].knowledge
+    assert f"- (entry 32) {STAIRS}" in model.calls[1][1].knowledge
     assert "Fact 3." not in model.calls[1][1].knowledge
 
 

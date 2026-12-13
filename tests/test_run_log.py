@@ -9,7 +9,7 @@ from fakes import ScriptedModel, rows, start, votes
 from nima.actions import Press
 from nima.actor import Actor
 from nima.knowledge import Knowledge
-from nima.review import Finding, Review, ReviewError
+from nima.review import Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
 from nima.tools import ToolCall
 
@@ -33,8 +33,7 @@ def test_config_snapshots_knowledge(tmp_path):
     RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, Knowledge("Use the map."))
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
-                      "run": {"kind": "test"}, "entries_loaded": 0, "retractions_loaded": 0,
-                      "confirmations_loaded": 0,
+                      "run": {"kind": "test"}, "entries_loaded": 0,
                       "knowledge": {"file": "knowledge.txt",
                                     "sha256": hashlib.sha256(b"Use the map.").hexdigest()}}
     assert (tmp_path / "knowledge.txt").read_text() == "Use the map."
@@ -170,18 +169,13 @@ def test_a_review_row_needs_a_review_or_its_error(tmp_path):
 
 def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
-    finding = Finding("location", "The door is north.", "around the hall", "frames/000003.png",
-                      (16, 32))
     log.record_review("Find exit", Review("Left the room.", "complete", "Turn 3 shows the door.",
-                                          (finding,), (1, 3)), 7)
+                                          ("The door is north of the hall.",), (1, 3)), 7)
     log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 8)
     reviewed, failed = turns(tmp_path)
     assert {"summary": "Left the room.", "verdict": "complete", "shown_turns": [1, 3],
             "error": None, "attempt": 7}.items() <= reviewed.items()
-    assert reviewed["findings"] == [{"kind": "location", "text": "The door is north.",
-                                     "where": "around the hall",
-                                     "screenshot": "frames/000003.png", "position": [16, 32],
-                                     "repeats": None}]
+    assert reviewed["findings"] == ["The door is north of the hall."]
     assert {"error": "TimeoutError: timed out", "shown_turns": None,
             "findings": None, "attempt": 8}.items() <= failed.items()
 

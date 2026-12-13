@@ -20,8 +20,6 @@ from nima.review import (
     REVIEW_INSTRUCTIONS,
     REVIEW_MAX_TOKENS,
     ChatReviewer,
-    Contradiction,
-    Finding,
     Review,
     ReviewError,
     review,
@@ -34,9 +32,7 @@ STATE = GameState((100, 100), None, "down", characters=(
 FINAL = Observation(FRAME, "frames/000009.png", GameState((100, 100), None, "down"))
 PRESS_A = Press("A")
 ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
-          "verdict": "complete", "contradicted": [],
-          "findings": [{"kind": "dialogue", "turn": 1, "where": " around the pond ",
-                        "text": " Lombre: 'Hello\n there.' ", "repeats": "new"}]}
+          "verdict": "complete", "findings": [" Lombre by the pond: 'Hello\n there.' ", " "]}
 
 
 def turn(reasoning="Lombre is below.", action=PRESS_A, frame=FRAME) -> Turn:
@@ -46,9 +42,9 @@ def turn(reasoning="Lombre is below.", action=PRESS_A, frame=FRAME) -> Turn:
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
                  previous_task: Progress | None = None, knowledge: str = "",
-                 entries: tuple[int, ...] = (), guidance: str = "") -> ReviewInput:
+                 guidance: str = "") -> ReviewInput:
     return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL,
-                       knowledge, entries, guidance)
+                       knowledge, guidance)
 
 
 def frame(number: int) -> Frame:
@@ -110,8 +106,7 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
              turn("Done.", Stop("complete"), frame=frame(5))]
     result = ChatReviewer(SETTINGS).review(review_input(turns))
     assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
-                            (Finding("dialogue", "Lombre: 'Hello there.'", "around the pond",
-                                     "frames/000001.png", (100, 100)),), (1, 5))
+                            ("Lombre by the pond: 'Hello there.'",), (1, 5))
     [payload] = sent
     assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
     [tool] = payload["tools"]
@@ -120,7 +115,8 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     assert tool["function"]["parameters"]["properties"]["turns"]["items"]["maximum"] == 5
     assert payload["max_tokens"] == REVIEW_MAX_TOKENS
     schema = payload["response_format"]["json_schema"]["schema"]
-    assert schema["required"] == ["summary", "evidence", "verdict", "contradicted", "findings"]
+    assert schema["required"] == ["summary", "evidence", "verdict", "findings"]
+    assert schema["properties"]["findings"]["items"] == {"type": "string"}
     content = payload["messages"][1]["content"]
     headings = [part["text"].split("\n")[0] for part in content if part["type"] == "text"
                 and part["text"].startswith("#")]
@@ -202,55 +198,6 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
     ]
 
 
-def test_a_finding_takes_the_screen_of_the_turn_it_cites(monkeypatch):
-    findings = [{"kind": "other", "turn": 2, "where": "", "text": "A sign.", "repeats": "new"},
-                {"kind": "other", "turn": 0, "where": "", "text": "A menu.", "repeats": "new"}]
-    answering(monkeypatch, ANSWER | {"findings": findings})
-    second = Turn(Observation(FRAME, "frames/000002.png", GameState((120, 80), None, "up")),
-                  Context("Talk to Lombre", "", (), STATE), PRESS_A, "On.", None)
-    result = ChatReviewer(SETTINGS).review(review_input([turn(), second]))
-    assert [(finding.screenshot, finding.position) for finding in result.findings] == [
-        ("frames/000002.png", (120, 80)), (FINAL.screenshot, (100, 100))]
-
-
-def test_the_review_names_the_shown_entries_its_turns_contradict(monkeypatch):
-    contradicted = [{"entry": "entry 3", "evidence": " The turn shows a wall.\n "}]
-    answering(monkeypatch, ANSWER | {"contradicted": contradicted})
-    result = ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
-    assert result.contradicted == (Contradiction(3, "The turn shows a wall."),)
-
-
-def test_the_schema_offers_only_the_shown_entries(monkeypatch):
-    sent = answering(monkeypatch, ANSWER)
-    ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
-    ChatReviewer(SETTINGS).review(review_input([turn()]))
-    shown, none = (payload["response_format"]["json_schema"]["schema"]["properties"]
-                   ["contradicted"] for payload in sent)
-    assert shown["items"]["properties"]["entry"]["enum"] == ["entry 1", "entry 3"]
-    assert none["maxItems"] == 0
-    repeats = [payload["response_format"]["json_schema"]["schema"]["properties"]["findings"]
-               ["items"]["properties"]["repeats"]["enum"] for payload in sent]
-    assert repeats == [["new", "game facts", "entry 1", "entry 3"], ["new", "game facts"]]
-
-
-@pytest.mark.parametrize("item", [{"entry": "entry 2", "evidence": "x"},
-                                  {"entry": "entry 1", "evidence": " "},
-                                  {"entry": "1", "evidence": "x"}, {"entry": 1, "evidence": "x"},
-                                  {"entry": "entry 1"}])
-def test_a_contradiction_naming_no_shown_entry_is_refused(monkeypatch, item):
-    answering(monkeypatch, ANSWER | {"contradicted": [item]})
-    with pytest.raises(ValueError, match="invalid contradiction"):
-        ChatReviewer(SETTINGS).review(review_input([turn()], entries=(1, 3)))
-
-
-@pytest.mark.parametrize("cited", [3, -1, "1"])
-def test_a_finding_citing_no_turn_is_refused(monkeypatch, cited):
-    findings = [{"kind": "other", "turn": cited, "where": "", "text": "A sign."}]
-    answering(monkeypatch, ANSWER | {"findings": findings})
-    with pytest.raises(ValueError, match="invalid finding"):
-        ChatReviewer(SETTINGS).review(review_input([turn(), turn()]))
-
-
 def test_the_previous_task_comes_after_the_task(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
     previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
@@ -271,9 +218,8 @@ def test_no_turns_raise_without_a_request(monkeypatch):
     {"verdict": "done"},
     {"summary": " "},
     {"evidence": None},
-    {"findings": [{"kind": "rumour", "text": "Lombre likes rain."}]},
-    {"findings": [{"kind": "dialogue", "text": " "}]},
-    {"findings": [{"kind": "dialogue"}]},
+    {"findings": [{"text": "Lombre likes rain."}]},
+    {"findings": [1]},
     {"findings": "Lombre: 'Hello.'"},
     {"facts": []},
 ])
@@ -391,10 +337,3 @@ def test_the_review_reads_which_actions_were_not_sent(monkeypatch):
     texts = [part.get("text") or "" for part in sent[0]["messages"][1]["content"]]
     assert any("Action: A (not sent: the screen changed before it arrived)" in text
                for text in texts)
-
-
-def test_a_finding_that_repeats_an_entry_not_shown_is_a_review_error(monkeypatch):
-    finding = {"kind": "other", "turn": 1, "where": "", "text": "A sign.", "repeats": "entry 2"}
-    answering(monkeypatch, ANSWER | {"findings": [finding]})
-    result = review(ChatReviewer(SETTINGS), review_input([turn()], entries=(1,)))
-    assert isinstance(result, ReviewError) and "repeated entries not shown" in result.message

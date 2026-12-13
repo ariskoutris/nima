@@ -22,13 +22,13 @@ from nima.actions import GAME_ACTIONS, GameAction
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Attempt, Ending, HandOff, Interrupted
 from nima.chat import read_settings
-from nima.knowledge import Knowledge, Learned, read_learned
+from nima.knowledge import Entry, Knowledge, read_learned
 from nima.memory import ReviewInput
 from nima.model import ChatModel, Model
 from nima.orchestrator import ChatOrchestrator, Orchestrator, OrchestratorError, TaskList
 from nima.play_tasks import RunResult, TaskRun, report
 from nima.ram_state import check_rom
-from nima.review import ChatReviewer, Finding, Review, Reviewer, ReviewError
+from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -116,7 +116,7 @@ class LiveRun:
     def __init__(self, rom: Path, core: Path, state: Path, output: Path, model: Model,
                  reviewer: Reviewer, orchestrator: Orchestrator, hold_ticks: int,
                  release_ticks: int, knowledge: str = "",
-                 learned: tuple[Learned, ...] = ()) -> None:
+                 learned: tuple[Entry, ...] = ()) -> None:
         if output.exists():
             raise FileExistsError(f"session output already exists: {output}")
         self.output = output
@@ -138,7 +138,7 @@ class LiveRun:
         self._tasks: TaskRun | None = None
         self._played = 0  # attempts of the current list
         self._playing: int | None = None  # the task whose attempt is in progress
-        self._findings: list[Finding] = []  # from the last review
+        self._findings: list[str] = []  # from the last review
         self._published_memory = Published([])
         self._condition = threading.Condition()
         self._mode = "paused"  # paused | running | one_turn
@@ -177,7 +177,7 @@ class LiveRun:
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
                     "history": self._published_memory.history,
-                    "findings": [asdict(finding) for finding in self._findings],
+                    "findings": list(self._findings),
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
 
@@ -620,9 +620,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
-                             "confirmations "
-                             "the agent starts with")
+                        help="knowledge.jsonl of an earlier run: the entries the agent starts "
+                             "with")
     parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)
     parser.add_argument("--release-ticks", type=int, default=RELEASE_TICKS)

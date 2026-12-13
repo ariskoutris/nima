@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol, get_args
+from typing import TYPE_CHECKING, Protocol, get_args
 
 from nima.actions import name
 from nima.chat import ChatSettings, api_key, image
@@ -23,11 +23,6 @@ REVIEW_MAX_TOKENS = 8192
 # several calls in one response.
 MAX_SCREENSHOTS_PER_CALL = 10
 MAX_SCREENSHOTS_PER_REVIEW = 30
-FindingKind = Literal["dialogue", "location", "mechanic", "other"]
-# A finding's repeats besides "entry N": a new fact, or one the game facts already state. Every
-# entry is named by a label as the knowledge shows it, so the answer has no mixed types.
-NEW, FACTS = "new", "game facts"
-FINDING_KINDS: tuple[str, ...] = get_args(FindingKind)
 VERDICTS: tuple[str, ...] = get_args(Verdict)
 # Key order makes the model summarise and cite evidence before it gives the verdict.
 REVIEW_SCHEMA = {
@@ -36,95 +31,36 @@ REVIEW_SCHEMA = {
         "summary": {"type": "string"},
         "evidence": {"type": "string"},
         "verdict": {"type": "string", "enum": list(VERDICTS)},
-        "contradicted": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"entry": {"type": "string"}, "evidence": {"type": "string"}},
-            "required": ["entry", "evidence"],
-            "additionalProperties": False}},
-        "findings": {"type": "array", "items": {
-            "type": "object",
-            # Key order makes the model name the turn and the place before the fact.
-            # repeats comes after the text, so the model compares the fact it wrote.
-            "properties": {"kind": {"type": "string", "enum": list(FINDING_KINDS)},
-                           "turn": {"type": "integer"},
-                           "where": {"type": "string"},
-                           "text": {"type": "string"},
-                           "repeats": {"type": "string", "enum": [NEW, FACTS]}},
-            "required": ["kind", "turn", "where", "text", "repeats"],
-            "additionalProperties": False}}},
-    "required": ["summary", "evidence", "verdict", "contradicted", "findings"],
+        "findings": {"type": "array", "items": {"type": "string"}}},
+    "required": ["summary", "evidence", "verdict", "findings"],
     "additionalProperties": False,
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
 REVIEW_INSTRUCTIONS = """\
-You review a player's turns on a task in a video game. You get the task, the previous task with \
-its last review when there is one, game knowledge when there is any, guidance the player was \
-given when there was any (a claim to check, not evidence), the task's progress when there is \
-one, and every turn since as text: the game state read from the game (the names and \
-positions of the characters on screen are exact), the player's reasoning and its action. \
-Screenshots come with the first and last turns, and the final screen shows the game after the \
-last action. Before answering, call screenshots for the other turns whose screens you need to \
-verify a claim. The final screen is already provided. Use the game knowledge to interpret the \
-screens. The player's reasoning can point to evidence to check. Your summary and evidence \
-become the task's progress. Keep prior claims supported by their recorded evidence and revise \
-them when new observations conflict. Treat any other claim as unconfirmed. Use screenshots and \
-game state to \
-support new claims, including what the player found and where. The player's conclusions and its \
-claim that the task is done are not evidence. Describe the evidence in words without turn numbers. \
-Then answer with a JSON object of these fields:
+You review a player's turns on a task in a video game. You get the task; the previous task \
+with its last review, when there is one; the game knowledge; guidance the player was given (a \
+claim to check, not evidence); the task's progress so far, when there is one; and every turn \
+since: the game state read from the game (the names and positions of the characters on screen \
+are exact), the player's reasoning and its action. Screenshots come with the first and last \
+turns, and the final screen shows the game after the last action; call screenshots for the \
+other turns whose screens you need to check a claim. The player's reasoning and its claim that \
+the task is done are not evidence: judge from the screens and the game state. Describe \
+evidence in words, without turn numbers.
+
 - summary: what the player has done on the whole task, where it ended and, if the task isn't \
-done, what stands in the way.
-- evidence: for each part of the task, whether it is done and what on screen or in the game state \
-shows it, or that nothing shows it. Keep the parts as the progress names them.
+done, what stands in the way. Your summary and evidence become the task's progress: keep \
+earlier claims their evidence supports, and revise them when new observations conflict.
+- evidence: for each part of the task, whether it is done and what on screen or in the game \
+state shows it, or that nothing shows it. Keep the parts as the progress names them.
 - verdict: "complete" only when the evidence shows every part of the task done, otherwise \
 "incomplete".
-- contradicted: the game knowledge's learned entries, each as "entry N", that a screen or the game \
-state in these turns shows to be wrong, each with what shows it; [] when none. An entry is wrong \
-only when something shown contradicts it, not when the turns merely don't confirm it, and not \
-because it holds only for another place.
-- findings: facts about the game that a later player could use on another visit, each standing \
-alone: what things look like and what they are, how the game responds to an action, what \
-characters say, and where fixed places and characters are. Leave out what holds only for this \
-visit, such as the layout of the area, tiles and positions, where items or exits were, or which \
-moves were blocked; the summary and evidence keep those. Leave out what the game facts already \
-say. When these turns show a learned entry again, give it as a finding with repeats: that entry \
-as "entry N", even when you word it differently or the details differ; repeats is "game facts" \
-for a finding the Game facts section already states, and "new" for a new fact. dialogue: who said \
-what, as quoted, one finding per conversation with its boxes in order; location: where a named \
-character or place is, relative to named landmarks; mechanic: how the game responded to an \
-action, only when the turns show it clearly; other: anything else, such as what something looks \
-like, menu choices or prices. Name characters only as the game state names them. Leave out the \
-player's progress, plans and guesses. Findings come only from the turns and the final screen \
-given here, not from the progress or the previous task. Each finding also gives turn: the number \
-of the first turn whose screen or game state shows it (a turn's screen is the one before its \
-action, so what an action brings up shows on the next turn), 0 for the final screen only when the \
-final screen itself shows it; and where: the most specific place you are sure the finding applies \
-to, made as general as it needs to be to stay true ("around the harbour town", "north of the \
-harbour town"), or "" when you have no place in mind."""
-
-
-@dataclass(frozen=True)
-class Finding:
-    """A fact about the game, written to stand alone, with where it applies as far as the review
-    is sure and the screen that shows it."""
-
-    kind: FindingKind
-    text: str
-    where: str  # "" when the review has no place in mind
-    # The screenshot of the turn that shows it, or of the final screen. A turn's screenshot finds
-    # its row in the run log, which names the task, attempt and turn.
-    screenshot: str
-    position: tuple[int, int] | None  # the player's, on that screen
-    # The shown entry it restates, "facts" when the game facts already say it, None when new.
-    repeats: int | Literal["facts"] | None = None
-
-
-@dataclass(frozen=True)
-class Contradiction:
-    """A learned entry, by its number, that the turns show to be wrong, and what shows it."""
-
-    entry: int
-    evidence: str
+- findings: facts about the game a later player could use on another visit, each one \
+sentence that stands alone: what characters say (quoted), where fixed places and characters \
+are (relative to named landmarks), how the game responds to an action, what menus offer and \
+what things cost. Only what these turns and the final screen show. Leave out what holds only \
+for this visit, such as a dungeon floor's layout, positions, tiles and which moves were \
+blocked; leave out what the knowledge already says, and the player's plans and guesses. Name \
+characters only as the game state names them. [] when there is nothing new."""
 
 
 @dataclass(frozen=True)
@@ -135,12 +71,11 @@ class Review:
     summary: str
     verdict: Verdict
     evidence: str
-    findings: tuple[Finding, ...]
+    findings: tuple[str, ...]  # facts about the game, each standing alone
     # The turns whose screenshots the review saw, numbered from 1; it always sees the final
     # screen.
     shown_turns: tuple[int, ...]
     tool_calls: tuple[ToolCall, ...] = ()  # rejected ones included
-    contradicted: tuple[Contradiction, ...] = ()
 
     def progress(self, task: str) -> Progress:
         return Progress(task, self.verdict, self.summary, self.evidence)
@@ -169,18 +104,9 @@ class Reviewer(Protocol):
 
 
 def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
-    """Review the turns since the task's progress, converting a failure, or a contradiction of
-    an entry the review wasn't shown, into a ReviewError."""
+    """Review the turns since the task's progress, converting a failure into a ReviewError."""
     try:
-        result = reviewer.review(input)
-        unknown = [item.entry for item in result.contradicted if item.entry not in input.entries]
-        if unknown:
-            raise ValueError(f"contradicted entries not shown to the review: {unknown}")
-        unknown = [finding.repeats for finding in result.findings
-                   if isinstance(finding.repeats, int) and finding.repeats not in input.entries]
-        if unknown:
-            raise ValueError(f"repeated entries not shown to the review: {unknown}")
-        return result
+        return reviewer.review(input)
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
 
@@ -271,8 +197,7 @@ class ChatReviewer:
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
         asked = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
-                    _content(input, key_turns), _schema(input.entries), tools,
-                    self.last_responses)
+                    _content(input, key_turns), REVIEW_SCHEMA, tools, self.last_responses)
         answer = asked.answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
@@ -280,74 +205,19 @@ class ChatReviewer:
         summary, evidence = (_text(answer[key], key, model) for key in ("summary", "evidence"))
         if answer["verdict"] not in VERDICTS:
             raise ValueError(f"{model} returned an invalid verdict: {answer['verdict']!r}")
-        if not isinstance(answer["findings"], list):
-            raise ValueError(f"{model} returned invalid findings: {answer['findings']!r}")
-        findings = tuple(_finding(item, turns, input.final, model) for item in answer["findings"])
-        if not isinstance(answer["contradicted"], list):
-            raise ValueError(f"{model} returned invalid contradictions: "
-                             f"{answer['contradicted']!r}")
-        contradicted = tuple(_contradiction(item, input.entries, model)
-                             for item in answer["contradicted"])
-        return Review(summary, answer["verdict"], evidence, findings, screenshots.shown,
-                      asked.calls, contradicted)
+        findings = answer["findings"]
+        if not isinstance(findings, list) or not all(
+                isinstance(finding, str) for finding in findings):
+            raise ValueError(f"{model} returned invalid findings: {findings!r}")
+        return Review(summary, answer["verdict"], evidence,
+                      tuple(one_line(finding) for finding in findings if finding.strip()),
+                      screenshots.shown, asked.calls)
 
 
 def _text(value: object, field: str, model: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{model} returned an invalid {field}: {value!r}")
     return value.strip()
-
-
-def _schema(entries: tuple[int, ...]) -> dict:
-    """REVIEW_SCHEMA with contradictions and repeats limited to the entries the review is
-    shown."""
-    contradicted = REVIEW_SCHEMA["properties"]["contradicted"]
-    findings = REVIEW_SCHEMA["properties"]["findings"]
-    labels = [f"entry {number}" for number in entries]
-    if entries:
-        item = contradicted["items"]
-        properties = item["properties"] | {"entry": {"type": "string", "enum": labels}}
-        contradicted = contradicted | {"items": item | {"properties": properties}}
-        item = findings["items"]
-        repeats = {"type": "string", "enum": [NEW, FACTS, *labels]}
-        findings = findings | {"items": item | {
-            "properties": item["properties"] | {"repeats": repeats}}}
-    else:
-        contradicted = contradicted | {"maxItems": 0}
-    properties = REVIEW_SCHEMA["properties"] | {"contradicted": contradicted,
-                                                "findings": findings}
-    return REVIEW_SCHEMA | {"properties": properties}
-
-
-def _contradiction(item: object, entries: tuple[int, ...], model: str) -> Contradiction:
-    """A contradiction from the answer, naming one of the entries the review was shown."""
-    if (not isinstance(item, dict) or item.keys() != {"entry", "evidence"}
-            or (entry := _entry(item["entry"])) not in entries
-            or not isinstance(item["evidence"], str) or not item["evidence"].strip()):
-        raise ValueError(f"{model} returned an invalid contradiction: {item!r}")
-    return Contradiction(entry, one_line(item["evidence"]))
-
-
-def _entry(label: object) -> int | None:
-    """The number of an "entry N" label, None for anything else."""
-    prefix, _, number = label.partition(" ") if isinstance(label, str) else ("", "", "")
-    return int(number) if prefix == "entry" and number.isdigit() else None
-
-
-def _finding(item: object, turns: Sequence[Turn], final: Observation, model: str) -> Finding:
-    """A finding from the answer, with the screen of the turn it cites; turn 0 is the final
-    screen."""
-    if (not isinstance(item, dict)
-            or item.keys() != {"kind", "turn", "where", "text", "repeats"}
-            or not (item["repeats"] in (NEW, FACTS) or _entry(item["repeats"]) is not None)
-            or item["kind"] not in FINDING_KINDS or not isinstance(item["text"], str)
-            or not item["text"].strip() or not isinstance(item["where"], str)
-            or type(item["turn"]) is not int or not 0 <= item["turn"] <= len(turns)):
-        raise ValueError(f"{model} returned an invalid finding: {item!r}")
-    shown = turns[item["turn"] - 1].observation if item["turn"] else final
-    return Finding(item["kind"], one_line(item["text"]), one_line(item["where"]),
-                   shown.screenshot, shown.game_state.position,
-                   {NEW: None, FACTS: "facts"}.get(item["repeats"], _entry(item["repeats"])))
 
 
 def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:

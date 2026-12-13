@@ -94,7 +94,6 @@
     .task-memory-body h3 { margin: 24px 0 10px; color: var(--accent); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
     .task-memory-body ul { margin: 0; padding: 0; list-style: none; }
     .task-memory-body li { padding: 14px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; line-height: 1.8; overflow-wrap: anywhere; }
-    .entry-label { color: var(--accent); }
     .current-task { margin: 0; padding: 10px 12px; border: 1px solid #71829c; background: #101827; font-size: .85rem; overflow-wrap: anywhere; }
     .current-task.empty { color: var(--muted); }
     .guidance { margin: 8px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); color: var(--muted); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -515,8 +514,7 @@
       shownFindings = key;
       $('findings-count').textContent = String(findings.length);
       $('findings').replaceChildren(findings.length
-        ? list(findings, finding => [element('span', `(${finding.kind}) `, 'entry-label'),
-            finding.where ? `${finding.text} [${finding.where}]` : finding.text])
+        ? list(findings, finding => [finding])
         : element('div', 'Facts about the game found in a task\'s turns will appear here when it stops.', 'muted'));
     }
 

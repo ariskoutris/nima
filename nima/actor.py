@@ -10,10 +10,9 @@ from nima.memory import ModelError, ShortTermMemory, Turn
 
 if TYPE_CHECKING:
     from nima.actions import GameAction
-    from nima.knowledge import Confirmation, Entry, Retraction
+    from nima.knowledge import Entry
     from nima.memory import Progress, RecentTurn, ReviewInput
     from nima.model import Model
-    from nima.review import Contradiction, Finding
     from nima.session import Observation, Transition
 
 
@@ -83,8 +82,7 @@ class Actor:
         Raises:
             ValueError: when there are no such turns.
         """
-        knowledge = self._knowledge
-        return self._memory.review_input(final, knowledge.text(), knowledge.shown())
+        return self._memory.review_input(final, self._knowledge.text())
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -94,17 +92,11 @@ class Actor:
         """
         self._memory.accept_review(input, progress)
 
-    def learn(self, findings: tuple[Finding, ...], *, run: str, task: str,
-              attempt: int | None) -> tuple[Entry | Confirmation, ...]:
-        """Keep a review's findings as knowledge entries, or as confirmations of the entries
-        they repeat, which later turns and reviews see, and return what was added."""
+    def learn(self, findings: tuple[str, ...], *, run: str, task: str,
+              attempt: int | None) -> tuple[Entry, ...]:
+        """Keep a review's new findings as knowledge entries, which later turns and reviews
+        see, and return them."""
         return self._knowledge.learn(findings, run=run, task=task, attempt=attempt)
-
-    def retract(self, contradicted: tuple[Contradiction, ...], *, run: str, task: str,
-                attempt: int | None) -> tuple[Retraction, ...]:
-        """Retract the entries a review found wrong, so later turns and reviews no longer see
-        them, and return the new retractions."""
-        return self._knowledge.retract(contradicted, run=run, task=task, attempt=attempt)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action."""

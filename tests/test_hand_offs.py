@@ -11,7 +11,7 @@ from nima.actor import Actor
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
 from nima.memory import Progress, ReviewInput
 from nima.ram_state import DUNGEON_MENU_WINDOWS, DUNGEON_WINDOW_KIND
-from nima.review import Finding, Review, ReviewError
+from nima.review import Review, ReviewError
 from nima.run_log import RunLog
 from nima.session import TICK_SECONDS, GameplaySession
 
@@ -203,15 +203,14 @@ def test_reset_removes_the_previous_task_from_the_next_review_and_context(
     assert [input.previous_task for input in reviewer.reviews] == [None, None]
 
 
-STAIRS = Finding("other", "The stairs look like a barred white tile.", "in dungeons",
-                 "frames/000002.png", None)
+STAIRS = "The stairs look like a barred white tile."
 
 
 def test_a_reviews_findings_reach_the_next_attempt_and_its_review(tmp_path):
     model = ScriptedModel(["A"])
     reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
     play(tmp_path, model, reviewer)
-    learned = "in dungeons: The stairs look like a barred white tile."
+    learned = "(entry 1) The stairs look like a barred white tile."
     assert [learned in context.knowledge for _, context, _ in model.calls] == [
         False, False, True, True]
     first, second = reviewer.reviews
@@ -223,9 +222,8 @@ def test_the_run_logs_each_entry_once_with_the_run_task_and_attempt_that_made_it
     reviewer = ScriptedReviewer([STAIRS], verdicts=["incomplete", "complete"])
     play(tmp_path, ScriptedModel(["A"]), reviewer)
     assert rows(tmp_path / "run/knowledge.jsonl") == [
-        {"kind": "other", "text": STAIRS.text, "where": "in dungeons",
-         "run": str((tmp_path / "run").resolve()), "task": "Find exit", "attempt": 1,
-         "screenshot": "frames/000002.png", "position": None}]
+        {"text": STAIRS, "run": str((tmp_path / "run").resolve()), "task": "Find exit",
+         "attempt": 1}]
 
 
 class SlowModel(ScriptedModel):

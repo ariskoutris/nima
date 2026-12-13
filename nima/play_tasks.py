@@ -17,7 +17,7 @@ from nima import CORE, KNOWLEDGE, ROM, STATE
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, BetweenTurns, HandOff, play_hand_off
 from nima.chat import read_settings
-from nima.knowledge import Knowledge, Learned, read_learned
+from nima.knowledge import Entry, Knowledge, read_learned
 from nima.model import ChatModel
 from nima.orchestrator import (
     ChatOrchestrator,
@@ -127,7 +127,7 @@ class TaskRun:
 def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer: Reviewer,
                orchestrator: Orchestrator, checkpoint: Checkpoint, output: Path,
                knowledge: str = "", limit: int = ATTEMPT_LIMIT, start: str = "",
-               learned: tuple[Learned, ...] = (),
+               learned: tuple[Entry, ...] = (),
                max_run_attempts: int = MAX_RUN_ATTEMPTS) -> RunResult:
     """Play the task list in one session from ``checkpoint`` (see ``TaskRun``). The run ends
     when the orchestrator chooses none, after ``max_run_attempts`` attempts, or at the first
@@ -208,9 +208,8 @@ def main() -> None:
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
     parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries, retractions and "
-                             "confirmations "
-                             "the agent starts with")
+                        help="knowledge.jsonl of an earlier run: the entries the agent starts "
+                             "with")
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     parser.add_argument("--output", type=Path, default=Path("runs/tasks") / timestamp,
                         help="run directory (default: timestamped directory in runs/tasks)")
