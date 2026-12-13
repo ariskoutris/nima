@@ -65,11 +65,12 @@ a task, choose it, and put the step in guidance. Never something only your own k
 the game suggests, and never a way to get something missing, except selling an item the \
 reviews or entries show the team holds several of, when the money is worth more now than the \
 item may be later. "" otherwise.
-- set_aside: the other open tasks that can't progress now, each with its blocker and the \
+- set_aside: the other tasks that can't progress now, each with its blocker and the \
 reason the attempts show: "missing" when something it needs is missing, such as money or an \
-item, saying what; "no_lead" when no attempt found where or how to carry it out. Only a task \
-with an attempt since it was opened, and never the task next chooses. A set-aside task waits \
-until something changes. [] when none.
+item, saying what; "no_lead" when no attempt found where or how to carry it out. An open task \
+only once it has an attempt since it was opened, and never the task next chooses. A set-aside \
+task waits until something changes; naming it again updates its blocker and reason. [] when \
+none.
 - guidance: a few sentences for the actor on the next task, from the reviews and the knowledge \
 entries: where what it needs is, what failed and why, what worked. Not the game facts or the \
 controls, which the actor has, and not guesses. "" when nothing would help.
@@ -251,21 +252,20 @@ class TaskList:
         return self._replace(task)
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
-        """Raise RuleBreak if the choice breaks a rule: it sets aside only open tasks that
-        aren't explorations and were played since they were opened, other than the one next
-        chooses; next is a task in the list that
-        isn't an exploration, a new task whose text no task has, an exploration while one is
-        left and a task is set aside as no_lead after the choice, or nothing only when no task
-        is open after it. Above
+        """Raise RuleBreak if the choice breaks a rule: it sets aside only tasks that aren't
+        explorations and are set aside already or were played since they were opened, other
+        than the one next chooses; next is a task in the list that isn't an exploration, a new
+        task whose text no task has, an exploration while one is left and a task is set aside
+        as no_lead after the choice, or nothing only when no task is open after it. Above
         RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them."""
         self._check_entries(choice.entries, entries)
         set_aside = {item.task for item in choice.set_aside}
         for id in set_aside:
             task = self._lookup(id)
-            if task.state != "open" or task.origin == "explore":
-                raise RuleBreak(f"only an open task that isn't an exploration is set aside, "
-                                f"and task {id} is {self._kind(task)}")
-            if not _played(task):
+            if task.state == "done" or task.origin == "explore":
+                raise RuleBreak(f"an exploration or a done task isn't set aside, and task {id} "
+                                f"is {self._kind(task)}")
+            if task.state == "open" and not _played(task):
                 raise RuleBreak(f"task {id} has no attempt since it was opened, so nothing "
                                 "shows it can't progress")
         if choice.next in set_aside:
@@ -436,11 +436,13 @@ def render(input: OrchestratorInput) -> str:
 
 def _schema(input: OrchestratorInput) -> dict:
     """The answer's shape, narrowed to this task list: every task and entry is named by a
-    string label as the input shows it ("task 3", "entry 5"); set_aside names open tasks
-    played since they were opened, next names a task that isn't done, "new task", "explore"
+    string label as the input shows it ("task 3", "entry 5"); set_aside names tasks set aside
+    or played since they were opened, next names a task that isn't done, "new task", "explore"
     while an exploration is left, or "end"."""
     playable = [task for task in input.tasks if task.origin != "explore"]
-    played = [f"task {task.id}" for task in playable if _played(task)]
+    # A task set aside already may be named again, with its blocker and reason as they stand.
+    played = [f"task {task.id}" for task in playable
+              if _played(task) or task.state == "set_aside"]
     set_aside: dict = ({"type": "object", "additionalProperties": False,
                         "required": ["task", "blocker", "reason"],
                         "properties": {"task": {"type": "string", "enum": played},

@@ -402,3 +402,14 @@ def test_the_schema_offers_explore_only_for_a_task_that_lacks_a_lead(monkeypatch
     ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
     assert sent[0]["response_format"]["json_schema"]["schema"]["properties"]["next"][
         "enum"] == ["task 1", "new task", "end"]
+
+
+def test_a_task_set_aside_may_be_named_again_with_a_new_reason():
+    tasks = each_played()
+    tasks.apply(choice(2, 1), entries=())
+    assert tasks.task(1).state == "set_aside"
+    tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
+    assert (tasks.task(1).state, tasks.task(1).blocker, tasks.task(1).reason) == (
+        "set_aside", "no_lead", "No shop seen.")
+    with pytest.raises(RuleBreak, match="task 1 can't be set aside and played"):
+        tasks.check(choice(1, 1), entries=())
