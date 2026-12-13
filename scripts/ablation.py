@@ -214,7 +214,8 @@ def replay(run_dir: Path, name: str) -> None:
 
     def follow(choice: dict) -> None:
         update, chosen = choice.get("update"), choice["next"]
-        set_aside = tuple(SetAside(update["task"], update["reason"]) for _ in [0]
+        set_aside = tuple(SetAside(update["task"], update.get("blocker") or "no_lead",
+                                   update["reason"]) for _ in [0]
                           if update and update["kind"] in ("stall", "abandon")
                           and tasks.task(update["task"]).state == "open")
         if update and update["kind"] == "add" and chosen not in [t.id for t in tasks.tasks]:
