@@ -71,8 +71,8 @@ def test_the_orchestrator_sees_each_hand_off_and_the_attempt_that_just_ended(tmp
 
 
 def test_a_task_set_aside_is_skipped_and_the_run_ends_when_none_is_open(tmp_path):
-    stall = Choice("No money.", (SetAside(1, "Money is 0."),), 2, "", None)
-    orchestrator = ScriptedOrchestrator([Choice("Start.", (), 1, "", None), stall])
+    aside = Choice("No money.", (SetAside(1, "Money is 0."),), 2, "", None)
+    orchestrator = ScriptedOrchestrator([Choice("Start.", (), 1, "", None), aside])
     result = run(tmp_path, ScriptedModel(stop=votes(True)), ScriptedReviewer(
         verdicts=["incomplete", "complete"]), orchestrator)
     assert [(task.state, task.reason) for task in result.tasks] == [
@@ -266,12 +266,12 @@ def test_a_run_whose_last_allowed_attempt_ends_every_task_says_none_is_open(tmp_
 
 
 def test_an_exploration_finds_a_lead_and_the_task_set_aside_is_reopened(tmp_path):
-    stall = Choice("No shop.", (SetAside(1, "No shop seen."),), Explore(), "", None)
+    aside = Choice("No shop.", (SetAside(1, "No shop seen."),), Explore(), "", None)
     reopen = Choice("Attempt 2 found a buyer.", (), 1, "", None)
     model = ScriptedModel(stop=votes(True))
     result = run(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete",
                                                              "complete"]),
-                 ScriptedOrchestrator([Choice("Go.", (), 1, "", None), stall, reopen]),
+                 ScriptedOrchestrator([Choice("Go.", (), 1, "", None), aside, reopen]),
                  tasks=("Buy a berry",))
     assert [(task.origin, task.state) for task in result.tasks] == [
         ("given", "done"), ("explore", "done")]
