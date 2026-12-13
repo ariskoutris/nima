@@ -45,6 +45,13 @@ def played(*hand_offs, texts=("Buy a berry", "Store money")):
     return tasks
 
 
+def each_played(ended="limit"):
+    """Two open tasks with one attempt each."""
+    tasks = played(hand_off(1, ended))
+    tasks.record(2, hand_off(2, ended), max_attempts=3)
+    return tasks
+
+
 def asked(tasks, knowledge="", entries=(), last=None):
     return OrchestratorInput(tasks.tasks, knowledge, entries, last, tasks.explorations_left)
 
@@ -116,7 +123,7 @@ def test_set_aside_names_open_tasks_and_next_any_task_not_done():
 
 
 def test_a_task_is_not_set_aside_and_chosen_in_one_answer():
-    tasks = played(hand_off(1))
+    tasks = each_played()
     with pytest.raises(RuleBreak, match="task 1 can't be set aside and played"):
         tasks.check(choice(1, 1, 2), entries=())
     assert tasks.apply(choice(1, 2), entries=()) == 1
@@ -134,8 +141,20 @@ def test_choosing_a_task_set_aside_opens_it_with_its_attempts_ahead():
     assert tasks.task(1).state == "open"
 
 
+def test_only_a_task_played_since_it_was_opened_is_set_aside(monkeypatch):
+    tasks = played(hand_off(1))
+    with pytest.raises(RuleBreak, match="task 2 has no attempt since it was opened"):
+        tasks.check(choice(1, 2), entries=())
+    sent = []
+    answering(monkeypatch, answer("task 2"), sent)
+    ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["set_aside"]["items"]["properties"]["task"]["enum"] == ["task 1"]
+    assert schema["required"][:4] == ["reasoning", "next", "new", "set_aside"]
+
+
 def test_no_next_task_is_allowed_only_once_no_task_is_open():
-    tasks = played()
+    tasks = each_played()
     with pytest.raises(RuleBreak, match="task 2 is open: choose it, or set it aside first"):
         tasks.check(choice(None, 1), entries=())
     assert tasks.apply(choice(None, 1, 2), entries=()) is None
@@ -208,7 +227,7 @@ def test_the_chat_orchestrator_reads_a_choice_and_limits_labels_to_the_list(monk
                                           {"task": "task 2", "blocker": "no_lead",
                                            "reason": "No bank."}],
                                   guidance=" West. "), sent)
-    tasks = played(hand_off(1, "stop"))
+    tasks = each_played("stop")
     orchestrator = ChatOrchestrator(SETTINGS)
     assert orchestrator.choose(asked(tasks, "", (), 1)) == Choice(
         "Why.", (SetAside(1, "missing", "Money is 0."), SetAside(2, "no_lead", "No bank.")),

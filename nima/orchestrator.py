@@ -50,17 +50,13 @@ it aside after {MAX_ATTEMPTS} attempts since it was opened. You get the game kno
 task list: each task's state, its attempts and its latest review.
 
 - reasoning: what the attempts show about the open tasks, then your choice.
-- set_aside: open tasks that can't progress now, each with its blocker and the reason the \
-attempts show: "missing" when something it needs is missing, such as money or an item, saying \
-what; "no_lead" when no attempt found where or how to carry it out. A set-aside task waits \
-until something changes. Don't set aside the task next chooses. [] when none.
 - next: the task to play, as "task N". Choose the same task again while its attempts are making \
 progress. Choose a set-aside task only when something learned since it was set aside, in an \
 attempt or a knowledge entry, shows a way forward, and say what in your reasoning. "new task" \
 to add and play the task written in new. "explore" when no task is open and a task is set \
 aside as "no_lead": the actor spends one attempt looking for where it can be carried out. \
-Exploring never finds what is missing. "end" only \
-when no task is open and the answer format doesn't offer "explore".
+Exploring never finds what is missing. "end" only when no task is open and the answer format \
+doesn't offer "explore".
 - new: when next is "new task", one direct command for something the game asks for that no \
 listed task covers: a request a character made or an event the game announced, as the reviews \
 or entries show it. Not a character or place to visit only because an attempt saw it; \
@@ -69,6 +65,11 @@ a task, choose it, and put the step in guidance. Never something only your own k
 the game suggests, and never a way to get something missing, except selling an item the \
 reviews or entries show the team holds several of, when the money is worth more now than the \
 item may be later. "" otherwise.
+- set_aside: the other open tasks that can't progress now, each with its blocker and the \
+reason the attempts show: "missing" when something it needs is missing, such as money or an \
+item, saying what; "no_lead" when no attempt found where or how to carry it out. Only a task \
+with an attempt since it was opened, and never the task next chooses. A set-aside task waits \
+until something changes. [] when none.
 - guidance: a few sentences for the actor on the next task, from the reviews and the knowledge \
 entries: where what it needs is, what failed and why, what worked. Not the game facts or the \
 controls, which the actor has, and not guesses. "" when nothing would help.
@@ -251,7 +252,8 @@ class TaskList:
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Raise RuleBreak if the choice breaks a rule: it sets aside only open tasks that
-        aren't explorations, other than the one next chooses; next is a task in the list that
+        aren't explorations and were played since they were opened, other than the one next
+        chooses; next is a task in the list that
         isn't an exploration, a new task whose text no task has, an exploration while one is
         left and a task is set aside as no_lead after the choice, or nothing only when no task
         is open after it. Above
@@ -263,6 +265,9 @@ class TaskList:
             if task.state != "open" or task.origin == "explore":
                 raise RuleBreak(f"only an open task that isn't an exploration is set aside, "
                                 f"and task {id} is {self._kind(task)}")
+            if not _played(task):
+                raise RuleBreak(f"task {id} has no attempt since it was opened, so nothing "
+                                "shows it can't progress")
         if choice.next in set_aside:
             raise RuleBreak(f"task {choice.next} can't be set aside and played: leave it out "
                             "of set_aside to play it, or choose another next")
@@ -431,18 +436,18 @@ def render(input: OrchestratorInput) -> str:
 
 def _schema(input: OrchestratorInput) -> dict:
     """The answer's shape, narrowed to this task list: every task and entry is named by a
-    string label as the input shows it ("task 3", "entry 5"); set_aside names open tasks, next
-    names a task that isn't done, "new task", "explore" while an exploration is left, or
-    "end"."""
+    string label as the input shows it ("task 3", "entry 5"); set_aside names open tasks
+    played since they were opened, next names a task that isn't done, "new task", "explore"
+    while an exploration is left, or "end"."""
     playable = [task for task in input.tasks if task.origin != "explore"]
-    opened = [f"task {task.id}" for task in playable if task.state == "open"]
+    played = [f"task {task.id}" for task in playable if _played(task)]
     set_aside: dict = ({"type": "object", "additionalProperties": False,
                         "required": ["task", "blocker", "reason"],
-                        "properties": {"task": {"type": "string", "enum": opened},
+                        "properties": {"task": {"type": "string", "enum": played},
                                        "blocker": {"type": "string",
                                                    "enum": list(get_args(Blocker))},
                                        "reason": {"type": "string"}}}
-                       if opened else {"type": "object"})
+                       if played else {"type": "object"})
     choosable = [f"task {task.id}" for task in playable if task.state != "done"]
     # An exploration needs a task set aside as no_lead, or an open one this answer can set
     # aside so.
@@ -451,12 +456,12 @@ def _schema(input: OrchestratorInput) -> dict:
         for task in playable if task.state != "done")
     choosable += [NEW_LABEL, *([EXPLORE_LABEL] if explorable else [])]
     schema = {"type": "object", "additionalProperties": False,
-              "required": ["reasoning", "set_aside", "next", "new", "guidance"],
+              "required": ["reasoning", "next", "new", "set_aside", "guidance"],
               "properties": {"reasoning": {"type": "string"},
-                             "set_aside": {"type": "array", "items": set_aside,
-                                           **({} if opened else {"maxItems": 0})},
                              "next": {"type": "string", "enum": [*choosable, END_LABEL]},
                              "new": {"type": "string"},
+                             "set_aside": {"type": "array", "items": set_aside,
+                                           **({} if played else {"maxItems": 0})},
                              "guidance": {"type": "string", "maxLength": GUIDANCE_LENGTH}}}
     if retrieves(input.entries):
         schema["required"].append("entries")
@@ -493,7 +498,7 @@ def parse(answer: object, model: str, input: OrchestratorInput) -> Choice:
             while next isn't "new task" or the reverse, naming what is wrong first.
     """
     retrieving = retrieves(input.entries)
-    keys = {"reasoning", "set_aside", "next", "new", "guidance"} | (
+    keys = {"reasoning", "next", "new", "set_aside", "guidance"} | (
         {"entries"} if retrieving else set())
     if not isinstance(answer, dict) or answer.keys() != keys:
         raise InvalidAnswer(f"the answer must have the fields {sorted(keys)}; {model} "
@@ -547,6 +552,11 @@ def _number(label: object, kind: str, model: str) -> int:
     if prefix != kind or not number.isdigit():
         raise InvalidAnswer(f"{kind} must be named as \"{kind} N\"; {model} returned {label!r}")
     return int(number)
+
+
+def _played(task: Task) -> bool:
+    """Whether an open task has an attempt since it was opened."""
+    return task.state == "open" and len(task.hand_offs) > task.opened_at
 
 
 def retrieves(entries: tuple[int, ...]) -> bool:

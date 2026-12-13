@@ -75,10 +75,11 @@ One term per concept in code, prompts, log fields, flags and docs:
   way to get a missing resource, except selling an item the reviews show the team holds several of,
   a step or narrower version of a listed task, or what only its own knowledge of the game suggests.
   Its answer format names every task and entry by its label ("task 3"). Code rejects a choice that
-  sets aside a task that isn't open or the task it plays, chooses a done task, repeats a listed
-  task's text or ends while a task is open. A rejected choice, or an answer cut off or out of
-  format, is asked again once with why, then ends the run as an error. Above `RETRIEVE_ABOVE` shown
-  entries it also retrieves at most `RETRIEVE_MAX` of them for the next task.
+  sets aside a task that isn't open, has no attempt since it was opened or is the task it plays,
+  chooses a done task, repeats a listed task's text or ends while a task is open. A rejected choice,
+  or an answer cut off or out of format, is asked again once with why, then ends the run as an
+  error. Above `RETRIEVE_ABOVE` shown entries it also retrieves at most `RETRIEVE_MAX` of them for
+  the next task.
 - exploration: a one-attempt task the orchestrator chooses with `explore` while a task is set aside
   for no lead: the actor looks for where those tasks can be carried out, never for money or items,
   and stops as complete once it finds one. After `MAX_IDLE_EXPLORATIONS` in a row with no task
