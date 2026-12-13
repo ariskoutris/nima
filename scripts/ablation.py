@@ -2,6 +2,7 @@
 
 Run:       uv run python scripts/ablation.py run NAME --repo PATH [--seeds 1 2] [--suites A B C]
 Summarise: uv run python scripts/ablation.py summary NAME [NAME ...]
+Replay:    uv run --env-file .env python scripts/ablation.py replay LIVE_RUN_DIR NAME
 """
 
 from __future__ import annotations
@@ -168,6 +169,122 @@ def summary(names: list[str]) -> None:
                 print(directory.name, json.dumps(task_run(directory, ram, begin), default=str))
 
 
+def replay(run_dir: Path, name: str) -> None:
+    """Ask the current orchestrator at each decision point of an earlier live run: the task
+    list is rebuilt from its log and follows the choices that run made."""
+    sys.path.insert(0, str(ROOT))
+    from nima.attempt import MAX_ATTEMPTS, Attempt, HandOff
+    from nima.chat import read_settings
+    from nima.knowledge import Entry, Knowledge
+    from nima.orchestrator import (
+        RETRIEVE_MAX,
+        ChatOrchestrator,
+        Choice,
+        Explore,
+        NewTask,
+        OrchestratorError,
+        OrchestratorInput,
+        SetAside,
+        TaskList,
+        orchestrate,
+        render,
+        retrieves,
+    )
+    from nima.review import Review
+
+    out = EXPERIMENTS / name
+    out.mkdir(parents=True, exist_ok=True)
+    events = rows(run_dir / "turns.jsonl")
+    learned = [row for row in rows(run_dir / "knowledge.jsonl") if "text" in row]
+    facts = (run_dir / "knowledge.txt").read_text()
+    orchestrator = ChatOrchestrator(read_settings(ROOT / "config.toml"))
+    tasks = TaskList()
+    tasks.give(next(row["task"] for row in events if row["event"] == "attempt_start"))
+    tasks.give("new task")  # the operator gave and removed task 2 before attempt 4
+    tasks.remove(2)
+    attempts: dict[int, dict] = {}
+    playing: int | None = None
+    last: int | None = None
+    asked_for: set = set()
+    old_choice = None
+
+    def knowledge() -> Knowledge:
+        return Knowledge(facts, [Entry(row["text"], row["run"], row["task"], row["attempt"])
+                                 for row in learned if last and row["attempt"] <= last])
+
+    def follow(choice: dict) -> None:
+        update, chosen = choice.get("update"), choice["next"]
+        set_aside = tuple(SetAside(update["task"], update["reason"]) for _ in [0]
+                          if update and update["kind"] in ("stall", "abandon")
+                          and tasks.task(update["task"]).state == "open")
+        if update and update["kind"] == "add" and chosen not in [t.id for t in tasks.tasks]:
+            target = NewTask(update["text"])
+        elif chosen == "explore":
+            target = Explore()
+        else:
+            target = chosen
+        shown = knowledge().shown()
+        entries = (tuple(choice.get("entries") or shown[:RETRIEVE_MAX]) if retrieves(shown)
+                   else None)
+        entries = entries and tuple(n for n in entries if n in shown)[:RETRIEVE_MAX]
+        try:
+            tasks.apply(Choice("old", set_aside, target, "", entries), shown)
+        except Exception as exc:
+            print("could not follow", choice.get("next"), exc, flush=True)
+
+    with (out / "replay.jsonl").open("w") as log:
+        for row in events:
+            match row["event"]:
+                case "orchestrator":
+                    if row["choice"]:
+                        old_choice = row["choice"]
+                    if last in asked_for:
+                        continue
+                    asked_for.add(last)
+                    known = knowledge()
+                    input = OrchestratorInput(tasks.tasks, known.text(), known.shown(), last,
+                                              tasks.explorations_left)
+                    result = orchestrate(orchestrator, tasks, input)
+                    usage = (orchestrator.last_response or {}).get("usage", {})
+                    new = (None if isinstance(result, OrchestratorError) else {
+                        "set_aside": [vars(item) for item in result.set_aside],
+                        "next": (result.next if isinstance(result.next, int | None)
+                                 else type(result.next).__name__),
+                        "new": getattr(result.next, "text", None),
+                        "reopened": isinstance(result.next, int) and tasks.task(
+                            result.next).state == "set_aside",
+                        "reasoning": result.reasoning, "guidance": result.guidance})
+                    log.write(json.dumps({
+                        "last": last, "input_chars": len(render(input)),
+                        "states": {t.id: t.state for t in tasks.tasks},
+                        "error": result.message if isinstance(result, OrchestratorError)
+                        else None, "new": new, "cost": usage.get("cost")}) + "\n")
+                    log.flush()
+                    print(last, "->", new and (new["set_aside"], new["next"], new["new"]),
+                          flush=True)
+                case "attempt_start":
+                    if old_choice is not None:
+                        follow(old_choice)
+                        old_choice = None
+                    open_ids = [t.id for t in tasks.tasks if t.state == "open"]
+                    # an exploration's text differs between versions: it is the newest task
+                    playing = next((t.id for t in tasks.tasks if t.text == row["task"]
+                                    and t.state == "open"), open_ids[-1])
+                    attempts[row["attempt"]] = {"task": row["task"], "reasoning": None}
+                case "stop":
+                    attempts[row["attempt"]]["reasoning"] = row["reasoning"]
+                case "attempt_end":
+                    attempts[row["attempt"]].update(row)
+                case "review" if row["error"] is None and row["attempt"] in attempts:
+                    info = attempts[row["attempt"]]
+                    attempt = Attempt(row["attempt"], info["task"], info["ended"],
+                                      info["outcome"], info["actions"], info["actions"], None,
+                                      0.0, info["reasoning"])
+                    review = Review(row["summary"], row["verdict"], row["evidence"], (), ())
+                    tasks.record(playing, HandOff(attempt, review), MAX_ATTEMPTS)
+                    last = row["attempt"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -179,9 +296,14 @@ def main() -> None:
     play.add_argument("--parallel", type=int, default=10)
     summarise = commands.add_parser("summary")
     summarise.add_argument("names", nargs="+")
+    replaying = commands.add_parser("replay")
+    replaying.add_argument("run_dir", type=Path)
+    replaying.add_argument("name")
     args = parser.parse_args()
     if args.command == "run":
         run(args.name, args.repo.resolve(), args.seeds, args.suites, args.parallel)
+    elif args.command == "replay":
+        replay(args.run_dir, args.name)
     else:
         summary(args.names)
 
