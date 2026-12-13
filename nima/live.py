@@ -165,7 +165,8 @@ class LiveRun:
                     "running": self._mode != "paused", "idle": self._idle,
                     "reset_count": self._reset_count,  # also the number of the task list
                     "tasks": [{"id": task.id, "text": task.text, "state": task.state,
-                               "reason": task.reason, "origin": task.origin,
+                               "blocker": task.blocker, "reason": task.reason,
+                               "origin": task.origin,
                                "attempts": len(task.hand_offs)}
                               for task in tasks],
                     "playing": None if playing is None else {"id": playing.id,

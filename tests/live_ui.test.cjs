@@ -256,13 +256,14 @@ test('the tasks tab lists every task and gives, edits and removes them', async (
   const {nodes, context, render} = page();
   const sent = answering(context);
   const tasks = [state().tasks[0],
-    {id: 2, text: 'Buy a berry', state: 'set_aside', reason: 'Money is 0.', origin: 'added', attempts: 3}];
+    {id: 2, text: 'Buy a berry', state: 'set_aside', blocker: 'no_lead', reason: 'Money is 0.',
+     origin: 'added', attempts: 3}];
   render({...state(), tasks});
   const rows = nodes['task-list'].children;
   assert.equal(rows.length, 2);
   assert.equal(rows[0].className, 'task-row playing');
   assert.equal(rows[1].children[1].textContent,
-    'added by the orchestrator · 3 attempts · Money is 0.');
+    'added by the orchestrator · 3 attempts · no lead · Money is 0.');
   assert.equal(rows[1].children[0].children[2].textContent, 'set aside');
   assert.equal(nodes['tasks-count'].textContent, '1');
 

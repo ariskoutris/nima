@@ -81,7 +81,8 @@ def test_a_given_task_is_chosen_played_reviewed_and_the_run_idles_until_another(
     assert wait_until(run, lambda state: state["status"] == "idle")["tasks"] == []
     run.control({"command": "give", "text": "Find exit"})
     state = wait_until(run, lambda state: state["tasks"] and state["status"] == "idle")
-    assert state["tasks"] == [{"id": 1, "text": "Find exit", "state": "done", "reason": "",
+    assert state["tasks"] == [{"id": 1, "text": "Find exit", "state": "done", "blocker": None,
+                               "reason": "",
                                "origin": "given", "attempts": 1}]
     assert state["notice"] == "No task to play: give or edit a task to go on."
     assert state["orchestrator"]["reasoning"] == "Scripted."

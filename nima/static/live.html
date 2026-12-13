@@ -469,7 +469,7 @@
       top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'),
                  element('span', playing ? 'playing' : item.state.replace('_', ' '), `badge ${item.state}`));
       const meta = [ORIGIN[item.origin], `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`,
-                    item.reason].filter(Boolean).join(' · ');
+                    item.blocker && item.blocker.replace('_', ' '), item.reason].filter(Boolean).join(' · ');
       row.append(top, element('div', meta, 'task-meta'));
       if (item.origin === 'explore') return row;
       const buttons = element('div', undefined, 'task-buttons');
