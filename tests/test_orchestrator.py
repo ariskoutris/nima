@@ -122,11 +122,10 @@ def test_set_aside_names_open_tasks_and_next_any_task_not_done():
         tasks.check(choice(9), entries=())
 
 
-def test_a_task_is_not_set_aside_and_chosen_in_one_answer():
+def test_a_task_set_aside_and_chosen_in_one_answer_is_played_and_stays_open():
     tasks = each_played()
-    with pytest.raises(RuleBreak, match="task 1 can't be set aside and played"):
-        tasks.check(choice(1, 1, 2), entries=())
-    assert tasks.apply(choice(1, 2), entries=()) == 1
+    assert tasks.apply(choice(1, 1, 2), entries=()) == 1
+    assert tasks.task(1).state == "open"
     assert (tasks.task(2).state, tasks.task(2).blocker, tasks.task(2).reason) == (
         "set_aside", "missing", "Money is 0.")
 
@@ -411,5 +410,3 @@ def test_a_task_set_aside_may_be_named_again_with_a_new_reason():
     tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
     assert (tasks.task(1).state, tasks.task(1).blocker, tasks.task(1).reason) == (
         "set_aside", "no_lead", "No shop seen.")
-    with pytest.raises(RuleBreak, match="task 1 can't be set aside and played"):
-        tasks.check(choice(1, 1), entries=())

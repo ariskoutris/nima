@@ -253,13 +253,13 @@ class TaskList:
 
     def check(self, choice: Choice, entries: tuple[int, ...]) -> None:
         """Raise RuleBreak if the choice breaks a rule: it sets aside only tasks that aren't
-        explorations and are set aside already or were played since they were opened, other
-        than the one next chooses; next is a task in the list that isn't an exploration, a new
-        task whose text no task has, an exploration while one is left and a task is set aside
-        as no_lead after the choice, or nothing only when no task is open after it. Above
-        RETRIEVE_ABOVE shown entries it must choose at most RETRIEVE_MAX of them."""
+        explorations and are set aside already or were played since they were opened; next
+        is a task in the list that isn't an exploration, a new task whose text no task has,
+        an exploration while one is left and a task is set aside as no_lead after the
+        choice, or nothing only when no task is open after it. Above RETRIEVE_ABOVE shown
+        entries it must choose at most RETRIEVE_MAX of them."""
         self._check_entries(choice.entries, entries)
-        set_aside = {item.task for item in choice.set_aside}
+        set_aside = {item.task for item in choice.set_aside} - {choice.next}
         for id in set_aside:
             task = self._lookup(id)
             if task.state == "done" or task.origin == "explore":
@@ -268,10 +268,8 @@ class TaskList:
             if task.state == "open" and not _played(task):
                 raise RuleBreak(f"task {id} has no attempt since it was opened, so nothing "
                                 "shows it can't progress")
-        if choice.next in set_aside:
-            raise RuleBreak(f"task {choice.next} can't be set aside and played: leave it out "
-                            "of set_aside to play it, or choose another next")
-        no_lead = {item.task for item in choice.set_aside if item.blocker == "no_lead"}
+        no_lead = {item.task for item in choice.set_aside
+                   if item.blocker == "no_lead" and item.task != choice.next}
         playable = [task for task in self._tasks if task.origin != "explore"]
         match choice.next:
             case int(id):
@@ -297,16 +295,20 @@ class TaskList:
 
     def apply(self, choice: Choice, entries: tuple[int, ...]) -> int | None:
         """Apply the choice after checking it and return the id of the task to play next: a
-        task set aside before this choice opens again with all its attempts ahead of it,
-        and a new task or an exploration is added to the list.
+        task set aside before this choice opens again with all its attempts ahead of it, a
+        task this choice sets aside and plays stays open, and a new task or an exploration
+        is added to the list.
 
         Raises:
             RuleBreak: when the choice breaks a rule (see ``check``).
         """
         self.check(choice, entries)
         for item in choice.set_aside:
-            self._replace(replace(self.task(item.task), state="set_aside",
-                                  blocker=item.blocker, reason=item.reason))
+            # Every answer that set aside the task it chose meant to play it (ablation runs
+            # of 2026-12-13): its reasoning said so.
+            if item.task != choice.next:
+                self._replace(replace(self.task(item.task), state="set_aside",
+                                      blocker=item.blocker, reason=item.reason))
         match choice.next:
             case int(id):
                 task = self.task(id)
