@@ -357,6 +357,11 @@ def test_an_invalid_answer_is_asked_again_with_why_and_other_failures_are_not():
 
 
 def test_a_new_task_gets_something_missing_only_by_selling_an_item_held_several_times():
-    assert ("Never a step of a listed task, a restatement of one, a guess, or a way to get "
-            "something missing, except selling an item the reviews or entries show the team "
-            "holds several of" in " ".join(INSTRUCTIONS.split()))
+    assert ("never a way to get something missing, except selling an item the reviews or "
+            "entries show the team holds several of" in " ".join(INSTRUCTIONS.split()))
+
+
+def test_a_step_of_a_listed_task_is_played_as_that_task_and_end_waits_for_explore():
+    text = " ".join(INSTRUCTIONS.split())
+    assert "Never a step of a listed task or a narrower version of one" in text
+    assert '"end" only when no task is open and the answer format doesn\'t offer "explore"' in text

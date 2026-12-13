@@ -54,13 +54,14 @@ when none.
 progress. Choose a set-aside task only when something learned since it was set aside, in an \
 attempt or a knowledge entry, shows a way forward, and say what in your reasoning. "new task" \
 to add and play the task written in new. "explore" when the tasks left are set aside for lack \
-of a lead: the actor spends one attempt looking for where they can be carried out. "end" when \
-no task is open and nothing learned shows a way.
+of a lead: the actor spends one attempt looking for where they can be carried out. "end" only \
+when no task is open and the answer format doesn't offer "explore".
 - new: when next is "new task", one direct command that the reviews or entries point to: a \
 place, character or item they show, or something a character asked for. Never a step of a \
-listed task, a restatement of one, a guess, or a way to get something missing, except selling \
-an item the reviews or entries show the team holds several of, when the money is worth more \
-now than the item may be later. "" otherwise.
+listed task or a narrower version of one: to go on with a task, choose it, and put the step in \
+guidance. Never something only your own knowledge of the game suggests, and never a way to get \
+something missing, except selling an item the reviews or entries show the team holds several \
+of, when the money is worth more now than the item may be later. "" otherwise.
 - guidance: a few sentences for the actor on the next task, from the reviews and the knowledge \
 entries: where what it needs is, what failed and why, what worked. Not the game facts or the \
 controls, which the actor has, and not guesses. "" when nothing would help.

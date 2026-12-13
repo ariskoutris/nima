@@ -68,12 +68,12 @@ One term per concept in code, prompts, log fields, flags and docs:
 - orchestrator: the model request before each attempt in a task list run that reads the task
   list, with each task's attempts and latest review, and the knowledge, and returns the open
   tasks it sets aside, each with its reason, and what to play next: a task, a new task with its
-  text, an exploration, or the end once no task is open (`Orchestrator`, `ChatOrchestrator`).
-  Choosing a set-aside task opens it again; a task both set aside and chosen stays open. Its
+  text, an exploration, or the end once no task is open and no exploration is offered
+  (`Orchestrator`, `ChatOrchestrator`). Choosing a set-aside task opens it again; a task both set aside and chosen stays open. Its
   prompt asks it to choose a set-aside task only when something learned since shows a way, and
   never to add a way to get a missing resource, except selling an item the reviews show the
-  team holds several of, a step of a listed task or a guess. Its answer format names every task
-  and entry by its label ("task 3"). Code rejects a choice that sets aside a task that isn't
+  team holds several of, a step or narrower version of a listed task, or what only its own
+  knowledge of the game suggests. Its answer format names every task and entry by its label ("task 3"). Code rejects a choice that sets aside a task that isn't
   open, chooses a done task, repeats a listed task's text or ends while a task is open. A
   rejected choice, or an answer cut off or out of format, is asked again once with why, then
   ends the run as an error. Above `RETRIEVE_ABOVE` shown entries it also retrieves at most
