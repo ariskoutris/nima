@@ -11,7 +11,7 @@ from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
 from nima.memory import ReviewInput, Verdict
 from nima.model import Reply
-from nima.orchestrator import RETRIEVE_MAX, Choice, OrchestratorInput, retrieves
+from nima.orchestrator import Choice, OrchestratorInput
 from nima.ram_state import (
     DUNGEON,
     DUNGEON_MENU_WINDOWS,
@@ -73,8 +73,7 @@ class ScriptedModel:
 
 
 class ScriptedOrchestrator:
-    """Answer with scripted choices in order, then choose the first open task and set
-    nothing aside; raise ``error`` instead when given."""
+    """Raise the given error or play scripted choices, then the first listed task or end."""
 
     def __init__(self, choices: Sequence[Choice] = (), error: Exception | None = None) -> None:
         self.choices = list(choices)
@@ -89,9 +88,7 @@ class ScriptedOrchestrator:
             raise self.error
         if self.choices:
             return self.choices.pop(0)
-        opened = [task.id for task in input.tasks if task.state == "open"]
-        entries = input.entries[:RETRIEVE_MAX] if retrieves(input.entries) else None
-        return Choice("Scripted.", (), opened[0] if opened else None, "", entries)
+        return Choice("Scripted.", input.tasks[0].id if input.tasks else None, "")
 
 
 class ScriptedReviewer:
