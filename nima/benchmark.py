@@ -225,16 +225,20 @@ class Grader:
 
 
 class Reach:
-    """Track when a case first passes, resetting dialogue completion if a box reopens."""
+    """Track when a case passes: ``turn`` resets dialogue completion if a box reopens, and
+    ``first`` keeps the first turn it passed at all."""
 
     def __init__(self, case: Case, grader: Grader, session: GameplaySession) -> None:
         self._case = case
         self._grader = grader
         self._session = session
         self.turn: int | None = None
+        self.first: int | None = None
 
     def __call__(self, turn_number: int, _ended: Ending | None) -> None:
         success = self._grader.reached(self._session.ram_state())
+        if success and self.first is None:
+            self.first = turn_number
         if self._case.criterion in ("finish", "finish_lombre") and not success:
             self.turn = None  # A reopened the conversation after it had ended.
         elif success and self.turn is None:
@@ -296,7 +300,8 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
               "claimed_reached": claimed and reached,
               "missed": reached and not claimed,
               "claimed_unreached": claimed and not reached,
-              "reached_at": reached_at, "ended": attempt.ended, "outcome": attempt.outcome,
+              "reached_at": reached_at, "first_reached_at": reach.first,
+              "ended": attempt.ended, "outcome": attempt.outcome,
               "status": played.status, "attempts": len(played.hand_offs),
               "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
               "turns": sum(hand_off.attempt.turns for hand_off in played.hand_offs),
@@ -357,7 +362,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             "case": case.id, "task": case.task, "status": played.status, "error": None,
             "attempts": len(played.hand_offs),
             "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
-            "reached": reached, "reached_at": reach.turn,
+            "reached": reached, "reached_at": reach.turn, "first_reached_at": reach.first,
             "done_unreached": done and not reached, "reached_not_done": reached and not done,
             "endings": [hand_off.attempt.ended for hand_off in played.hand_offs],
             "verdicts": [hand_off.review.verdict if isinstance(hand_off.review, Review) else None

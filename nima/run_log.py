@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 46  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 47  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 

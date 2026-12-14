@@ -617,7 +617,8 @@ def test_run_case_reviews_each_attempt_and_caps_after_the_normal_budget(tmp_path
     assert model.calls[ATTEMPT_LIMIT][1].progress == reviewer.reviews[1].progress
     assert set(result) == set([
         "case", "task", "reached", "claimed_reached", "missed", "claimed_unreached",
-        "reached_at", "ended", "outcome", "actions", "status", "attempts", "turns", "seconds",
+        "reached_at", "first_reached_at", "ended", "outcome", "actions", "status", "attempts",
+        "turns", "seconds",
         "error", "verdict", "verdict_agrees", "review_error", "inventory",
     ])
     log = rows(output / "turns.jsonl")
@@ -632,9 +633,10 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
     grader.reached.side_effect = [False, True, True, False, True]
     session = GameplaySession(Game(), tmp_path)
     reach = Reach(Case("finish", "square", "", "finish"), grader, session)
-    for number, expected in zip(range(4, 9), [None, 5, 5, None, 8], strict=True):
+    for number, expected, first in zip(range(4, 9), [None, 5, 5, None, 8],
+                                       [None, 5, 5, 5, 5], strict=True):
         reach(number, None)
-        assert reach.turn == expected
+        assert (reach.turn, reach.first) == (expected, first)
 
 
 def test_each_case_starts_from_the_loaded_entries_alone(tmp_path, monkeypatch):
