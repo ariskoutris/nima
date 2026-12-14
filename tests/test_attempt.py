@@ -1,6 +1,8 @@
 """An attempt plays the actor's turns in real time until a Stop, its limit or a model error."""
 
+import dataclasses
 import itertools
+import json
 import time
 
 import pytest
@@ -77,6 +79,27 @@ def test_between_turns_runs_before_each_turn_and_after_the_attempt_ends(tmp_path
                  between_turns=lambda turn_number, ended: calls.append(
                      (turn_number, ended, len(model.calls))))
     assert calls == [(0, None, 0), (1, None, 1), (2, None, 2), (3, "stop", 3)]
+
+
+def test_the_log_gets_the_ram_state_before_each_turn_and_after_the_attempt_ends(tmp_path):
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"], votes(False, True)))
+    play_attempt(actor, session, log, number=1, task="Find exit", limit=5)
+    states = rows(tmp_path / "run/ram.jsonl")
+    assert [(row["attempt"], row["after_turn"], row["ended"]) for row in states] == [
+        (1, 0, None), (1, 1, None), (1, 2, "stop")]
+    assert states[-1]["state"] == json.loads(json.dumps(dataclasses.asdict(session.ram_state())))
+
+
+def test_an_interrupted_attempt_logs_no_state_after_the_interruption(tmp_path):
+    def interrupt_at_second_turn(turn_number, _ended):
+        if turn_number == 1:
+            raise Interrupted
+
+    _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
+    play_attempt(actor, session, log, number=1, task="Find exit", limit=5,
+                 between_turns=interrupt_at_second_turn)
+    assert [(row["after_turn"], row["ended"]) for row in rows(tmp_path / "run/ram.jsonl")] == [
+        (0, None)]
 
 
 def test_the_game_is_halted_when_the_attempt_returns(tmp_path):

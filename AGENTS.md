@@ -25,8 +25,9 @@ experiments and deletion over backwards compatibility.
   game's mode and its open menu or textbox) changes before the press arrives, the session
   doesn't send it: the turn records it as not sent, it spends none of the attempt's limit (up to a limit's worth of them), and
   the next turn sees the new screen. A wait is always applied.
-- Full RAM state from the session goes to the operator (live view) and to `benchmark.py` for
-  grading; the actor and its model get only the limited RAM-derived game state information.
+- Full RAM state from the session goes to the operator (live view), to `benchmark.py` for
+  grading and to the run log (`ram.jsonl`) for grading after a run; the actor and its model get
+  only the limited RAM-derived game state information.
 - Game handling covers a kind of behaviour (all text boxes, all menus), never one screen or game
   state; don't write a handler per case. Name measured timings as constants and say in a comment
   what was measured.

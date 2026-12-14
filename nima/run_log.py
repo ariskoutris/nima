@@ -30,9 +30,10 @@ if TYPE_CHECKING:
     from nima.attempt import Ending, TaskStatus
     from nima.memory import Context, ModelError, Turn
     from nima.model import Model, Reply
+    from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 45  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 46  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -59,11 +60,12 @@ class LoggedModel:
 
 class RunLog:
     """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl,
-    orchestrator_calls.jsonl and knowledge.jsonl.
+    orchestrator_calls.jsonl, ram.jsonl and knowledge.jsonl.
 
     turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
-    saw and answered, linked to its turn row by ``turn``; knowledge.jsonl holds the knowledge
-    entries the run started with, then each one it learned.
+    saw and answered, linked to its turn row by ``turn``; ram.jsonl holds the full RAM state
+    between turns, for grading after the run; knowledge.jsonl holds the knowledge entries the
+    run started with, then each one it learned.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
@@ -196,6 +198,14 @@ class RunLog:
                                        **dataclasses.asdict(result)})
             case _:
                 raise TypeError(f"not a review: {result!r}")
+
+    def record_ram(self, state: RamState, ended: Ending | None) -> None:
+        """Record the full RAM state as it is now: ``after_turn`` is the ``turn`` of the run's
+        last turn row, 0 before any, and ``ended`` says how the attempt ended when this is its
+        final state."""
+        _append(self._output / "ram.jsonl", {
+            "attempt": self._attempt, "after_turn": self._turns, "ended": ended,
+            "state": dataclasses.asdict(state)})
 
     def record_learned(self, entries: tuple[Entry, ...]) -> None:
         """Append entries to knowledge.jsonl, creating it even when there are none."""

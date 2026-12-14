@@ -88,7 +88,8 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
     The game runs while the model thinks and is halted when this returns. ``between_turns``
     is called before each turn, and once after the attempt ends, when the game has been
     observed as it ended (see ``BetweenTurns``); raising Interrupted ends the attempt as
-    interrupted, even after its last turn.
+    interrupted, even after its last turn. The log gets the RAM state before each turn and
+    after the attempt ends, unless an interruption ends it.
     """
     actor.set_task(task)
     log.record_attempt_start(number, task)
@@ -103,6 +104,7 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
         except Interrupted:
             ended = "interrupted"
             break
+        log.record_ram(session.ram_state(), None)
         result, transition = take_turn(actor, realtime)
         match result:
             case ModelError(message=message):
@@ -128,6 +130,8 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
             between_turns(actor.turn_number, ended)
         except Interrupted:
             ended, outcome, reasoning = "interrupted", None, None
+        else:
+            log.record_ram(session.ram_state(), ended)
     log.record_attempt_end(ended, outcome, actions, limit, session.last_observation.screenshot)
     return Attempt(number, task, ended, outcome, actions, turns, error,
                    round(time.monotonic() - started, 2), reasoning)
