@@ -1,438 +1,257 @@
-"""The task list's rules and the chat orchestrator's request and answer."""
+"""Test task history, the orchestrator's view of play and its chat exchange."""
 
 import io
 import json
+from dataclasses import replace
 
 import pytest
+from fakes import FRAME, ScriptedOrchestrator
 
 from nima import chat
-from nima.attempt import Attempt, HandOff
-from nima.chat import ChatSettings, InvalidAnswer
+from nima.attempt import Attempt
 from nima.orchestrator import (
     GUIDANCE_LENGTH,
-    INSTRUCTIONS,
-    MAX_IDLE_EXPLORATIONS,
+    ORCHESTRATOR_MAX_TOKENS,
+    RECENT_ATTEMPTS,
     REJECTION_SHOWN,
-    RETRIEVE_ABOVE,
-    RETRIEVE_MAX,
     ChatOrchestrator,
     Choice,
-    Explore,
     NewTask,
     OrchestratorError,
     OrchestratorInput,
-    RuleBreak,
-    SetAside,
+    Played,
+    Task,
     TaskList,
+    first_sentence,
     orchestrate,
+    parse,
     render,
 )
-from nima.review import Review
+from nima.session import Character, GameState, Observation
 
-SETTINGS = ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY")
-
-
-def hand_off(number, ended="limit", verdict="incomplete", reasoning=None):
-    outcome = "stuck" if ended == "stop" else None
-    return HandOff(Attempt(number, "Buy a berry", ended, outcome, 5, 5, None, 1.0, reasoning),
-                   Review(f"Summary {number}.", verdict, f"Evidence {number}.", (), ()))
+SETTINGS = chat.ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY")
+STATE = GameState((10, 20), None, "east", (Character("Guard", (13, 20), "west"),))
+SCREEN = Observation(FRAME, "screen.png", STATE)
+INPUT = OrchestratorInput((Task(1, "Find the gate"), Task(3, "Visit the inn")), "", SCREEN)
+ANSWER = {"reasoning": " Why. ", "next": " task 3 ", "new": " ", "guidance": " West. "}
 
 
-def played(*hand_offs, texts=("Buy a berry", "Store money")):
-    tasks = TaskList(texts)
-    for item in hand_offs:
-        tasks.record(1, item, max_attempts=3)
-    return tasks
+def test_edit_starts_a_fresh_command_and_removal_preserves_ids() -> None:
+    tasks = TaskList((" Find the gate ",))
+    assert tasks.give(" Find the gate ") == Task(2, "Find the gate")
+    attempt = Attempt(1, "Find the gate", "limit", None, 4, 5, None, 2.0, None)
+    played = Played(attempt, "Found the gate.")
+    assert tasks.record(1, played) == Task(1, "Find the gate", (played,))
+    assert tasks.task(1).progress() == "Found the gate."
+    assert tasks.apply(Choice("", 1, "")) == 1
+    assert tasks.edit(1, " Enter the gate ") == Task(1, "Enter the gate")
+    assert tasks.task(1).progress() is None
+    assert tasks.remove(2) == Task(2, "Find the gate")
+    assert tasks.apply(Choice("", NewTask("Find the gate"), "")) == 3
+    assert tasks.apply(Choice("", NewTask("Find the gate"), "")) == 4
+    assert tasks.apply(Choice("", None, "")) is None
+    assert tasks.tasks == (Task(1, "Enter the gate"), Task(3, "Find the gate"),
+                           Task(4, "Find the gate"))
 
 
-def each_played(ended="limit"):
-    """Two open tasks with one attempt each."""
-    tasks = played(hand_off(1, ended))
-    tasks.record(2, hand_off(2, ended), max_attempts=3)
-    return tasks
+def test_invalid_task_changes_leave_the_list_intact() -> None:
+    tasks = TaskList(("Wait",))
+    with pytest.raises(ValueError, match="empty"):
+        tasks.give(" ")
+    with pytest.raises(ValueError, match="empty"):
+        tasks.edit(1, "")
+    with pytest.raises(ValueError, match="unknown"):
+        tasks.task(2)
+    with pytest.raises(ValueError, match="unknown"):
+        tasks.apply(Choice("", 2, ""))
+    assert tasks.give("Wait") == Task(2, "Wait")
+    assert tasks.tasks == (Task(1, "Wait"), Task(2, "Wait"))
 
 
-def asked(tasks, knowledge="", entries=(), last=None):
-    return OrchestratorInput(tasks.tasks, knowledge, entries, last, tasks.explorations_left)
+def test_progress_skips_attempts_without_reviews() -> None:
+    tasks = TaskList(("Wait",))
+    attempt = Attempt(1, "Wait", "limit", None, 2, 3, None, 1.0, None)
+    tasks.record(1, Played(attempt, "Morning."))
+    tasks.record(1, Played(replace(attempt, number=2), "Evening."))
+    interrupted = replace(attempt, number=3, ended="interrupted")
+    task = tasks.record(1, Played(interrupted, None))
+    assert task.progress() == "Evening."
+    text = render(replace(INPUT, tasks=tasks.tasks))
+    assert "Evening." in text.split("# Recent attempts")[0]
+    assert "Attempt 3 (latest), task 1: was interrupted after 2 actions. no review" in text
 
 
-def choice(next, *set_aside, entries=None):
-    return Choice("Why.", tuple(SetAside(id, "missing", "Money is 0.") for id in set_aside),
-                  next, "", entries)
+def test_before_play_and_after_rejection() -> None:
+    text = render(replace(INPUT, rejected="Missing new."))
+    assert text.startswith("# Task list\n\nTask 1: Find the gate\nNot attempted yet.")
+    assert "Task 3: Visit the inn\nNot attempted yet." in text
+    assert "No attempt has been played yet." in text
+    assert "# Current screen\n\nplayer position (10, 20) pixels, facing east" in text
+    assert "- Guard: 3 right, facing west" in text
+    assert text.endswith("Your last answer was rejected. Missing new.\nAnswer again.")
 
 
-def test_the_operator_gives_edits_and_removes_tasks():
-    tasks = TaskList()
-    assert tasks.give(" Buy a berry ").text == "Buy a berry"
-    with pytest.raises(ValueError, match="already in the list"):
-        tasks.give("buy a berry.")
-    with pytest.raises(ValueError, match="needs text"):
-        tasks.give("  ")
-    tasks.give("Store money")
-    for number in (1, 2, 3):
-        tasks.record(1, hand_off(number), max_attempts=3)
-    edited = tasks.edit(1, "Buy an Oran Berry")
-    assert (edited.text, edited.state, edited.reason) == (
-        "Buy an Oran Berry", "open", "edited by the operator")
-    tasks.record(1, hand_off(4), max_attempts=3)
-    assert tasks.task(1).state == "open"  # its attempts count from the edit
-    assert tasks.remove(1).text == "Buy an Oran Berry"
-    assert [task.id for task in tasks.tasks] == [2]
-    with pytest.raises(ValueError, match="no task 1"):
-        tasks.remove(1)
-    assert tasks.give("Talk to Persian").id == 3  # a removed task's id isn't used again
+@pytest.mark.parametrize("outcome", ["complete", "stuck", "invalid"])
+def test_task_lines_show_endings_and_only_the_latest_progress(outcome: str) -> None:
+    tasks = TaskList(("Wait", "Leave"))
+    tasks.record(1, Played(Attempt(1, "Wait", "stop", outcome, 1, 2, None, 1.0, "Private."),
+                           "Waited. Old details."))
+    tasks.record(1, Played(Attempt(2, "Wait", "limit", None, 3, 4, None, 1.0, None),
+                           "It rained. The road is wet."))
+    tasks.record(2, Played(Attempt(3, "Leave", "model_error", None, 0, 1, "bad", 1.0, None),
+                           None))
+    text = render(OrchestratorInput(tasks.tasks, "Facts and rules", SCREEN))
+    assert text.startswith("Facts and rules\n\n# Task list")
+    assert (f"Task 1: Wait\nAttempt 1 stopped as {outcome} after 1 action.\n"
+            "Attempt 2 reached its limit after 3 actions.\nIt rained. The road is wet.") in text
+    assert ("Task 2: Leave\nAttempt 3 ended in a model error after 0 actions.\n"
+            "No review yet.") in text
+    assert "Private." not in text
+    assert "Old details." not in text
 
 
-def test_the_operator_cannot_edit_an_exploration():
-    tasks = played(hand_off(1), texts=("Buy a berry",))
-    id = tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop."),), Explore(), "", None), ())
-    with pytest.raises(ValueError, match="exploration"):
-        tasks.edit(id, "Go west")
+def test_latest_single_sentence_progress_appears_once() -> None:
+    attempt = Attempt(1, "Wait", "limit", None, 2, 2, None, 1.0, None)
+    task = Task(1, "Wait", (Played(attempt, "It rained."),))
+    text = render(replace(INPUT, tasks=(task,)))
+    assert text.count("It rained.") == 1
+    assert "See progress under task 1." in text
 
 
-def test_a_complete_review_makes_a_task_done_and_its_third_attempt_sets_it_aside():
-    tasks = played(hand_off(1), hand_off(2))
-    assert tasks.task(1).state == "open"
-    tasks.record(1, hand_off(3), max_attempts=3)
-    assert (tasks.task(1).state, tasks.task(1).blocker, tasks.task(1).reason) == (
-        "set_aside", "no_lead", "capped after 3 attempts")
-    tasks.record(2, hand_off(4, verdict="complete"), max_attempts=3)
-    assert tasks.task(2).state == "done"
+def test_recent_attempts_span_tasks_in_order_with_full_progress_only_under_tasks() -> None:
+    tasks = TaskList(("Wait", "Leave"))
+    last = RECENT_ATTEMPTS + 2
+    for number in range(1, last + 1):
+        task = tasks.task(1 + number % 2)
+        attempt = Attempt(number, task.text, "limit", None, 3, 4, None, 1.0, None)
+        tasks.record(task.id, Played(attempt, f"Change {number}. Details {number}."))
+    text = render(replace(INPUT, tasks=tasks.tasks))
+    recent = text.split("# Recent attempts")[1].split("# Current screen")[0].strip().splitlines()
+    assert len(recent) == RECENT_ATTEMPTS
+    for number, line in enumerate(recent, 3):
+        assert line.startswith(f"Attempt {number}")
+        assert f"task {1 + number % 2}: reached its limit after 3 actions. Change {number}." in line
+        assert "Details" not in line
+    assert "(latest)" in recent[-1]
+    assert text.count(f"Change {last}. Details {last}.") == 1
 
 
-def test_only_an_open_task_takes_a_hand_off():
-    tasks = played(hand_off(1), hand_off(2), hand_off(3))
-    with pytest.raises(ValueError, match="not open"):
-        tasks.record(1, hand_off(4), max_attempts=3)
+@pytest.mark.parametrize(("text", "expected"), [
+    ("  Found\na key. Then left.", "Found a key."),
+    ("Done! More.", "Done!"),
+    ("A clue?\nMaybe.", "A clue?"),
+    ("Moved 1.5 steps", "Moved 1.5 steps"),
+    ("", ""),
+])
+def test_first_sentence(text: str, expected: str) -> None:
+    assert first_sentence(text) == expected
 
 
-def test_a_hand_off_without_a_review_leaves_the_state():
-    tasks = played()
-    tasks.record(1, HandOff(hand_off(1).attempt, None), max_attempts=1)
-    assert tasks.task(1).state == "open"
-
-
-def test_set_aside_names_open_tasks_and_next_any_task_not_done():
-    tasks = played(hand_off(1, verdict="complete"))
-    with pytest.raises(RuleBreak, match="task 1 is done"):
-        tasks.check(choice(2, 1), entries=())
-    with pytest.raises(RuleBreak, match="task 1 is done, so next can't choose it"):
-        tasks.check(choice(1), entries=())
-    with pytest.raises(RuleBreak, match="no task 9"):
-        tasks.check(choice(9), entries=())
-
-
-def test_a_task_set_aside_and_chosen_in_one_answer_is_played_and_stays_open():
-    tasks = each_played()
-    assert tasks.apply(choice(1, 1, 2), entries=()) == 1
-    assert tasks.task(1).state == "open"
-    assert (tasks.task(2).state, tasks.task(2).blocker, tasks.task(2).reason) == (
-        "set_aside", "missing", "Money is 0.")
-
-
-def test_choosing_a_task_set_aside_opens_it_with_its_attempts_ahead():
-    tasks = played(hand_off(1), hand_off(2), hand_off(3))
-    assert tasks.task(1).state == "set_aside"
-    tasks.apply(choice(1), entries=())
-    task = tasks.task(1)
-    assert (task.state, task.reason, task.opened_at) == ("open", "", 3)
-    tasks.record(1, hand_off(4), max_attempts=3)
-    assert tasks.task(1).state == "open"
-
-
-def test_only_a_task_played_since_it_was_opened_is_set_aside(monkeypatch):
-    tasks = played(hand_off(1))
-    with pytest.raises(RuleBreak, match="task 2 has no attempt since it was opened"):
-        tasks.check(choice(1, 2), entries=())
+def answering(monkeypatch: pytest.MonkeyPatch, *answers: object) -> list[dict]:
     sent = []
-    answering(monkeypatch, answer("task 2"), sent)
-    ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
-    schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["set_aside"]["items"]["properties"]["task"]["enum"] == ["task 1"]
-    assert schema["required"][:4] == ["reasoning", "next", "new", "set_aside"]
+    replies = iter(answers)
 
-
-def test_no_next_task_is_allowed_only_once_no_task_is_open():
-    tasks = each_played()
-    with pytest.raises(RuleBreak, match="task 2 is open: choose it, or set it aside first"):
-        tasks.check(choice(None, 1), entries=())
-    assert tasks.apply(choice(None, 1, 2), entries=()) is None
-    assert {task.state for task in tasks.tasks} == {"set_aside"}
-
-
-def test_a_choice_that_breaks_a_rule_changes_nothing():
-    tasks = played()
-    with pytest.raises(RuleBreak):
-        tasks.apply(choice(None, 1), entries=())
-    assert {task.state for task in tasks.tasks} == {"open"}
-
-
-def test_a_new_task_is_added_open_and_played():
-    tasks = played(hand_off(1))
-    id = tasks.apply(Choice("Seen.", (), NewTask("Talk to Persian at the bank"), "", None), ())
-    task = tasks.task(id)
-    assert (id, task.text, task.state, task.origin) == (
-        3, "Talk to Persian at the bank", "open", "added")
-    assert "Task 3 (added, open): Talk to Persian" in render(asked(tasks, "", (), 1))
-
-
-def test_a_new_task_must_have_new_text():
-    tasks = played(hand_off(1))
-    with pytest.raises(RuleBreak, match="already in the list"):
-        tasks.check(Choice("x", (), NewTask("buy a berry."), "", None), entries=())
-
-
-def test_a_task_progress_is_its_latest_review():
-    tasks = played(hand_off(1), hand_off(2))
-    progress = tasks.task(1).progress()
-    assert (progress.task, progress.summary) == ("Buy a berry", "Summary 2.")
-    assert tasks.task(2).progress() is None
-
-
-def test_the_input_shows_each_attempt_in_a_line_and_only_the_latest_review():
-    tasks = played(hand_off(1), hand_off(2, "stop", reasoning="Kecleon said I have no money."))
-    tasks.apply(choice(2, 1), entries=())
-    text = render(asked(tasks, "# Game facts", (), 2))
-    assert text.startswith("# Game facts\n\n# Task list")
-    assert "Task 1 (set aside, missing: Money is 0.): Buy a berry" in text
-    assert "  Attempt 1: ran out of its actions. Review: incomplete." in text
-    assert ("  Attempt 2: stopped as stuck after 5 actions: Kecleon said I have no money.. "
-            "Review: incomplete." in text)
-    assert "  Latest review: Summary 2.\n  Evidence: Evidence 2." in text
-    assert "Summary 1." not in text
-    assert "Task 2 (open): Store money\n  Not attempted yet." in text
-    assert text.endswith("Attempt 2 just ended.")
-
-
-def answering(monkeypatch, answer, sent):
     def fake_urlopen(request, timeout):
         sent.append(json.loads(request.data))
-        body = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]})
-        return io.BytesIO(body.encode())
+        body = {"choices": [{"message": {"content": json.dumps(next(replies))}}]}
+        return io.BytesIO(json.dumps(body).encode())
 
     monkeypatch.setenv("TEST_KEY", "secret")
     monkeypatch.setattr(chat, "urlopen", fake_urlopen)
+    return sent
 
 
-def answer(next="task 1", set_aside=(), new="", guidance="", **more):
-    return {"reasoning": " Why. ", "set_aside": list(set_aside), "next": next, "new": new,
-            "guidance": guidance, **more}
-
-
-def test_the_chat_orchestrator_reads_a_choice_and_limits_labels_to_the_list(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer("end", [{"task": "task 1", "blocker": "missing",
-                                           "reason": " Money is 0. "},
-                                          {"task": "task 2", "blocker": "no_lead",
-                                           "reason": "No bank."}],
-                                  guidance=" West. "), sent)
-    tasks = each_played("stop")
+def test_request_includes_the_screen_and_only_listed_task_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = answering(monkeypatch, ANSWER)
     orchestrator = ChatOrchestrator(SETTINGS)
-    assert orchestrator.choose(asked(tasks, "", (), 1)) == Choice(
-        "Why.", (SetAside(1, "missing", "Money is 0."), SetAside(2, "no_lead", "No bank.")),
-        None, "West.", None)
-    schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["next"]["enum"] == [
-        "task 1", "task 2", "new task", "explore", "end"]
-    items = schema["properties"]["set_aside"]["items"]["properties"]
-    assert items["task"]["enum"] == ["task 1", "task 2"]
-    assert items["blocker"]["enum"] == ["missing", "no_lead"]
+    request = replace(INPUT, rejected="Missing new.")
+    assert orchestrator.choose(request) == Choice("Why.", 3, "West.")
+    assert orchestrator.last_response == {"choices": [{"message": {"content": json.dumps(ANSWER)}}]}
+    payload, = sent
+    assert payload["max_tokens"] == ORCHESTRATOR_MAX_TOKENS
+    response = payload["response_format"]["json_schema"]
+    assert response["strict"] is True
+    schema = response["schema"]
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == schema["properties"].keys() == ANSWER.keys()
+    assert all(field["type"] == "string" for field in schema["properties"].values())
+    assert schema["properties"]["next"]["enum"] == ["task 1", "task 3", "new task", "end"]
     assert schema["properties"]["guidance"]["maxLength"] == GUIDANCE_LENGTH
-    assert orchestrator.last_response is not None
+    system, user = payload["messages"]
+    assert system["role"] == "system"
+    before, image, after = user["content"]
+    assert "# Current screen" in before["text"]
+    assert image == chat.image(FRAME)
+    assert "Missing new." in after["text"]
+    assert before["text"] + after["text"] == render(request)
 
 
-def test_the_schema_offers_no_done_task_and_no_set_aside_once_none_is_open(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer("end"), sent)
-    tasks = played(hand_off(1, verdict="complete"), texts=("Buy a berry",))
-    ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
-    schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["next"]["enum"] == ["new task", "end"]
-    assert schema["properties"]["set_aside"]["maxItems"] == 0
-
-
-def test_the_chat_orchestrator_reads_a_new_task(monkeypatch):
-    answering(monkeypatch, answer("new task", new=" Talk to Persian "), [])
-    choice = ChatOrchestrator(SETTINGS).choose(asked(played(hand_off(1)), "", (), 1))
-    assert choice.next == NewTask("Talk to Persian")
-
-
-@pytest.mark.parametrize("bad", [
-    {"reasoning": "x", "next": "task 1", "guidance": ""},
-    answer(next=1),
-    answer(guidance=["x"]),
-    answer(guidance="x" * (GUIDANCE_LENGTH + 1)),
-    answer(set_aside=[{"task": "task 1"}]),
-    answer(set_aside=[{"task": "attempt 1", "reason": "x"}]),
-    answer(next="new task"),
-    answer(next="task 1", new="Talk to Persian"),
+@pytest.mark.parametrize(("changes", "reason"), [
+    (None, "fields"),
+    ([], "fields"),
+    ({"extra": ""}, "fields"),
+    ({"reasoning": None}, "reasoning"),
+    ({"next": 3}, "next"),
+    ({"guidance": []}, "guidance"),
+    ({"new": False}, "new"),
+    ({"guidance": "x" * (GUIDANCE_LENGTH + 1)}, "guidance"),
+    ({"next": "task 2"}, "next"),
+    ({"next": "task 03"}, "next"),
+    ({"next": "unknown"}, "next"),
+    ({"next": "new task", "new": "  "}, "new"),
+    ({"new": "Wait"}, "new"),
+    ({"next": "end", "new": "Wait"}, "new"),
 ])
-def test_a_malformed_answer_is_rejected(monkeypatch, bad):
-    answering(monkeypatch, bad, [])
-    with pytest.raises(InvalidAnswer, match="must|new holds"):
-        ChatOrchestrator(SETTINGS).choose(asked(played(), "", (), None))
+def test_invalid_answers(changes: object, reason: str) -> None:
+    answer = ANSWER | changes if isinstance(changes, dict) else changes
+    with pytest.raises(chat.InvalidAnswer, match=reason):
+        parse(answer, SETTINGS.name, INPUT)
 
 
-def test_an_answer_that_breaks_a_rule_becomes_an_orchestrator_error(monkeypatch):
-    answering(monkeypatch, answer("end"), [])
-    tasks = played(hand_off(1, "stop"))
-    result = orchestrate(ChatOrchestrator(SETTINGS), tasks, asked(tasks, "", (), 1))
-    assert isinstance(result, OrchestratorError) and "task 1 is open" in result.message
+def test_all_fields_are_required_and_guidance_can_reach_the_limit() -> None:
+    for field in ANSWER:
+        answer = ANSWER.copy()
+        del answer[field]
+        with pytest.raises(chat.InvalidAnswer, match=field):
+            parse(answer, SETTINGS.name, INPUT)
+    guidance = "x" * GUIDANCE_LENGTH
+    assert parse(dict(ANSWER, next="end", guidance=guidance), SETTINGS.name, INPUT) == Choice(
+        "Why.", None, guidance)
 
 
-MANY = tuple(range(1, RETRIEVE_ABOVE + 2))
+def test_retry_shows_the_reason_and_records_both_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = answering(monkeypatch, dict(ANSWER, next="new task"),
+                     dict(ANSWER, next=" new task ", new=" Wait "))
+    records = []
+    result = orchestrate(ChatOrchestrator(SETTINGS), INPUT, lambda i, r: records.append((i, r)))
+    assert result == Choice("Why.", NewTask("Wait"), "West.")
+    (original, error), (retry, success) = records
+    assert original == INPUT
+    assert isinstance(error, OrchestratorError)
+    assert retry.rejected and retry.rejected in error.message
+    assert retry.rejected in sent[1]["messages"][1]["content"][-1]["text"]
+    assert success == result
 
 
-def test_entries_are_chosen_only_above_the_threshold_and_at_most_retrieve_max():
-    tasks = played(hand_off(1))
-    with pytest.raises(RuleBreak, match="only above"):
-        tasks.check(choice(1, entries=(1,)), entries=(1,))
-    with pytest.raises(RuleBreak, match="at most"):
-        tasks.check(choice(1, entries=MANY[:RETRIEVE_MAX + 1]), entries=MANY)
-    with pytest.raises(RuleBreak, match=r"entries \[99\] are not shown"):
-        tasks.check(choice(1, entries=(99,)), entries=MANY)
-    with pytest.raises(RuleBreak, match="choose the entries the actor reads"):
-        tasks.check(choice(1), entries=MANY)
-    tasks.check(choice(1, entries=(3, 5)), entries=MANY)
+def test_two_invalid_answers_end_in_error() -> None:
+    reason = "x" * (REJECTION_SHOWN + 1)
+    scripted = ScriptedOrchestrator(error=chat.InvalidAnswer(reason))
+    results = []
+    result = orchestrate(scripted, INPUT, lambda i, r: results.append(r))
+    assert scripted.inputs == [INPUT, replace(INPUT, rejected=reason[:REJECTION_SHOWN])]
+    assert result == OrchestratorError(f"InvalidAnswer: {reason}")
+    assert results == [result, result]
 
 
-def test_above_the_threshold_the_answer_must_choose_entries(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer(entries=["entry 5", "entry 3", "entry 5"]), sent)
-    tasks = played()
-    assert ChatOrchestrator(SETTINGS).choose(asked(tasks, "", MANY, None)).entries == (5, 3)
-    schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert "entries" in schema["required"]
-    assert schema["properties"]["entries"]["maxItems"] == RETRIEVE_MAX
-    with pytest.raises(InvalidAnswer, match="must have the fields"):
-        ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (1,), None))
+def test_other_exceptions_end_the_run_at_once() -> None:
+    scripted = ScriptedOrchestrator(error=RuntimeError("offline"))
+    assert orchestrate(scripted, INPUT) == OrchestratorError("RuntimeError: offline")
+    assert scripted.inputs == [INPUT]
 
 
-def explore(*set_aside, blocker="no_lead"):
-    return Choice("Nothing to play.",
-                  tuple(SetAside(id, blocker, "No shop seen.") for id in set_aside),
-                  Explore(), "", None)
-
-
-def test_exploring_adds_a_one_attempt_task_for_the_tasks_set_aside():
-    tasks = played(hand_off(1), texts=("Buy a berry",))
-    with pytest.raises(RuleBreak, match="task 1 is open: choose it, or set it aside first"):
-        tasks.check(explore(), entries=())
-    with pytest.raises(RuleBreak, match='tasks set aside as "no_lead"'):
-        tasks.check(explore(1, blocker="missing"), entries=())
-    id = tasks.apply(explore(1), entries=())
-    task = tasks.task(id)
-    assert (id, task.origin, task.state) == (2, "explore", "open")
-    assert "'Buy a berry' (No shop seen.)" in task.text
-    tasks.record(2, hand_off(2), max_attempts=3)
-    assert (tasks.task(2).state, tasks.task(2).reason) == (
-        "set_aside", "explorations are played once")
-    with pytest.raises(RuleBreak, match="task 2 is an exploration, so next can't choose it"):
-        tasks.check(choice(2), entries=())
-    text = render(asked(tasks, "", (), 2))
-    assert "Task 2 (exploration, set aside: explorations are played once): Explore" in text
-
-
-def test_explorations_in_a_row_are_limited_until_a_task_is_reopened():
-    tasks = played(hand_off(1), texts=("Buy a berry",))
-    tasks.apply(explore(1), entries=())
-    tasks.record(2, hand_off(2), max_attempts=3)
-    tasks.apply(explore(), entries=())
-    tasks.record(3, hand_off(3), max_attempts=3)
-    assert tasks.explorations_left == 0
-    with pytest.raises(RuleBreak, match="2 explorations in a row"):
-        tasks.check(explore(), entries=())
-    tasks.apply(choice(1), ())
-    assert tasks.explorations_left == MAX_IDLE_EXPLORATIONS
-
-
-def test_the_schema_offers_explore_while_explorations_are_left(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer("explore"), sent)
-    choice = ChatOrchestrator(SETTINGS).choose(asked(played(hand_off(1)), "", (), 1))
-    assert choice.next == Explore()
-    assert "explore" in sent[0]["response_format"]["json_schema"]["schema"]["properties"][
-        "next"]["enum"]
-
-
-class FailsOnce:
-    """Raises ``error`` on its first call, then returns ``choice``."""
-
-    last_response = None
-
-    def __init__(self, error, choice):
-        self.error, self.choice, self.inputs = error, choice, []
-
-    def choose(self, input):
-        self.inputs.append(input)
-        if len(self.inputs) == 1:
-            raise self.error
-        return self.choice
-
-
-def test_an_invalid_answer_is_asked_again_with_why_and_other_failures_are_not():
-    tasks = played()
-    orchestrator = FailsOnce(InvalidAnswer("exhausted max_tokens " + "x" * 1000), choice(1))
-    assert orchestrate(orchestrator, tasks, asked(tasks)) == orchestrator.choice
-    assert orchestrator.inputs[1].rejected.startswith("exhausted max_tokens")
-    assert len(orchestrator.inputs[1].rejected) == REJECTION_SHOWN
-    for error in (OSError("down"), ValueError("no choices")):
-        failing = FailsOnce(error, choice(1))
-        assert orchestrate(failing, tasks, asked(tasks)) == OrchestratorError(
-            f"{type(error).__name__}: {error}")
-        assert len(failing.inputs) == 1
-
-
-def test_a_new_task_gets_something_missing_only_by_selling_an_item_held_several_times():
-    assert ("never a way to get something missing, except selling an item the reviews or "
-            "entries show the team holds several of" in " ".join(INSTRUCTIONS.split()))
-
-
-def test_a_step_of_a_listed_task_is_played_as_that_task_and_end_waits_for_explore():
-    text = " ".join(INSTRUCTIONS.split())
-    assert "Never a step of a listed task or a narrower version of one" in text
-    assert '"end" only when no task is open and the answer format doesn\'t offer "explore"' in text
-
-
-def test_the_schema_offers_explore_only_for_a_task_that_lacks_a_lead(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer("end"), sent)
-    tasks = played(hand_off(1), texts=("Buy a berry",))
-    tasks.apply(choice(None, 1), entries=())  # set aside as missing money
-    ChatOrchestrator(SETTINGS).choose(asked(tasks, "", (), 1))
-    assert sent[0]["response_format"]["json_schema"]["schema"]["properties"]["next"][
-        "enum"] == ["task 1", "new task", "end"]
-
-
-def test_a_task_set_aside_may_be_named_again_with_a_new_reason():
-    tasks = each_played()
-    tasks.apply(choice(2, 1), entries=())
-    assert tasks.task(1).state == "set_aside"
-    tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
-    assert (tasks.task(1).state, tasks.task(1).blocker, tasks.task(1).reason) == (
-        "set_aside", "no_lead", "No shop seen.")
-
-
-def test_the_schema_offers_explore_only_once_a_task_was_played(monkeypatch):
-    sent = []
-    answering(monkeypatch, answer("task 1"), sent)
-    ChatOrchestrator(SETTINGS).choose(asked(played(), "", (), None))
-    assert "explore" not in sent[0]["response_format"]["json_schema"]["schema"]["properties"][
-        "next"]["enum"]
-
-
-def test_an_open_task_is_chosen_or_set_aside_before_exploring():
-    tasks = each_played()
-    tasks.apply(choice(2, 1), entries=())
-    tasks.apply(Choice("x", (SetAside(1, "no_lead", "No shop seen."),), 2, "", None), ())
-    with pytest.raises(RuleBreak, match="task 2 is open"):
-        tasks.check(explore(), entries=())
-    assert tasks.task(tasks.apply(explore(2), entries=())).origin == "explore"
-
-
-def test_the_orchestrator_does_not_add_back_a_task_the_operator_removed():
-    tasks = played(hand_off(1))
-    tasks.remove(2)
-    with pytest.raises(RuleBreak, match="the operator removed the task 'store money'"):
-        tasks.check(Choice("x", (), NewTask("store money"), "", None), entries=())
-    assert tasks.give("Store money").id == 3  # the operator may give it again
+def test_scripted_default_chooses_the_first_task_or_ends() -> None:
+    scripted = ScriptedOrchestrator()
+    assert scripted.choose(replace(INPUT, tasks=INPUT.tasks[1:])).next == 3
+    assert scripted.choose(replace(INPUT, tasks=())).next is None
