@@ -45,9 +45,15 @@ class Grade:
 
 
 @dataclass(frozen=True)
+class Ungraded:
+    task: str
+    reason: str  # no benchmark case has the task, or why its grader could not start
+
+
+@dataclass(frozen=True)
 class Report:
     grades: tuple[Grade, ...]
-    ungraded: tuple[str, ...]
+    ungraded: tuple[Ungraded, ...]
 
 
 @cache
@@ -168,10 +174,16 @@ def grade_run(run: Path) -> Report:
     attempts = _attempts(run / "turns.jsonl")
     states = _snapshots(ram, attempts)
     tasks = dict.fromkeys(_task(text) for text in [*given, *attempts.values()])
-    return Report(
-        tuple(_grade(BY_TASK[t], states, attempts) for t in tasks if t in BY_TASK),
-        tuple(t for t in tasks if t not in BY_TASK),
-    )
+    grades, ungraded = [], []
+    for task in tasks:
+        if task not in BY_TASK:
+            ungraded.append(Ungraded(task, "no benchmark case"))
+            continue
+        try:
+            grades.append(_grade(BY_TASK[task], states, attempts))
+        except ValueError as error:  # a grader that needs a start the run's first state lacks
+            ungraded.append(Ungraded(task, str(error)))
+    return Report(tuple(grades), tuple(ungraded))
 
 
 def _cell(text: str) -> str:
@@ -193,8 +205,8 @@ def _print_run(run: Path, report: Report) -> None:
         final = {True: "yes", False: "no", None: "-"}[grade.final]
         print(f"| {grade.case} | {_cell(grade.task)} | {grade.attempts} | {reached} | "
               f"{where} | {final} |")
-    for task in report.ungraded:
-        print(f"| ungraded | {_cell(task)} | - | - | - | - | - | - | - |")
+    for item in report.ungraded:
+        print(f"| ungraded | {_cell(item.task)} | - | {_cell(item.reason)} | - | - | - | - | - |")
     print()
 
 

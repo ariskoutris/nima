@@ -70,7 +70,7 @@ def test_buy_in_own_attempt_and_store_during_buy(tmp_path: Path) -> None:
     assert store["first_reached_at"] == {
         "attempt": 2, "after_turn": 2, "task": BUY, "own_task": False,
     }
-    assert report["ungraded"] == ["Sell | item"]
+    assert report["ungraded"] == [{"task": "Sell | item", "reason": "no benchmark case"}]
 
 
 def test_chain_hears_speakers_across_attempts_and_keeps_first_finish(tmp_path: Path) -> None:
@@ -102,7 +102,7 @@ def test_summary_counts_runs_with_each_case(tmp_path: Path, capsys: pytest.Captu
         assert not (run / "grades.json").exists()
     tables, summary = capsys.readouterr().out.split("## Summary")
     assert "## a" in tables and "## b" in tables
-    assert r"| ungraded | Sell \| item |" in tables
+    assert r"| ungraded | Sell \| item | - | no benchmark case |" in tables
     assert "| bank_store | 1/2 |" in summary
     assert "| shop_buy_cheri | 0/1 |" in summary
     assert "| square_talk_mew | impossible |" in summary
@@ -132,6 +132,15 @@ def test_an_invalid_ram_row_is_named_by_its_line(tmp_path: Path, bad: str) -> No
     path.write_text(first + "\n" + (bad if bad in ("{", "[]") else json.dumps(row)))
     with pytest.raises(ValueError, match=r"ram.jsonl line 2"):
         grade_run(run)
+
+
+def test_a_case_whose_grader_cannot_start_is_ungraded_with_why(tmp_path: Path) -> None:
+    maze = next(case for case in CASES if case.criterion == "next_floor").task
+    run = _run(tmp_path, [maze, BUY], (BUY, [START, START]))
+    report = grade_run(run)
+    assert [grade.case for grade in report.grades] == ["shop_buy_cheri"]
+    [ungraded] = report.ungraded
+    assert ungraded.task == maze and "dungeon location unavailable" in ungraded.reason
 
 
 def test_a_run_from_before_the_ram_log_is_refused(tmp_path: Path) -> None:
