@@ -18,7 +18,7 @@ To keep the model's context small, only the five most recent turns are kept in m
 
 When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and writes the task's progress: what is done and what shows it, and what remains. The agent sees it on later turns so it can resume where it left off. The review also lists what the turns showed about the game, and a reconcile request merges those lines into a knowledge base, the agent's long-term memory.
 
-[WIP] A higher-level orchestrator reads the progress and the knowledge base, chooses the next task and gives the agent guidance from what was learned. This higher level function is necessary to act autonomously for hours, to make decisions informed by past experience and to choose what to explore next.
+[WIP] A higher-level orchestrator reads the progress and the knowledge base, chooses the next task and gives the agent guidance from what was learned. This higher level function is necessary to act autonomously for hours, to choose tasks informed by past experience and to choose what to explore next.
 
 ## Setup
 

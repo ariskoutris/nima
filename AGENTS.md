@@ -63,7 +63,8 @@ One term per concept in code, prompts, log fields, flags and docs:
   the task file or by the operator, or added by the orchestrator. The operator may also edit a
   task's text, which starts it again as a new command with no attempts, or remove it from the
   list. No code marks a task done: its progress says so, and the orchestrator doesn't choose it
-  again.
+  again. Nothing stops the orchestrator from adding a task the operator removed, or one already
+  listed.
 - orchestrator: the model request before each attempt in a task list run that reads the game
   facts, the rules and the knowledge base, the task list with each task's attempts and latest
   progress, the last `RECENT_ATTEMPTS` attempts across tasks, each by the first sentence of its
