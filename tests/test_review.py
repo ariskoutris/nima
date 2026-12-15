@@ -334,6 +334,15 @@ def test_the_review_reads_which_actions_were_not_sent(monkeypatch):
                for text in texts)
 
 
+def test_the_review_reads_a_turn_with_its_note(monkeypatch):
+    sent = answering(monkeypatch, ANSWER)
+    noted = replace(turn(), note="Lombre wants an Oran Berry.")
+    ChatReviewer(SETTINGS).review(review_input([noted]))
+    texts = [part.get("text") or "" for part in sent[0]["messages"][1]["content"]]
+    assert ("Reasoning: Lombre is below.\nNote: Lombre wants an Oran Berry.\nAction: A"
+            in "\n".join(texts))
+
+
 def test_the_instructions_say_how_to_answer_before_the_fields():
     # Without it glm-5.3-flash called tools until it had to answer, and that answer was
     # sometimes not JSON.

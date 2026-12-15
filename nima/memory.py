@@ -44,6 +44,7 @@ class Context:
     progress: Progress | None = None  # of the current task
     previous_task: Progress | None = None
     guidance: str = ""  # what the orchestrator drew for the task from its attempts and knowledge
+    notes: tuple[str, ...] = ()  # the actor's notes from the turns its progress doesn't cover
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class Turn:
     action: Action
     reasoning: str
     sent: bool = True  # False when the session did not send the press
+    note: str = ""  # what the actor kept for later turns; "" for nothing
 
 
 @dataclass(frozen=True)
@@ -79,12 +81,12 @@ class ReviewInput:
 
 
 class ShortTermMemory:
-    """Short-term memory: recent turns, and the current task's turns, progress and guidance.
-    Guidance is replaced by each new guidance and cleared when a task starts.
+    """Short-term memory: recent turns, and the current task's turns, notes, progress and
+    guidance. Guidance is replaced by each new guidance and cleared when a task starts.
 
     Recent turns outlast a task change, each labelled with the task it served. The turns
-    since the task's last review stay pending until a review of exactly those turns is
-    accepted; its progress then takes their place. Progress belongs to one
+    since the task's last review stay pending, with their notes, until a review of exactly
+    those turns is accepted; its progress then takes their place. Progress belongs to one
     task; the next task sees it as the previous task if no turn came after the review.
     """
 
@@ -164,8 +166,9 @@ class ShortTermMemory:
         self._turn_number = 0
 
     def context(self, knowledge: str, game_state: GameState) -> Context:
+        notes = tuple(turn.note for turn in self._pending if turn.note)
         return Context(self._task, knowledge, self.recent, game_state, self._progress,
-                       self._previous_task, self._guidance)
+                       self._previous_task, self._guidance, notes)
 
     def record_turn(self, turn: Turn, transition: Transition | None) -> None:
         self._pending.append(turn)

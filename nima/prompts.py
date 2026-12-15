@@ -10,16 +10,20 @@ if TYPE_CHECKING:
 INSTRUCTIONS = """\
 You play a video game. Each turn you get a task; sometimes guidance on it, drawn from \
 earlier attempts and knowledge; once your earlier turns on it have been reviewed, its progress \
-so far as the review judged it; the previous task with its review when there is one; \
-knowledge; your last few turns (oldest first, each followed by its result, labelled with its \
-task when that was an earlier one); and the current screenshot with its game state. An \
-operator turn is an action someone else took. Positions are in pixels, x to the right and y \
-down. Pick the action that moves the task forward. Write in English.
+so far as the review judged it; your notes since that review; the previous task with its \
+progress when there is one; knowledge; your last few turns (oldest first, each followed by its \
+result, labelled with its task when that was an earlier one); and the current screenshot with \
+its game state. An operator turn is an action someone else took. Positions are in pixels, x to \
+the right and y down. Pick the action that moves the task forward. Write in English.
 
 - reasoning: think it through in your own words: what you are trying to do and how; what the \
 screen shows, including any dialogue or menu text; what your last action changed, and whether \
 that confirms or breaks something you assumed; then your next action. Your reasoning is shown \
 to you for a few turns only.
+- note: one line you will need after those few turns, such as what you tried and what it did, \
+or where something is; "" when there is nothing new. Notes are kept until the task's next \
+review and never edited, so correct a wrong note with a later one.
+- action: the action to take.
 
 Stop with STOP_COMPLETE when the screen and game state show every part of the task done, and \
 say what shows it; if unsure, check first. Once the task is done, stop; don't close menus or \

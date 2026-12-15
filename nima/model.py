@@ -17,19 +17,22 @@ ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
         "reasoning": {"type": "string"},
+        "note": {"type": "string"},
         "action": {"type": "string", "enum": list(ACTION_NAMES)},
     },
-    "required": ["reasoning", "action"],
+    "required": ["reasoning", "note", "action"],
     "additionalProperties": False,
 }
 
 
 @dataclass(frozen=True)
 class Reply:
-    """The model's action and reasoning."""
+    """The model's action, its reasoning, and the note it keeps for later turns ("" for
+    none)."""
 
     action: Action
     reasoning: str
+    note: str = ""
 
 
 class Model(Protocol):
@@ -68,19 +71,23 @@ class ChatModel:
             raise ValueError(f"{self.name} returned an unknown action: {answer['action']!r}")
         if not isinstance(answer["reasoning"], str) or not answer["reasoning"].strip():
             raise ValueError(f"{self.name} returned no reasoning: {answer['reasoning']!r}")
-        return Reply(ACTIONS[answer["action"]], answer["reasoning"].strip())
+        if not isinstance(answer["note"], str):
+            raise ValueError(f"{self.name} returned an invalid note: {answer['note']!r}")
+        return Reply(ACTIONS[answer["action"]], answer["reasoning"].strip(),
+                     prompts.one_line(answer["note"]))
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, its guidance and progress, previous task, knowledge and
-    actions, earlier turns, current frame."""
+    """Build the user message: task, its guidance, progress and notes, previous task, knowledge
+    and actions, earlier turns, current frame."""
     text = [f"# Task\n{context.task}"]
     if context.guidance:
         text.append(f"# Guidance\n{context.guidance}")
     if context.progress is not None:
-        progress = context.progress
-        text.append(f"# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
-                    f"Parts of the task: {progress.evidence}")
+        text.append(f"# Progress so far\n{context.progress.text}")
+    if context.notes:
+        text.append("# Your notes (oldest first)\n"
+                    + "\n".join(f"- {note}" for note in context.notes))
     if context.previous_task is not None:
         previous = context.previous_task
         text.append(f"# Previous task\n{previous.task}\nProgress: {previous.text}")

@@ -8,7 +8,7 @@ from fakes import FRAME
 
 from emulator import Frame
 from nima import chat
-from nima.actions import Press, Stop
+from nima.actions import Press, Stop, Wait
 from nima.chat import ChatSettings, internal_reasoning, read_settings, scaled, token_usage
 from nima.memory import Context, Progress, RecentTurn
 from nima.model import ChatModel, Reply
@@ -46,7 +46,7 @@ def reply(answer, finish_reason="stop"):
 
 def test_request_carries_instructions_settings_and_memory(monkeypatch):
     sent = answering(monkeypatch, reply({
-        "reasoning": " The door is ahead. ", "action": "DOWN"}))
+        "reasoning": " The door is ahead. ", "note": "", "action": "DOWN"}))
     chat_model = ChatModel(SETTINGS)
     context = Context("Find the exit", "Avoid walls", MEMORY, UNKNOWN)
     answer = chat_model.call(context, FRAME)
@@ -73,8 +73,8 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
     assert all(part["image_url"]["url"].startswith("data:image/png;base64,")
                for part in user["content"] if part["type"] == "image_url")
     schema = payload["response_format"]["json_schema"]["schema"]
-    assert list(schema["properties"]) == ["reasoning", "action"]
-    assert schema["required"] == ["reasoning", "action"]
+    assert list(schema["properties"]) == ["reasoning", "note", "action"]
+    assert schema["required"] == ["reasoning", "note", "action"]
     assert {"WAIT", "STOP_STUCK"} <= set(schema["properties"]["action"]["enum"])
     assert chat_model.last_response["choices"][0]["message"]["reasoning"] == "The NPC is ahead."
 
@@ -82,14 +82,14 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
 @pytest.mark.parametrize("action,outcome", [
     ("STOP_COMPLETE", "complete"), ("STOP_STUCK", "stuck"), ("STOP_INVALID", "invalid")])
 def test_each_stop_action_carries_its_outcome(monkeypatch, action, outcome):
-    answering(monkeypatch, reply({"reasoning": "The dialogue closed.",
+    answering(monkeypatch, reply({"reasoning": "The dialogue closed.", "note": "",
                                   "action": action}))
     answer = ChatModel(SETTINGS).call(Context("Find the exit", "", MEMORY, UNKNOWN), FRAME)
     assert answer == Reply(Stop(outcome), "The dialogue closed.")
 
 
 def test_endpoints_without_a_key_get_no_authorization(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Wait.", "action": "WAIT"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Wait.", "note": "", "action": "WAIT"}))
     local = ChatModel(ChatSettings("http://localhost/v1/chat/completions", "local"))
     local.call(Context("Talk", "", (), UNKNOWN), FRAME)
     assert sent[0].get_header("Authorization") is None
@@ -112,9 +112,10 @@ def test_settings_come_from_the_model_table(tmp_path):
 
 
 @pytest.mark.parametrize("response,message", [
-    (reply({"reasoning": "Start.", "action": "START"}), "unknown action"),
-    (reply({"reasoning": "Press A.", "action": ["A"]}), "unknown action"),
-    (reply({"reasoning": " ", "action": "A"}), "no reasoning"),
+    (reply({"reasoning": "Start.", "note": "", "action": "START"}), "unknown action"),
+    (reply({"reasoning": "Press A.", "note": "", "action": ["A"]}), "unknown action"),
+    (reply({"reasoning": " ", "note": "", "action": "A"}), "no reasoning"),
+    (reply({"reasoning": "Press A.", "note": None, "action": "A"}), "invalid note"),
     (reply({"reasoning": "Press A.", "extra": "", "action": "A"}), "invalid answer"),
     (reply({"action": "A"}), "invalid answer"),
     (reply({"button": "A"}), "invalid answer"),
@@ -162,7 +163,7 @@ def test_scaled_repeats_each_pixel_across_and_down():
 
 
 def test_game_state_follows_each_screenshot_it_belongs_to(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Blocked.", "action": "DOWN"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Blocked.", "note": "", "action": "DOWN"}))
     memory = (RecentTurn(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
                           Press("LEFT"), "Step left.", "Find the exit"),)
     context = Context("Find the exit", "", memory, GameState(None, (4, 7), "west"))
@@ -177,7 +178,7 @@ def test_game_state_follows_each_screenshot_it_belongs_to(monkeypatch):
 
 
 def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Face it.", "action": "DOWN"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Face it.", "note": "", "action": "DOWN"}))
     state = GameState((464, 332), None, "west", (
         Character("Granbull", (456, 352), "south"), Character("Lombre", (464, 332), "east")),
         "Quilava")
@@ -192,7 +193,7 @@ def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
 
 def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the_task(
         monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Go back.", "action": "DOWN"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Go back.", "note": "", "action": "DOWN"}))
     memory = (RecentTurn(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
                           "Leave north"),
               RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None,
@@ -212,7 +213,7 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
 
 
 def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Go.", "action": "UP"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", "note": "", "action": "UP"}))
     memory = (RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
     ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
@@ -220,19 +221,36 @@ def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
 
 
 def test_the_task_progress_follows_the_task(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Go.", "action": "UP"}))
-    progress = Progress("Talk to the five", "incomplete", "Talked to two.",
-                        "Lombre: done, its box closed. Mew: nothing shows it.")
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", "note": "", "action": "UP"}))
+    progress = Progress("Talk to the five", "Talked to two.")
     ChatModel(SETTINGS).call(Context("Talk to the five", "", (), UNKNOWN, progress=progress),
                              FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert user[0]["text"].startswith(
-        "# Task\nTalk to the five\n\n# Progress so far\nReview (incomplete): Talked to two.\n"
-        "Parts of the task: Lombre: done, its box closed. Mew: nothing shows it.\n\n# Actions")
+        "# Task\nTalk to the five\n\n# Progress so far\nTalked to two.\n\n# Actions")
+
+
+def test_the_notes_follow_the_progress_oldest_first(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", "note": "", "action": "UP"}))
+    progress = Progress("Talk to the five", "Talked to two.")
+    ChatModel(SETTINGS).call(Context("Talk to the five", "", (), UNKNOWN, progress=progress,
+                                     notes=("Lombre is by the pond.", "Mew isn't here.")),
+                             FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert user[0]["text"].startswith(
+        "# Task\nTalk to the five\n\n# Progress so far\nTalked to two.\n\n"
+        "# Your notes (oldest first)\n- Lombre is by the pond.\n- Mew isn't here.\n\n# Actions")
+
+
+def test_the_note_is_read_on_one_line(monkeypatch):
+    answering(monkeypatch, reply({"reasoning": "Blocked.", "note": " The east door\n is locked. ",
+                                  "action": "WAIT"}))
+    answer = ChatModel(SETTINGS).call(Context("Find the exit", "", (), UNKNOWN), FRAME)
+    assert answer == Reply(Wait(), "Blocked.", "The east door is locked.")
 
 
 def test_guidance_follows_the_task(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "Go.", "action": "UP"}))
+    sent = answering(monkeypatch, reply({"reasoning": "Go.", "note": "", "action": "UP"}))
     ChatModel(SETTINGS).call(Context("Buy a berry", "", (), UNKNOWN,
                                      guidance="The shop is west of the plaza."), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
@@ -242,7 +260,7 @@ def test_guidance_follows_the_task(monkeypatch):
 
 
 def test_an_action_the_session_did_not_send_says_so(monkeypatch):
-    sent = answering(monkeypatch, reply({"reasoning": "A menu.", "action": "B"}))
+    sent = answering(monkeypatch, reply({"reasoning": "A menu.", "note": "", "action": "B"}))
     memory = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
                           "Find the exit", sent=False),)
     ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)

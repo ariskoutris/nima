@@ -54,7 +54,7 @@ def test_turn_rows_carry_the_task_and_action(tmp_path):
 
 
 def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
-    model = ScriptedModel()
+    model = ScriptedModel(note="The exit is north.")
     response = {"choices": [{"message": {"content": "{}", "reasoning": "Thinking."}}],
                 "usage": {"prompt_tokens": 900, "completion_tokens": 60,
                           "completion_tokens_details": {"reasoning_tokens": 20}}}
@@ -75,17 +75,17 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
         "memory": [{"screenshot": "frames/000000.png", "game_state": unknown,
                     "action": {"type": "press", "button": "A"}, "reasoning": "Scripted.",
                     "task": "Find exit", "sent": True}],
-        "progress": None, "previous_task": None}
+        "progress": None, "previous_task": None, "notes": ["The exit is north."]}
 
 
-def test_actor_rows_carry_the_model_reasoning(tmp_path):
-    model = ScriptedModel(reasoning="Door ahead.")
+def test_actor_rows_carry_the_model_reasoning_and_note(tmp_path):
+    model = ScriptedModel(reasoning="Door ahead.", note="The door leads out.")
     log, actor, session = setup(tmp_path, model)
     log.record_turn(*actor.act(session))
     log.record_manual(Press("B"), actor.manual(session, Press("B")))
     action, manual = turns(tmp_path)
-    assert action["reasoning"] == "Door ahead."
-    assert "reasoning" not in manual
+    assert (action["reasoning"], action["note"]) == ("Door ahead.", "The door leads out.")
+    assert not {"reasoning", "note"} & manual.keys()
     assert log.recent()[1]["reasoning"] == "Door ahead."  # the live view shows it
 
 

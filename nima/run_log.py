@@ -234,7 +234,8 @@ class RunLog:
                        "progress": (dataclasses.asdict(context.progress)
                                     if context.progress else None),
                        "previous_task": (dataclasses.asdict(context.previous_task)
-                                         if context.previous_task else None)}
+                                         if context.previous_task else None),
+                       "notes": list(context.notes)}
         for call in calls:
             _append(self._output / "model_calls.jsonl", {
                 "turn": self._turns, "ms": call["ms"], "tokens": token_usage(call["response"]),
@@ -252,7 +253,7 @@ class RunLog:
 
 
 def _reply_fields(turn: Turn) -> dict:
-    return {"reasoning": turn.reasoning}
+    return {"reasoning": turn.reasoning, "note": turn.note}
 
 
 def _append(path: Path, row: dict) -> dict:

@@ -230,6 +230,7 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
         if number in key_turns:
             content.append(image(turn.observation.frame))
         lines = [*_state(turn.observation), f"Reasoning: {turn.reasoning}",
+                 *([f"Note: {turn.note}"] if turn.note else []),
                  f"Action: {name(turn.action)}"
                  + ("" if turn.sent else f" ({NOT_SENT})")]
         content.append({"type": "text", "text": "\n".join(lines)})

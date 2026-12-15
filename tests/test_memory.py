@@ -26,8 +26,8 @@ def memory() -> ShortTermMemory:
     return result
 
 
-def record(memory: ShortTermMemory, *, action: Action = ACTION) -> Turn:
-    turn = Turn(SCREEN, memory.context("", STATE), action, "Look around.")
+def record(memory: ShortTermMemory, *, action: Action = ACTION, note: str = "") -> Turn:
+    turn = Turn(SCREEN, memory.context("", STATE), action, "Look around.", note=note)
     memory.record_turn(turn, None if isinstance(action, Stop) else TRANSITION)
     return turn
 
@@ -144,7 +144,7 @@ def test_the_task_keeps_its_turns_for_the_review(memory):
 
 def test_turn_holds_what_the_actor_produced_and_whether_its_action_was_sent():
     assert {field.name for field in fields(Turn)} == {
-        "observation", "context", "action", "reasoning", "sent"}
+        "observation", "context", "action", "reasoning", "sent", "note"}
 
 
 def test_review_removes_exactly_the_pending_prefix_and_records_progress(memory):
@@ -159,6 +159,18 @@ def test_review_removes_exactly_the_pending_prefix_and_records_progress(memory):
     assert memory.review_input(FINAL, "").progress == EXIT_PROGRESS
     memory.start_task("Talk to Granbull")
     assert memory.previous_task is None  # a turn came after the review
+
+
+def test_the_notes_are_those_of_the_turns_the_progress_does_not_cover(memory):
+    record(memory, note="The door is locked.")
+    record(memory)
+    input = memory.review_input(FINAL, "")
+    record(memory, note="The key is in the pot.")
+    assert memory.context("", STATE).notes == ("The door is locked.", "The key is in the pot.")
+    memory.accept_review(input, EXIT_PROGRESS)
+    assert memory.context("", STATE).notes == ("The key is in the pot.",)
+    memory.start_task("Talk to Granbull")
+    assert memory.context("", STATE).notes == ()
 
 
 def test_review_rejects_a_nonmatching_prefix(memory):

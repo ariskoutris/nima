@@ -34,7 +34,7 @@ class ScriptedModel:
 
     Actions are model-facing names, and the last one repeats. Each call replies
     Stop with ``outcome`` instead when ``stop()`` returns True, and raises ``error`` when one is
-    given.
+    given. Every reply carries ``note``.
     With a ``gate``, each call sets ``entered`` and then waits for the gate.
     """
 
@@ -42,9 +42,10 @@ class ScriptedModel:
                  stop: Callable[[], bool] = lambda: False, *,
                  gate: threading.Event | None = None, error: Exception | None = None,
                  reasoning: str = "Scripted.",
-                 outcome: Outcome = "complete") -> None:
+                 outcome: Outcome = "complete", note: str = "") -> None:
         self.actions = list(actions)
         self.reasoning = reasoning
+        self.note = note
         self.stop = stop
         self.outcome = outcome
         self.gate = gate
@@ -58,10 +59,10 @@ class ScriptedModel:
     def call(self, context, frame) -> Reply:
         self._called("call", context, frame)
         if self.stop():
-            return Reply(Stop(self.outcome), self.reasoning)
+            return Reply(Stop(self.outcome), self.reasoning, self.note)
         action = self.actions[min(self._chosen, len(self.actions) - 1)]
         self._chosen += 1
-        return Reply(GAME_ACTIONS[action], self.reasoning)
+        return Reply(GAME_ACTIONS[action], self.reasoning, self.note)
 
     def _called(self, *call) -> None:
         self.calls.append(call)

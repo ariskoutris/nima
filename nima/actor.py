@@ -115,7 +115,7 @@ class Actor:
             case action:
                 transition = session.apply(action)
         sent = transition is None or transition.sent
-        turn = Turn(observation, context, reply.action, reply.reasoning, sent)
+        turn = Turn(observation, context, reply.action, reply.reasoning, sent, reply.note)
         self._memory.record_turn(turn, transition)
         return turn, transition
 
