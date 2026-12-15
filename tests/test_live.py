@@ -148,6 +148,20 @@ def test_edit_wakes_an_idle_run_with_a_fresh_command(start_run):
     assert not state["idle"] and not state["notice"]
 
 
+def test_an_edit_to_the_same_text_starts_the_task_afresh(start_run):
+    orchestrator = ScriptedOrchestrator([Choice("Play.", 1, ""), Choice("Finished.", None, ""),
+                                         Choice("Again.", 1, ""), Choice("Finished.", None, "")])
+    model = ScriptedModel(stop=votes(True, True))
+    run, _ = start_run(model, orchestrator=orchestrator)
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "start"})
+    wait_until(run, lambda state: state["idle"] and state["tasks"][0]["progress"])
+    run.control({"command": "edit", "list": 0, "id": 1, "text": "Find exit"})
+    wait_until(run, lambda state: state["idle"] and len(model.calls) == 2)
+    first, again = (context for _, context, _ in model.calls)
+    assert first.progress is None and again.progress is None
+
+
 @pytest.mark.parametrize("command", ["reset", "upload"])
 def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, command):
     reviewer = ScriptedReviewer(learned=["The exit is north."])

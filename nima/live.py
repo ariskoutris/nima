@@ -410,7 +410,7 @@ class LiveRun:
                             case GiveTask(text):
                                 self._tasks.tasks.give(text)
                             case EditTask(id, text):
-                                self._tasks.tasks.edit(id, text)
+                                self._tasks.edit(id, text)
                             case RemoveTask(id):
                                 self._tasks.tasks.remove(id)
                     except ValueError as exc:

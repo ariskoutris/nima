@@ -85,7 +85,7 @@ class TaskRun:
         self._actor, self._knowledge, self._log, self._session = actor, knowledge, log, session
         self._orchestrator, self._reviewer = orchestrator, reviewer
         self._attempts, self._limit = attempts, limit
-        self._playing: tuple[int, str] | None = None  # the task the actor has, with its text
+        self._playing: int | None = None  # the task the actor has
         self.choice: Choice | None = None  # the orchestrator's latest accepted choice
 
     def choose(self) -> int | None | OrchestratorError:
@@ -102,13 +102,24 @@ class TaskRun:
         if chosen is None:
             return None
         task = self.tasks.task(chosen)
-        if (task.id, task.text) != self._playing:
+        if task.id != self._playing:
             progress = task.progress()
             self._actor.start_task(task.text, None if progress is None
                                    else Progress(task.text, progress))
-            self._playing = (task.id, task.text)
+            self._playing = task.id
         self._actor.set_guidance(choice.guidance)
         return chosen
+
+    def edit(self, id: int, text: str) -> None:
+        """Make task ``id`` the new command ``text``, which the actor starts afresh when it is
+        next chosen, even with the same text.
+
+        Raises:
+            ValueError: for empty text or an unknown task id.
+        """
+        self.tasks.edit(id, text)
+        if id == self._playing:
+            self._playing = None
 
     def play(self, id: int,
              between_turns: BetweenTurns = lambda _turn, _ended: None) -> HandOff:
