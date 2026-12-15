@@ -34,7 +34,7 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
         {"event": "review", "attempt": 11, "findings": [" "]},
         {"event": "review", "attempt": 2, "error": None,
          "findings": [{"text": "Closed", "repeats": 1}, {"text": "At night"}]},
-        {"event": "review", "attempt": 3, "findings": ["Morning"]},
+        {"event": "review", "attempt": 3, "error": None, "learned": ["Morning"]},
     ]
     (tmp_path / "turns.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     output = tmp_path / "replay"

@@ -1,4 +1,4 @@
-"""Replay a run's review findings in order and save each knowledge base rewrite."""
+"""Replay what a run's reviews learned, in order, and save each knowledge base rewrite."""
 
 import argparse
 import json
@@ -13,18 +13,19 @@ from nima.reconcile import ChatReconciler, Reconciler
 
 
 def reviews(run_dir: Path) -> Iterator[tuple[int | None, tuple[str, ...]]]:
-    """Yield the attempt and findings of each successful review with observations."""
+    """Yield the attempt and learned lines of each successful review that learned any. Runs
+    logged before format 48 name the lines ``findings``, as text or as objects with a text."""
     with (run_dir / "turns.jsonl").open(encoding="utf-8") as turns:
         for line in turns:
             row = json.loads(line)
             if row["event"] != "review" or row.get("error"):
                 continue
-            findings = row["findings"]
-            if not isinstance(findings, list):
-                raise ValueError("expected a list of findings")
-            if findings:
-                yield row["attempt"], tuple(f["text"] if isinstance(f, dict) else f
-                                            for f in findings)
+            learned = row["learned"] if "learned" in row else row["findings"]
+            if not isinstance(learned, list):
+                raise ValueError("expected a list of learned lines")
+            if learned:
+                yield row["attempt"], tuple(item["text"] if isinstance(item, dict) else item
+                                            for item in learned)
 
 
 def replay(run_dir: Path, output: Path, reconciler: Reconciler, facts: str = "",
