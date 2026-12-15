@@ -141,9 +141,13 @@ def test_recent_attempts_span_tasks_in_order_with_full_progress_only_under_tasks
     ("Done! More.", "Done!"),
     ("A clue?\nMaybe.", "A clue?"),
     ("Moved 1.5 steps", "Moved 1.5 steps"),
+    ("Reached Mt. Thunder and spoke to Granbull. Then left.",
+     "Reached Mt. Thunder and spoke to Granbull."),
+    ('Granbull said "Go north." The actor went north.', 'Granbull said "Go north."'),
     ("", ""),
 ])
-def test_first_sentence(text: str, expected: str) -> None:
+def test_first_sentence_ends_at_the_first_sentence_s_punctuation(text: str,
+                                                                 expected: str) -> None:
     assert first_sentence(text) == expected
 
 

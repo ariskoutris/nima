@@ -17,6 +17,8 @@ ORCHESTRATOR_MAX_TOKENS = 8192
 MAX_REJECTED_CHOICES = 1
 REJECTION_SHOWN = 300
 NEW_LABEL, END_LABEL = "new task", "end"
+# Abbreviations a sentence doesn't end at; the game's place names include Mt. Thunder.
+ABBREVIATIONS = (" Mt.", " Mr.", " Mrs.", " Ms.", " Dr.", " St.", " e.g.", " i.e.", " vs.")
 FIELDS = ("reasoning", "next", "new", "guidance")
 
 INSTRUCTIONS = f"""You keep the task list of an agent that plays a video game and choose what
@@ -186,8 +188,13 @@ def orchestrate(orchestrator: Orchestrator, input: OrchestratorInput,
 
 
 def first_sentence(text: str) -> str:
-    """Keep the first sentence on one line, splitting at punctuation before whitespace."""
-    return re.split(r"(?<=[.!?])\s+", prompts.one_line(text), maxsplit=1)[0]
+    """Keep the first sentence on one line: up to the first ., ! or ?, with any closing quote,
+    before whitespace, unless it ends an abbreviation such as "Mt."."""
+    text = prompts.one_line(text)
+    for end in re.finditer(r"[.!?][\"'”’)]*(?=\s)", text):
+        if not text[:end.end()].endswith(ABBREVIATIONS):
+            return text[:end.end()]
+    return text
 
 
 def _ending(attempt: Attempt) -> str:
