@@ -9,7 +9,7 @@ from typing import Callable, Sequence
 
 from emulator import Frame
 from nima.actions import GAME_ACTIONS, Outcome, Stop
-from nima.memory import ReviewInput, Verdict
+from nima.memory import ReviewInput
 from nima.model import Reply
 from nima.orchestrator import Choice, OrchestratorInput
 from nima.ram_state import (
@@ -92,18 +92,13 @@ class ScriptedOrchestrator:
 
 
 class ScriptedReviewer:
-    """Return a review with the next of ``verdicts`` (the last repeats) and ``findings``, or
-    raise ``error``, and record each review input. With a ``gate``, each review sets
+    """Return a review numbering its progress ("Scripted progress 1.", ...) with ``learned``,
+    or raise ``error``, and record each review input. With a ``gate``, each review sets
     ``entered`` and then waits for the gate."""
 
-    def __init__(self, findings: Sequence[str] = (),
-                 verdicts: Sequence[Verdict] = ("complete",),
-                 error: Exception | None = None, *,
+    def __init__(self, learned: Sequence[str] = (), error: Exception | None = None, *,
                  gate: threading.Event | None = None) -> None:
-        if not verdicts:
-            raise ValueError("give the scripted reviewer at least one verdict")
-        self.findings = tuple(findings)
-        self.verdicts = tuple(verdicts)
+        self.learned = tuple(learned)
         self.error = error
         self.gate = gate
         self.entered = threading.Event()
@@ -118,8 +113,7 @@ class ScriptedReviewer:
             raise ValueError("no turns to review")
         if self.error is not None:
             raise self.error
-        verdict = self.verdicts[min(len(self.reviews), len(self.verdicts)) - 1]
-        return Review("Scripted summary.", verdict, "Scripted evidence.", self.findings,
+        return Review(f"Scripted progress {len(self.reviews)}.", self.learned,
                       tuple(range(1, len(input.turns) + 1)))
 
 

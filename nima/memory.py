@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from nima.actions import Action, GameAction
     from nima.session import GameState, Observation, Transition
 
 MEMORY_TURNS = 5  # not yet tuned
-Verdict = Literal["complete", "incomplete"]
 
 
 @dataclass(frozen=True)
@@ -27,13 +26,11 @@ class RecentTurn:
 
 @dataclass(frozen=True)
 class Progress:
-    """Where a task stands, as its latest review judged it: the summary, and the evidence for
-    each part of the task."""
+    """Where a task stands, as its latest review wrote it: what is done and what shows it, what
+    remains, and the run's current situation."""
 
     task: str
-    verdict: Verdict
-    summary: str
-    evidence: str
+    text: str
 
 
 @dataclass(frozen=True)

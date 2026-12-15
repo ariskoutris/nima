@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 47  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 48  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -154,7 +154,7 @@ class RunLog:
         self._attempt = None
 
     def record_task_end(self, task: str, status: TaskStatus) -> None:
-        """Record how a task played in attempts ended: done, stopped, capped or error."""
+        """Record how a task played in attempts ended: stopped, capped or error."""
         self._write("task_end", {"task": task, "status": status})
 
     def record_orchestration(self, input: OrchestratorInput, result: Choice | OrchestratorError,

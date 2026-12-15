@@ -83,8 +83,7 @@ def _content(context: Context, frame: Frame) -> list[dict]:
                     f"Parts of the task: {progress.evidence}")
     if context.previous_task is not None:
         previous = context.previous_task
-        text.append(f"# Previous task\n{previous.task}\n"
-                    f"Review ({previous.verdict}): {previous.summary}")
+        text.append(f"# Previous task\n{previous.task}\nProgress: {previous.text}")
     if context.knowledge:
         text.append(f"# Knowledge\n{context.knowledge}")
     text.append("# Actions\n" + "\n".join(

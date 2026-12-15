@@ -1,41 +1,39 @@
-"""The review of a task's turns: what happened, whether the task is done, and facts about the
-game for long-term memory."""
+"""The review of a task's turns: where the task stands, and what they showed about the game for
+long-term memory."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol, get_args
+from typing import TYPE_CHECKING, Protocol
 
 from nima.actions import name
 from nima.chat import ChatSettings, api_key, image
-from nima.memory import Progress, ReviewInput, Turn, Verdict
+from nima.memory import ReviewInput, Turn
 from nima.prompts import NOT_SENT, describe, nearby, one_line
 from nima.tools import Tool, ToolCall, ToolResult, ask
 
 if TYPE_CHECKING:
     from nima.session import Observation
 
-# The answer holds a whole task's summary, evidence and findings, with dialogue quoted in full;
+# The answer holds a whole task's progress and what it learned, with dialogue quoted in full;
 # not yet tuned.
 REVIEW_MAX_TOKENS = 8192
 # The screenshots of other turns a review may load: in one call, and in all, which also bounds
 # several calls in one response.
 MAX_SCREENSHOTS_PER_CALL = 10
 MAX_SCREENSHOTS_PER_REVIEW = 30
-VERDICTS: tuple[str, ...] = get_args(Verdict)
-# Key order makes the model summarise and cite evidence before it gives the verdict.
 REVIEW_SCHEMA = {
     "type": "object",
     "properties": {
-        "summary": {"type": "string"},
-        "evidence": {"type": "string"},
-        "verdict": {"type": "string", "enum": list(VERDICTS)},
-        "findings": {"type": "array", "items": {"type": "string"}}},
-    "required": ["summary", "evidence", "verdict", "findings"],
+        "progress": {"type": "string"},
+        "learned": {"type": "array", "items": {"type": "string"}}},
+    "required": ["progress", "learned"],
     "additionalProperties": False,
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
+# Keeping earlier progress stopped searches the actor had forgotten (2026-12-08). The first
+# sentence of progress is what the orchestrator sees of each recent attempt.
 REVIEW_INSTRUCTIONS = """\
 You review a player's turns on a task in a video game. You get the task; the previous task \
 with its last review, when there is one; the game knowledge; guidance the player was given (a \
@@ -65,20 +63,15 @@ characters only as the game state names them. [] when there is nothing new."""
 
 @dataclass(frozen=True)
 class Review:
-    """What a task's turns show. The verdict judges the task from evidence, independently of
+    """What a task's turns show, judged from the screens and the game state, independently of
     the actor's claim."""
 
-    summary: str
-    verdict: Verdict
-    evidence: str
-    findings: tuple[str, ...]  # facts about the game, each standing alone
+    progress: str  # where the task stands, whether it is done, and the run's situation
+    learned: tuple[str, ...]  # what the turns showed that holds on another visit
     # The turns whose screenshots the review saw, numbered from 1; it always sees the final
     # screen.
     shown_turns: tuple[int, ...]
     tool_calls: tuple[ToolCall, ...] = ()  # rejected ones included
-
-    def progress(self, task: str) -> Progress:
-        return Progress(task, self.verdict, self.summary, self.evidence)
 
 
 @dataclass(frozen=True)
@@ -202,15 +195,11 @@ class ChatReviewer:
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
             raise ValueError(f"{model} returned an invalid review: {answer!r}")
-        summary, evidence = (_text(answer[key], key, model) for key in ("summary", "evidence"))
-        if answer["verdict"] not in VERDICTS:
-            raise ValueError(f"{model} returned an invalid verdict: {answer['verdict']!r}")
-        findings = answer["findings"]
-        if not isinstance(findings, list) or not all(
-                isinstance(finding, str) for finding in findings):
-            raise ValueError(f"{model} returned invalid findings: {findings!r}")
-        return Review(summary, answer["verdict"], evidence,
-                      tuple(one_line(finding) for finding in findings if finding.strip()),
+        progress = _text(answer["progress"], "progress", model)
+        learned = answer["learned"]
+        if not isinstance(learned, list) or not all(isinstance(line, str) for line in learned):
+            raise ValueError(f"{model} returned invalid learned lines: {learned!r}")
+        return Review(progress, tuple(one_line(line) for line in learned if line.strip()),
                       screenshots.shown, asked.calls)
 
 
@@ -230,11 +219,9 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
     if input.guidance:
         text += f"\n\n# Guidance the player was given\n{input.guidance}"
     if previous_task is not None:
-        text += (f"\n\n# Previous task\n{previous_task.task}\n"
-                 f"Review ({previous_task.verdict}): {previous_task.summary}")
+        text += f"\n\n# Previous task\n{previous_task.task}\nProgress: {previous_task.text}"
     if progress is not None:
-        text += (f"\n\n# Progress so far\nReview ({progress.verdict}): {progress.summary}\n"
-                 f"Parts of the task: {progress.evidence}\n\n# Turns since")
+        text += f"\n\n# Progress so far\n{progress.text}\n\n# Turns since"
     else:
         text += "\n\n# Turns"
     content = [{"type": "text", "text": text}]

@@ -15,8 +15,8 @@ SCREEN = Observation(FRAME, "frames/000000.png", STATE)
 FINAL = Observation(FRAME, "frames/000001.png", STATE)
 TRANSITION = Transition(SCREEN, FINAL, 0, 1, 0, 12)
 ACTION = Press("A")
-EXIT_PROGRESS = Progress("Find exit", "incomplete", "Walked north.", "Evidence.")
-EXIT_COMPLETE = Progress("Find exit", "complete", "Left by the north exit.", "Evidence.")
+EXIT_PROGRESS = Progress("Find exit", "Walked north.")
+EXIT_COMPLETE = Progress("Find exit", "Left by the north exit.")
 
 
 @pytest.fixture
@@ -52,11 +52,11 @@ def test_the_previous_task_is_the_last_review_of_the_task_before(memory):
 
     memory.set_task("Talk to Granbull")
     assert record(memory).context.previous_task == EXIT_COMPLETE
-    accept(memory, Progress("Talk to Granbull", "incomplete", "Granbull not found.", "Evidence."))
+    accept(memory, Progress("Talk to Granbull", "Granbull not found."))
     memory.set_task("Talk to Granbull")
     assert record(memory).context.previous_task == EXIT_COMPLETE
 
-    complete = Progress("Talk to Granbull", "complete", "Talked to Granbull.", "Evidence.")
+    complete = Progress("Talk to Granbull", "Talked to Granbull.")
     accept(memory, complete)
     memory.set_task("Shop")
     assert record(memory).context.previous_task == complete
@@ -94,7 +94,7 @@ def test_a_review_becomes_the_task_progress_until_another_task_starts(memory):
 def test_a_review_of_another_task_is_refused(memory):
     record(memory)
     input = memory.review_input(FINAL, "")
-    other_task = Progress("Talk to Granbull", "complete", "Talked.", "Evidence.")
+    other_task = Progress("Talk to Granbull", "Talked.")
     with pytest.raises(ValueError, match="not of the current task"):
         memory.accept_review(input, other_task)
     assert memory.turns == input.turns
@@ -138,7 +138,7 @@ def test_the_task_keeps_its_turns_for_the_review(memory):
     memory.reset()
     assert memory.turns == ()
     record(memory)
-    accept(memory, Progress("Talk to Granbull", "incomplete", "Looked around.", "Evidence."))
+    accept(memory, Progress("Talk to Granbull", "Looked around."))
     assert memory.turns == () and len(memory.recent) == 1
 
 
@@ -186,7 +186,7 @@ def test_reset_keeps_task_text_and_clears_entries_pending_reviews_and_turn_count
     memory.start_task("Talk to Granbull")
     record(memory)
     input = memory.review_input(FINAL, "")
-    progress = Progress("Talk to Granbull", "incomplete", "Found the pond.", "Evidence.")
+    progress = Progress("Talk to Granbull", "Found the pond.")
     record(memory)
     memory.accept_review(input, progress)
     assert memory.previous_task == EXIT_COMPLETE and memory.progress == progress

@@ -199,13 +199,13 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
                           "Leave north"),
               RecentTurn(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
                           "Talk to Mew"))
-    previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
+    previous = Progress("Leave north", "Walked off the north edge.")
     ChatModel(SETTINGS).call(Context("Talk to Mew", "", memory, UNKNOWN,
                                      previous_task=previous), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert user[0]["text"].startswith(
         "# Task\nTalk to Mew\n\n# Previous task\nLeave north\n"
-        "Review (complete): Walked off the north edge.\n\n# Actions")
+        "Progress: Walked off the north edge.\n\n# Actions")
     headings = [part["text"] for part in user if part.get("text", "").startswith("## Turn")]
     assert headings == ["## Turn -3 (earlier task: Leave north)",
                         "## Turn -2 (operator, earlier task: Leave north)", "## Turn -1"]

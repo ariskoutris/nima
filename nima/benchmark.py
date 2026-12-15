@@ -295,7 +295,6 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
     (output / "states/final.sav").write_bytes(final.save_ram)
     reached = reached_at is not None
     claimed = attempt.outcome == "complete"  # a stuck or invalid Stop gives up instead
-    verdict = reviewed.verdict if isinstance(reviewed, Review) else None
     result = {"case": case.id, "task": case.task, "reached": reached,
               "claimed_reached": claimed and reached,
               "missed": reached and not claimed,
@@ -306,8 +305,7 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
               "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
               "turns": sum(hand_off.attempt.turns for hand_off in played.hand_offs),
               "seconds": round(sum(hand_off.attempt.seconds for hand_off in played.hand_offs), 2),
-              "error": attempt.error, "verdict": verdict,
-              "verdict_agrees": None if verdict is None else (verdict == "complete") == reached,
+              "error": attempt.error,
               "review_error": reviewed.message if isinstance(reviewed, ReviewError) else None,
               # Money or items that changed show work outside the task, such as selling.
               "inventory": _inventory_change(initial, session.ram_state())}
@@ -357,16 +355,13 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
         played = play_task(actor, session, log, reviewer, case.task, numbers,
                            between_turns=reach)
         heard |= grader.spoke
-        reached, done = reach.turn is not None, played.status == "done"
         results.append({
             "case": case.id, "task": case.task, "status": played.status, "error": None,
             "attempts": len(played.hand_offs),
             "actions": sum(hand_off.attempt.actions for hand_off in played.hand_offs),
-            "reached": reached, "reached_at": reach.turn, "first_reached_at": reach.first,
-            "done_unreached": done and not reached, "reached_not_done": reached and not done,
+            "reached": reach.turn is not None, "reached_at": reach.turn,
+            "first_reached_at": reach.first,
             "endings": [hand_off.attempt.ended for hand_off in played.hand_offs],
-            "verdicts": [hand_off.review.verdict if isinstance(hand_off.review, Review) else None
-                         for hand_off in played.hand_offs],
             "inventory": _inventory_change(initial, session.ram_state())})
         report_chain(results, output)
         print(f"  {played.status} after {len(played.hand_offs)} attempts", flush=True)
@@ -378,20 +373,17 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
 def report_chain(results: list[dict], output: Path) -> None:
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["# Chained game tasks", "",
-             "| Case | Status | Reached | Done unreached | Reached not done | Endings "
-             "| Verdicts | Actions |",
-             "|---|---|:---:|:---:|:---:|---|---|---:|"]
+             "| Case | Status | Reached | Endings | Actions |",
+             "|---|---|:---:|---|---:|"]
     for row in results:
         if row["error"]:
-            lines.append(f"| {row['case']} | error: {row['error']} | | | | | | |")
+            lines.append(f"| {row['case']} | error: {row['error']} | | | |")
             continue
-        verdicts = ", ".join(verdict or "—" for verdict in row["verdicts"])
         lines.append(f"| {row['case']} | {row['status']} | {row['reached']} | "
-                     f"{row['done_unreached']} | {row['reached_not_done']} | "
-                     f"{', '.join(row['endings'])} | {verdicts} | {row['actions']} |")
+                     f"{', '.join(row['endings'])} | {row['actions']} |")
     lines += ["", "Each case starts wherever the case before left the game. The hidden grader "
-              "measures reach independently from the review's verdict; reached at turn 0 means "
-              "the case was already reached when it began.", ""]
+              "measures reach from RAM; reached at turn 0 means the case was already reached "
+              "when it began.", ""]
     (output / "report.md").write_text("\n".join(lines))
 
 
@@ -399,17 +391,15 @@ def report(results: list[dict], output: Path) -> None:
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     lines = ["# Game task benchmark", "",
              "| Case | Reached | Claimed reached | Missed | Claimed unreached | Outcome "
-             "| Verdict agrees | Status | Attempts | Actions | Seconds |",
-             "|---|:---:|:---:|:---:|:---:|---|:---:|---|---:|---:|---:|"]
+             "| Status | Attempts | Actions | Seconds |",
+             "|---|:---:|:---:|:---:|:---:|---|---|---:|---:|---:|"]
     for row in results:
-        agrees = "—" if row["verdict_agrees"] is None else row["verdict_agrees"]
         lines.append(f"| {row['case']} | {row['reached']} | {row['claimed_reached']} | "
                      f"{row['missed']} | {row['claimed_unreached']} | "
-                     f"{row['outcome'] or '—'} | {agrees} | {row['status']} | {row['attempts']} | "
+                     f"{row['outcome'] or '—'} | {row['status']} | {row['attempts']} | "
                      f"{row['actions']} | {row['seconds']} |")
-    lines += ["", "The hidden grader tracks reach across the task's attempts. Outcome and "
-              "verdict refer to the final attempt. The final verdict agrees when it calls "
-              "the case complete exactly when the grader saw it reached.", ""]
+    lines += ["", "The hidden grader tracks reach across the task's attempts. Outcome refers "
+              "to the final attempt.", ""]
     (output / "report.md").write_text("\n".join(lines))
 
 

@@ -138,7 +138,7 @@ class LiveRun:
         self._tasks: TaskRun | None = None
         self._played = 0  # attempts of the current list
         self._playing: int | None = None  # the task whose attempt is in progress
-        self._findings: list[str] = []  # from the last review
+        self._learned: list[str] = []  # from the last review
         self._published_memory = Published([])
         self._condition = threading.Condition()
         self._mode = "paused"  # paused | running | one_turn
@@ -178,7 +178,7 @@ class LiveRun:
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
                     "history": self._published_memory.history,
-                    "findings": list(self._findings),
+                    "learned": list(self._learned),
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
 
@@ -346,9 +346,9 @@ class LiveRun:
                 case HandOff(review=ReviewError(message=message)):
                     self._error = f"Review failed: {message}"
                     self._mode = "paused"
-                    self._findings = []
-                case HandOff(review=Review(findings=findings)):
-                    self._findings = list(findings)
+                    self._learned = []
+                case HandOff(review=Review(learned=learned)):
+                    self._learned = list(learned)
             self._write_report()
         self._after_step()
 
@@ -449,7 +449,7 @@ class LiveRun:
         assert self._session is not None
         self._tasks = TaskRun(TaskList(), self._actor, self._known, self._log, self._session,
                               self._orchestrator, self._reviewer, self._attempts)
-        self._played, self._idle, self._findings = 0, False, []
+        self._played, self._idle, self._learned = 0, False, []
         self._write_report()
 
     def _write_report(self) -> None:

@@ -85,7 +85,7 @@ function state() {
     tasks: [{id: 1, text: 'Explore', state: 'open', reason: '', origin: 'given', attempts: 0}],
     playing: {id: 1, text: 'Explore'}, pending: [],
     orchestrator: {reasoning: 'Only task 1 is open.', guidance: 'The exit is north.', set_aside: []},
-    actions: ['A'], findings: [], reset_count: 0,
+    actions: ['A'], learned: [], reset_count: 0,
     history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'actor',
       reasoning: '<b>Reasoning stays plain text</b>', task: 'Explore', model_ms: 10, tick_before: 20}]};
 }

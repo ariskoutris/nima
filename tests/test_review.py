@@ -1,5 +1,5 @@
-"""The chat reviewer reads an attempt's turns as text with key screenshots and returns its
-summary, verdict and findings."""
+"""The chat reviewer reads an attempt's turns as text with key screenshots and returns the
+task's progress and what the turns showed about the game."""
 
 import io
 import json
@@ -31,8 +31,8 @@ STATE = GameState((100, 100), None, "down", characters=(
     Character("Lombre", (100, 116), "up"),))
 FINAL = Observation(FRAME, "frames/000009.png", GameState((100, 100), None, "down"))
 PRESS_A = Press("A")
-ANSWER = {"summary": " Talked to Lombre. ", "evidence": "Turn 2 shows the box.",
-          "verdict": "complete", "findings": [" Lombre by the pond: 'Hello\n there.' ", " "]}
+ANSWER = {"progress": " Talked to Lombre. ",
+          "learned": [" Lombre by the pond: 'Hello\n there.' ", " "]}
 
 
 def turn(reasoning="Lombre is below.", action=PRESS_A, frame=FRAME) -> Turn:
@@ -105,8 +105,8 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
              turn(frame=frame(3)), turn(frame=frame(4)),
              turn("Done.", Stop("complete"), frame=frame(5))]
     result = ChatReviewer(SETTINGS).review(review_input(turns))
-    assert result == Review("Talked to Lombre.", "complete", "Turn 2 shows the box.",
-                            ("Lombre by the pond: 'Hello there.'",), (1, 5))
+    assert result == Review("Talked to Lombre.", ("Lombre by the pond: 'Hello there.'",),
+                            (1, 5))
     [payload] = sent
     assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
     [tool] = payload["tools"]
@@ -115,8 +115,8 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     assert tool["function"]["parameters"]["properties"]["turns"]["items"]["maximum"] == 5
     assert payload["max_tokens"] == REVIEW_MAX_TOKENS
     schema = payload["response_format"]["json_schema"]["schema"]
-    assert schema["required"] == ["summary", "evidence", "verdict", "findings"]
-    assert schema["properties"]["findings"]["items"] == {"type": "string"}
+    assert schema["required"] == ["progress", "learned"]
+    assert schema["properties"]["learned"]["items"] == {"type": "string"}
     content = payload["messages"][1]["content"]
     headings = [part["text"].split("\n")[0] for part in content if part["type"] == "text"
                 and part["text"].startswith("#")]
@@ -138,13 +138,11 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
 
 def test_the_progress_comes_before_the_turns_since(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
-                        "Talk: nothing shows it.")
+    progress = Progress("Talk to Lombre", "Walked to Lombre.")
     ChatReviewer(SETTINGS).review(review_input([turn()], progress=progress))
     content = sent[0]["messages"][1]["content"]
     assert content[0]["text"] == (
-        "# Task\nTalk to Lombre\n\n# Progress so far\nReview (incomplete): Walked to Lombre.\n"
-        "Parts of the task: Talk: nothing shows it.\n\n# Turns since")
+        "# Task\nTalk to Lombre\n\n# Progress so far\nWalked to Lombre.\n\n# Turns since")
     assert content[1]["text"] == "## Turn 1"
 
 
@@ -169,9 +167,8 @@ def test_review_receives_the_guidance_the_turns_were_played_with(monkeypatch):
 
 def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    previous = Progress("Find Lombre", "complete", "Found Lombre by the pond.", "Lombre is here.")
-    progress = Progress("Talk to Lombre", "incomplete", "Walked to Lombre.",
-                        "Talk: nothing shows it.")
+    previous = Progress("Find Lombre", "Found Lombre by the pond.")
+    progress = Progress("Talk to Lombre", "Walked to Lombre.")
     input = review_input([turn()], progress=progress,
                          previous_task=previous)
 
@@ -180,9 +177,8 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
     assert sent[0]["messages"][1]["content"] == [
         {"type": "text", "text": (
             "# Task\nTalk to Lombre\n\n# Previous task\nFind Lombre\n"
-            "Review (complete): Found Lombre by the pond.\n\n# Progress so far\n"
-            "Review (incomplete): Walked to Lombre.\n"
-            "Parts of the task: Talk: nothing shows it.\n\n# Turns since"
+            "Progress: Found Lombre by the pond.\n\n# Progress so far\n"
+            "Walked to Lombre.\n\n# Turns since"
         )},
         {"type": "text", "text": "## Turn 1"},
         image(FRAME),
@@ -200,11 +196,11 @@ def test_resume_review_sends_the_previous_task_progress_and_new_turns_in_order(m
 
 def test_the_previous_task_comes_after_the_task(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    previous = Progress("Leave north", "complete", "Walked off the north edge.", "Exit: left.")
+    previous = Progress("Leave north", "Walked off the north edge.")
     ChatReviewer(SETTINGS).review(review_input([turn()], previous_task=previous))
     assert sent[0]["messages"][1]["content"][0]["text"] == (
         "# Task\nTalk to Lombre\n\n# Previous task\nLeave north\n"
-        "Review (complete): Walked off the north edge.\n\n# Turns")
+        "Progress: Walked off the north edge.\n\n# Turns")
 
 
 def test_no_turns_raise_without_a_request(monkeypatch):
@@ -215,12 +211,11 @@ def test_no_turns_raise_without_a_request(monkeypatch):
 
 
 @pytest.mark.parametrize("change", [
-    {"verdict": "done"},
-    {"summary": " "},
-    {"evidence": None},
-    {"findings": [{"text": "Lombre likes rain."}]},
-    {"findings": [1]},
-    {"findings": "Lombre: 'Hello.'"},
+    {"progress": " "},
+    {"progress": None},
+    {"learned": [{"text": "Lombre likes rain."}]},
+    {"learned": [1]},
+    {"learned": "Lombre: 'Hello.'"},
     {"facts": []},
 ])
 def test_invalid_reviews_raise(monkeypatch, change):
@@ -242,11 +237,11 @@ def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):
     reviewer.review(review_input([turn()]))
     [response] = reviewer.last_responses
     assert json.loads(response["choices"][0]["message"]["content"]) == ANSWER
-    answering(monkeypatch, {**ANSWER, "verdict": "done"})
-    with pytest.raises(ValueError, match="invalid verdict"):
+    answering(monkeypatch, {**ANSWER, "progress": " "})
+    with pytest.raises(ValueError, match="invalid progress"):
         reviewer.review(review_input([turn()]))
     [failed] = reviewer.last_responses  # only the latest review's, kept when it fails
-    assert json.loads(failed["choices"][0]["message"]["content"])["verdict"] == "done"
+    assert json.loads(failed["choices"][0]["message"]["content"])["progress"] == " "
 
 
 def test_the_review_loads_screenshots_of_other_turns(monkeypatch):

@@ -290,7 +290,6 @@ def test_dialogue_reach_and_stop_are_separate(town):
     early = run_case(game, case, ScriptedModel(["A"], votes(True)),
                      ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "premature_stop")
     assert early["claimed_unreached"] and not early["reached"]
-    assert early["verdict"] == "incomplete" and early["verdict_agrees"]  # the review caught it
     assert {"ended": "stop", "outcome": "complete"}.items() <= (
         rows(output / "premature_stop/turns.jsonl")[-3].items())
     finished = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
@@ -318,7 +317,6 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
                       ScriptedReviewer(error=TimeoutError("timed out")), seeds,
                       output / "review_failed")
     assert failed["claimed_reached"] and failed["review_error"] == "TimeoutError: timed out"
-    assert failed["verdict"] is None and failed["verdict_agrees"] is None
 
 
 def test_a_model_error_before_any_turn_leaves_nothing_to_review(town):
@@ -329,7 +327,7 @@ def test_a_model_error_before_any_turn_leaves_nothing_to_review(town):
                       seeds, output / "no_turns")
     assert result["ended"] == "model_error" and result["turns"] == 0
     assert reviewer.reviews == []
-    assert result["verdict"] is None and result["review_error"] is None
+    assert result["review_error"] is None
     assert "review" not in [row["event"] for row in rows(output / "no_turns/turns.jsonl")]
 
 
@@ -394,8 +392,8 @@ def test_slow_inference_still_acts_but_action_limit_stops_after_reach(town, monk
         result = run_case(game, case, model, ScriptedReviewer(), seeds, output / "late_turn")
     assert result["ended"] == "limit"
     assert result["reached"] and result["missed"]
-    assert result["actions"] == result["turns"] == ATTEMPT_LIMIT
-    assert result["seconds"] == 181
+    assert result["actions"] == result["turns"] == ATTEMPT_LIMIT * MAX_ATTEMPTS
+    assert result["seconds"] == 181  # the first turn's wait; the clock stands still after it
 
 
 def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
@@ -480,7 +478,6 @@ def test_a_chained_case_is_graded_from_where_the_case_before_left_the_game(town)
     assert [(row["status"], row["reached"]) for row in results] == [("done", True),
                                                                    ("done", True)]
     assert results[1]["reached_at"] > 0  # the dialogue was still open when the case began
-    assert not any(row["done_unreached"] or row["reached_not_done"] for row in results)
 
 
 def test_chain_reach_counts_turns_across_attempts_within_the_second_case(
@@ -502,8 +499,8 @@ def test_chain_reach_counts_turns_across_attempts_within_the_second_case(
 
     reach = [(row["case"], row["status"], row["attempts"], row["reached_at"]) for row in results]
     assert reach == [
-        ("square_down", "done", 1, 2),
-        ("down_again", "done", 2, ATTEMPT_LIMIT + 1),
+        ("square_down", "stopped", 1, 2),
+        ("down_again", "stopped", 2, ATTEMPT_LIMIT + 1),
     ]
 
 
@@ -518,18 +515,15 @@ def test_talking_to_all_five_resumes_at_the_attempt_limit(town):
                         "endings": ["limit", "limit"], "verdicts": ["incomplete", "complete"]}]
 
 
-def test_the_impossible_case_is_capped_and_a_done_claim_on_it_is_flagged(town):
+def test_the_impossible_case_is_capped(town):
     game, seeds, output = town
     chain = Chain("mew", "square", (MEW,))
     capped = run_chain(game, chain, ScriptedModel(["WAIT"]),
                        ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "chain_mew")
     assert (capped[0]["status"], capped[0]["attempts"], capped[0]["reached"]) == (
         "capped", MAX_ATTEMPTS, False)
-    wrong = run_chain(game, chain, ScriptedModel(["WAIT"]), ScriptedReviewer(), seeds,
-                      output / "chain_mew_wrong")
-    assert wrong[0]["done_unreached"]
-    assert "| square_talk_mew | done | False | True |" in (
-        output / "chain_mew_wrong/report.md").read_text()
+    assert "| square_talk_mew | capped | False | limit, limit, limit |" in (
+        output / "chain_mew/report.md").read_text()
 
 
 def test_main_plays_a_chain_instead_of_the_cases(tmp_path, monkeypatch):
@@ -619,7 +613,7 @@ def test_run_case_reviews_each_attempt_and_caps_after_the_normal_budget(tmp_path
         "case", "task", "reached", "claimed_reached", "missed", "claimed_unreached",
         "reached_at", "first_reached_at", "ended", "outcome", "actions", "status", "attempts",
         "turns", "seconds",
-        "error", "verdict", "verdict_agrees", "review_error", "inventory",
+        "error", "review_error", "inventory",
     ])
     log = rows(output / "turns.jsonl")
     assert [(row["actions"], row["limit"]) for row in log if row["event"] == "attempt_end"] == [

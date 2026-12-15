@@ -38,50 +38,38 @@ def attempt(ended, number=1):
                    None, 0.0, None)
 
 
-def review(verdict):
-    return Review("Summary.", verdict, "Evidence.", (), (1,))
-
-
-@pytest.mark.parametrize(("ended", "verdict", "attempts", "step"), [
-    ("stop", "complete", 1, "done"),
-    ("limit", "complete", 1, "done"),
-    ("stop", "incomplete", 1, "stopped"),
-    ("limit", "incomplete", 1, "resume"),
-    ("limit", "incomplete", MAX_ATTEMPTS, "capped"),
+@pytest.mark.parametrize(("ended", "attempts", "step"), [
+    ("stop", 1, "stopped"),
+    ("limit", 1, "resume"),
+    ("limit", MAX_ATTEMPTS, "capped"),
 ])
-def test_next_step_trusts_only_the_verdict_and_resumes_only_at_the_limit(ended, verdict,
-                                                                          attempts, step):
-    assert next_step(attempt(ended), review(verdict), attempts, MAX_ATTEMPTS) == step
+def test_a_stop_ends_the_task_and_the_limit_resumes_it_until_the_cap(ended, attempts, step):
+    assert next_step(attempt(ended), attempts, MAX_ATTEMPTS) == step
 
 
-def test_next_step_caps_an_incomplete_task_at_one_attempt():
-    assert next_step(attempt("limit"), review("incomplete"), 1, max_attempts=1) == "capped"
+def test_next_step_caps_a_task_at_one_attempt():
+    assert next_step(attempt("limit"), 1, max_attempts=1) == "capped"
 
 
 def test_a_task_at_its_limit_resumes_with_its_memory_and_progress(tmp_path):
-    model = ScriptedModel(["A"])
-    result, actor = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete", "complete"]))
-    assert result.status == "done"
+    model = ScriptedModel(["A"], votes(False, False, True))
+    result, actor = play(tmp_path, model, ScriptedReviewer())
+    assert result.status == "stopped"
     assert [hand_off.attempt.number for hand_off in result.hand_offs] == [1, 2]
     _, context, _ = model.calls[2]  # the first turn of attempt 2
     assert len(context.memory) == 2
-    assert context.progress is not None
+    assert context.progress == Progress("Find exit", "Scripted progress 1.")
 
 
-def test_a_stuck_stop_with_a_complete_verdict_is_done(tmp_path):
-    model = ScriptedModel(["A"], votes(True), outcome="stuck")
-    result, _ = play(tmp_path, model, ScriptedReviewer(verdicts=["complete"]))
-    assert result.status == "done"
-
-
-def test_a_complete_stop_with_an_incomplete_verdict_is_stopped(tmp_path):
-    model = ScriptedModel(["A"], votes(True))
-    result, _ = play(tmp_path, model, ScriptedReviewer(verdicts=["incomplete"]))
+@pytest.mark.parametrize("outcome", ["complete", "stuck", "invalid"])
+def test_a_stop_ends_the_task_whatever_its_outcome(tmp_path, outcome):
+    model = ScriptedModel(["A"], votes(True), outcome=outcome)
+    result, _ = play(tmp_path, model, ScriptedReviewer())
     assert result.status == "stopped" and len(result.hand_offs) == 1
 
 
 def test_a_task_is_capped_after_its_last_attempt(tmp_path):
-    result, _ = play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer(verdicts=["incomplete"]))
+    result, _ = play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer())
     assert result.status == "capped" and len(result.hand_offs) == MAX_ATTEMPTS
     assert [row["status"] for row in logged(tmp_path) if row["event"] == "task_end"] == [
         "capped"]
@@ -103,7 +91,7 @@ def test_a_first_turn_model_error_produces_one_hand_off(tmp_path: Path) -> None:
 
 def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     model = ScriptedModel(["A"])
-    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
+    reviewer = ScriptedReviewer()
     game, log, actor, session = setup(tmp_path, model)
     numbers = itertools.count(1)
     original = model.call
@@ -117,19 +105,19 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
     result = play_task(actor, session, log, reviewer, "Find exit", numbers, 2)
     assert result.status == "error"
     assert [len(input.turns) for input in reviewer.reviews] == [2, 1]
-    assert result.hand_offs[-1].review.verdict == "complete"
+    assert result.hand_offs[-1].review.progress == "Scripted progress 2."
 
 
 def test_next_step_refuses_an_attempt_that_ended_in_a_model_error():
     with pytest.raises(ValueError, match="model_error"):
-        next_step(attempt("model_error"), review("complete"), 1, MAX_ATTEMPTS)
+        next_step(attempt("model_error"), 1, MAX_ATTEMPTS)
 
 
 def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
     model = ScriptedModel(["A"])
-    reviewer = ScriptedReviewer(verdicts=["incomplete", "complete"])
-    play(tmp_path, model, reviewer)
-    progress = Progress("Find exit", "incomplete", "Scripted summary.", "Scripted evidence.")
+    reviewer = ScriptedReviewer()
+    play(tmp_path, model, reviewer, max_attempts=2)
+    progress = Progress("Find exit", "Scripted progress 1.")
     assert [context.progress for _, context, _ in model.calls] == [None, None, progress,
                                                                    progress]
     first, second = reviewer.reviews

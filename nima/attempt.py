@@ -31,8 +31,8 @@ Ending = Literal["stop", "limit", "model_error", "interrupted"]
 # Called with the game halted, with the task's turn number and None before each turn, and once
 # with how the attempt ended after it ends (except when interrupted).
 BetweenTurns = Callable[[int, "Ending | None"], object]
-Step = Literal["done", "resume", "stopped", "capped"]
-TaskStatus = Literal["done", "stopped", "capped", "error"]
+Step = Literal["resume", "stopped", "capped"]
+TaskStatus = Literal["stopped", "capped", "error"]
 
 
 class Interrupted(Exception):
@@ -152,11 +152,9 @@ def review_turns(actor: Actor, reviewer: Reviewer, log: RunLog, final: Observati
     return result
 
 
-def next_step(attempt: Attempt, review: Review, attempts: int, max_attempts: int) -> Step:
-    """What follows an attempt, given the review of the task's turns and the attempts so far.
-
-    A complete verdict makes the task done. With an incomplete verdict, a Stop ends it and
-    an attempt that reached its limit resumes it if the task has attempts left.
+def next_step(attempt: Attempt, attempts: int, max_attempts: int) -> Step:
+    """What follows an attempt, given the attempts the task has had: a Stop ends the task, and
+    an attempt that reached its limit resumes it while the task has attempts left.
 
     Raises:
         ValueError: when the attempt ended in a model error or was interrupted.
@@ -164,8 +162,6 @@ def next_step(attempt: Attempt, review: Review, attempts: int, max_attempts: int
     match attempt.ended:
         case "model_error" | "interrupted":
             raise ValueError(f"an attempt that ended as {attempt.ended} has no next step")
-        case _ if review.verdict == "complete":
-            return "done"
         case "stop":
             return "stopped"
         case "limit":
@@ -194,7 +190,7 @@ def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Rev
         attempt, reviewed = hand_offs[-1].attempt, hand_offs[-1].review
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
             return _end(log, task, "error", hand_offs)
-        step = next_step(attempt, reviewed, len(hand_offs), max_attempts)
+        step = next_step(attempt, len(hand_offs), max_attempts)
         if step != "resume":
             return _end(log, task, step, hand_offs)
 

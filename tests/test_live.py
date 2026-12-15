@@ -290,7 +290,7 @@ def test_a_load_keeps_the_report_of_the_list_it_replaces(start_run):
 
 
 def test_one_turn_after_a_stop_reviews_the_attempt_without_waiting(start_run):
-    reviewer = ScriptedReviewer(verdicts=("incomplete",))
+    reviewer = ScriptedReviewer()
     run, _ = start_run(ScriptedModel(stop=votes(True)), reviewer=reviewer)
     run.control({"command": "give", "text": "Find exit"})
     run.control({"command": "turn"})
