@@ -4,21 +4,21 @@ An agent that plays Pokémon Mystery Dungeon: Red Rescue Team using a vision mod
 
 ![The agent talks to Tyranitar and walks back to the center of the square](assets/demo.gif)
 
-## The agent loop
+## How it works
 
-The agent is given a task and operates in a simple loop:
+The agent works at two levels. An orchestrator makes the high-level decisions about what to pursue and keeps a memory of what has been learned while playing. An actor interacts with the game to complete the tasks the orchestrator assigns.
+
+The actor works in a simple loop:
 
 1. Observe the current game state, consisting of the frame and information derived from RAM (e.g. player position).
 2. Think about what to do next to complete the task.
-3. Choose an action: press a button, wait, or stop the task as complete, stuck or no longer valid.
+3. Press a button, wait, or stop the task.
 
 The game keeps running while the model thinks, as it would for a human player.
 
-To keep the model's context small, only the five most recent turns are kept in short-term memory, along with a one-line note the agent may keep on each turn. After each attempt, a review writes where the task stands, and the agent sees that progress in place of the older turns and their notes.
+To keep the model's context small, the actor sees only its five most recent turns, along with an append-only scratchpad it keeps.
 
-When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and writes the task's progress: what is done and what shows it, and what remains. The agent sees it on later turns so it can resume where it left off. The review also lists what the turns showed about the game, and a reconcile request merges those lines into the agent's memory of what it learned in play.
-
-[WIP] A higher-level orchestrator reads the progress and the memory, chooses the next task and gives the agent guidance from what was learned. This higher level function is necessary to act autonomously for hours, to choose tasks informed by past experience and to choose what to explore next.
+When the actor completes its task, gives up or reaches its limit of actions, control goes back to the orchestrator. It reviews the attempt, summarizes what was achieved and adds what it learned about the game to the memory. It then chooses the next task to pursue, informed by the memory collected so far, and assigns it to the actor.
 
 ## Setup
 
@@ -28,7 +28,7 @@ With Python 3.12+ and `uv` installed, run this from the project directory to ins
 uv sync
 ```
 
-Then point the `[game]` section of `config.toml` to your own Red Rescue Team ROM, mGBA Libretro core and starting save state. Its `instructions` file, the game instructions, says how the game works and what the agent may do, such as when it may sell items; every model request reads it.
+Then point the `[game]` section of `config.toml` to your own Red Rescue Team ROM, mGBA Libretro core and starting save state. Its `instructions` entry points to the game instructions in `nima/operator/game-instructions.md`, which say how the game works and what the agent may do, such as when it may sell items. Every model request reads them, so edit them to change what the agent knows from the start or is allowed to do.
 
 The `[model]` section selects the vision model and its OpenAI-compatible endpoint. It defaults to GLM-5.3-Flash through OpenRouter, whose API key goes in `.env` as `OPENROUTER_API_KEY`.
 
@@ -38,7 +38,7 @@ The `[model]` section selects the vision model and its OpenAI-compatible endpoin
 uv run --env-file .env -m nima.live
 ```
 
-Open <http://127.0.0.1:4545>, give tasks in the Tasks tab and press Resume. The orchestrator chooses which task to play, as in a task list run, and the run goes on until you pause it: with no task to play it waits for you to give or edit one. The browser shows the game, the task being played with its guidance, reasoning, actions, what the reviews learned and the task list. You can pause the agent (after the turn in progress), press buttons yourself, edit or remove tasks, or load a save state, which starts a fresh task list. Sessions are saved under `runs/live/`.
+Open <http://127.0.0.1:4545>, give tasks in the Tasks tab and press Resume. The orchestrator chooses which task to play, as in a task list run, and the run goes on until you pause it. When there is no task left to play, it waits for you to give or edit one. The browser shows the game, the task being played with its guidance, reasoning, actions, what the reviews learned and the task list. You can pause the agent (after the turn in progress), press buttons yourself, edit or remove tasks, or load a save state, which starts a fresh task list. Sessions are saved under `runs/live/`.
 
 ## Benchmark
 
@@ -56,7 +56,7 @@ Results, frames, save states and model responses are saved under `runs/benchmark
 uv run --env-file .env -m nima.play_tasks --tasks tasks.txt
 ```
 
-Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt writes its progress. Before each attempt, an orchestrator reads the progress and the memory and chooses the next task in any order: it resumes a task, switches to another or adds one the game points to. The run ends when the orchestrator chooses the end, after a cap on attempts, or at the first error. The task list, a report, the memory, save states and model responses are saved under `runs/tasks/`.
+Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt writes its progress. Before each attempt, an orchestrator reads the progress and the memory and chooses the next task in any order. It can resume a task, switch to another or add one the game points to. The run ends when the orchestrator chooses the end, after a cap on attempts, or at the first error. The task list, a report, the memory, save states and model responses are saved under `runs/tasks/`.
 
 ## Development
 
