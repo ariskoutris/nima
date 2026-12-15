@@ -144,6 +144,9 @@ def test_recent_attempts_span_tasks_in_order_with_full_progress_only_under_tasks
     ("Reached Mt. Thunder and spoke to Granbull. Then left.",
      "Reached Mt. Thunder and spoke to Granbull."),
     ('Granbull said "Go north." The actor went north.', 'Granbull said "Go north."'),
+    ("Mt. Thunder was reached. Then left.", "Mt. Thunder was reached."),
+    ("Reached the peak (Mt. Steel) at last. Then left.", "Reached the peak (Mt. Steel) at last."),
+    ("E.g. the shop sells berries. More.", "E.g. the shop sells berries."),
     ("", ""),
 ])
 def test_first_sentence_ends_at_the_first_sentence_s_punctuation(text: str,

@@ -18,7 +18,7 @@ MAX_REJECTED_CHOICES = 1
 REJECTION_SHOWN = 300
 NEW_LABEL, END_LABEL = "new task", "end"
 # Abbreviations a sentence doesn't end at; the game's place names include Mt. Thunder.
-ABBREVIATIONS = (" Mt.", " Mr.", " Mrs.", " Ms.", " Dr.", " St.", " e.g.", " i.e.", " vs.")
+ABBREVIATIONS = frozenset({"mt.", "mr.", "mrs.", "ms.", "dr.", "st.", "e.g.", "i.e.", "vs."})
 FIELDS = ("reasoning", "next", "new", "guidance")
 
 INSTRUCTIONS = f"""You keep the task list of an agent that plays a video game and choose what
@@ -192,7 +192,8 @@ def first_sentence(text: str) -> str:
     before whitespace, unless it ends an abbreviation such as "Mt."."""
     text = prompts.one_line(text)
     for end in re.finditer(r"[.!?][\"'”’)]*(?=\s)", text):
-        if not text[:end.end()].endswith(ABBREVIATIONS):
+        word = re.search(r"[\w.]*$", text[:end.start() + 1]).group()
+        if word.lower() not in ABBREVIATIONS:
             return text[:end.end()]
     return text
 
