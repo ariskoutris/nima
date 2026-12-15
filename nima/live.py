@@ -17,17 +17,18 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from emulator import Frame, GbaEmulator
-from nima import CORE, KNOWLEDGE, ROM, STATE
+from nima import CORE, KNOWLEDGE, ROM, RULES, STATE
 from nima.actions import GAME_ACTIONS, GameAction
 from nima.actor import Actor
-from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Attempt, Ending, HandOff, Interrupted
+from nima.attempt import ATTEMPT_LIMIT, Attempt, Ending, HandOff, Interrupted
 from nima.chat import read_settings
-from nima.knowledge import Entry, Knowledge, read_learned
+from nima.knowledge import KnowledgeBase
 from nima.memory import ReviewInput
 from nima.model import ChatModel, Model
 from nima.orchestrator import ChatOrchestrator, Orchestrator, OrchestratorError, TaskList
 from nima.play_tasks import RunResult, TaskRun, report
 from nima.ram_state import check_rom
+from nima.reconcile import ChatReconciler, Reconciler
 from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import RunLog
 from nima.session import (
@@ -97,6 +98,14 @@ class _ReviewerPhase:
     def __init__(self, reviewer: Reviewer, run: LiveRun) -> None:
         self._reviewer, self._run = reviewer, run
 
+    @property
+    def last_responses(self) -> list[dict]:
+        return self._reviewer.last_responses
+
+    @last_responses.setter
+    def last_responses(self, responses: list[dict]) -> None:
+        self._reviewer.last_responses = responses
+
     def review(self, input: ReviewInput) -> Review:
         self._run.set_phase("reviewing")
         return self._reviewer.review(input)
@@ -114,23 +123,21 @@ class LiveRun:
     """
 
     def __init__(self, rom: Path, core: Path, state: Path, output: Path, model: Model,
-                 reviewer: Reviewer, orchestrator: Orchestrator, hold_ticks: int,
-                 release_ticks: int, knowledge: str = "",
-                 learned: tuple[Entry, ...] = ()) -> None:
+                 reviewer: Reviewer, reconciler: Reconciler, orchestrator: Orchestrator,
+                 hold_ticks: int, release_ticks: int, knowledge: str = "", rules: str = "") -> None:
         if output.exists():
             raise FileExistsError(f"session output already exists: {output}")
         self.output = output
         self._rom, self._core = rom, core
         self._checkpoint = read_checkpoint(state)
         self._hold_ticks, self._release_ticks = hold_ticks, release_ticks
-        self._known = Knowledge(knowledge, learned)
         self._log = RunLog(output, model,
                            {"kind": "live", "rom": str(rom), "core": str(core),
                             "initial_state": str(state), "hold_ticks": hold_ticks,
-                            "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT,
-                            "max_attempts": MAX_ATTEMPTS},
-                           self._known)
-        self._actor = Actor(self._log.model, self._known)
+                            "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT},
+                           facts=knowledge, rules=rules)
+        self._known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+        self._actor = Actor(self._log.model, self._known.facts_and_rules())
         self._reviewer = _ReviewerPhase(reviewer, self)
         self._orchestrator = orchestrator
         self._attempts = itertools.count(1)
@@ -164,16 +171,12 @@ class LiveRun:
             return {"status": self._status(), "error": self._error, "notice": self._notice,
                     "running": self._mode != "paused", "idle": self._idle,
                     "reset_count": self._reset_count,  # also the number of the task list
-                    "tasks": [{"id": task.id, "text": task.text, "state": task.state,
-                               "blocker": task.blocker, "reason": task.reason,
-                               "origin": task.origin,
-                               "attempts": len(task.hand_offs)}
+                    "tasks": [{"id": task.id, "text": task.text,
+                               "attempts": len(task.played), "progress": task.progress()}
                               for task in tasks],
                     "playing": None if playing is None else {"id": playing.id,
                                                               "text": playing.text},
-                    "orchestrator": None if choice is None else {
-                        "reasoning": choice.reasoning, "guidance": choice.guidance,
-                        "set_aside": [asdict(item) for item in choice.set_aside]},
+                    "orchestrator": None if choice is None else asdict(choice),
                     "pending": [self._describe(request) for request in self._requests
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
@@ -415,6 +418,7 @@ class LiveRun:
                         return
                     if not isinstance(request, RemoveTask):
                         self._idle = False
+                        self._notice = ""
                     self._write_report()
 
     def _load(self, checkpoint: Checkpoint | None) -> None:
@@ -620,9 +624,6 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
-    parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries the agent starts "
-                             "with")
     parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)
     parser.add_argument("--release-ticks", type=int, default=RELEASE_TICKS)
@@ -634,9 +635,8 @@ def main() -> None:
     model = ChatModel(settings)  # fails on a missing key before any output exists
     output = args.output or Path("runs/live") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run = LiveRun(args.rom, args.core, args.state, output, model, ChatReviewer(settings),
-                  ChatOrchestrator(settings), args.hold_ticks, args.release_ticks,
-                  args.knowledge.read_text() if args.knowledge else "",
-                  read_learned(args.learned.read_text()) if args.learned else ())
+                  ChatReconciler(settings), ChatOrchestrator(settings), args.hold_ticks,
+                  args.release_ticks, args.knowledge.read_text(), RULES.read_text())
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(run))
     worker = threading.Thread(target=run.run, daemon=True)
     try:

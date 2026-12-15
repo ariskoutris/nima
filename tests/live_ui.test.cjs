@@ -82,9 +82,9 @@ function page() {
 
 function state() {
   return {status: 'thinking', running: true, idle: false, game_state: {}, model: 'sample', output: 'sample',
-    tasks: [{id: 1, text: 'Explore', state: 'open', reason: '', origin: 'given', attempts: 0}],
+    tasks: [{id: 1, text: 'Explore', progress: null, attempts: 0}],
     playing: {id: 1, text: 'Explore'}, pending: [],
-    orchestrator: {reasoning: 'Only task 1 is open.', guidance: 'The exit is north.', set_aside: []},
+    orchestrator: {reasoning: 'Play task 1.', guidance: 'The exit is north.', next: 1},
     actions: ['A'], learned: [], reset_count: 0,
     history: [{id: 1, event: 'action', screenshot: 'frames/000000.png', index: 0, action_number: 1, action: {type: 'press', button: 'A'}, source: 'actor',
       reasoning: '<b>Reasoning stays plain text</b>', task: 'Explore', model_ms: 10, tick_before: 20}]};
@@ -256,16 +256,14 @@ test('the tasks tab lists every task and gives, edits and removes them', async (
   const {nodes, context, render} = page();
   const sent = answering(context);
   const tasks = [state().tasks[0],
-    {id: 2, text: 'Buy a berry', state: 'set_aside', blocker: 'no_lead', reason: 'Money is 0.',
-     origin: 'added', attempts: 3}];
+    {id: 2, text: 'Buy a berry', progress: 'Money is 0.', attempts: 3}];
   render({...state(), tasks});
   const rows = nodes['task-list'].children;
   assert.equal(rows.length, 2);
   assert.equal(rows[0].className, 'task-row playing');
-  assert.equal(rows[1].children[1].textContent,
-    'added by the orchestrator · 3 attempts · no lead · Money is 0.');
-  assert.equal(rows[1].children[0].children[2].textContent, 'set aside');
-  assert.equal(nodes['tasks-count'].textContent, '1');
+  assert.equal(rows[0].children[1].textContent, '0 attempts');
+  assert.equal(rows[1].children[1].textContent, '3 attempts · Money is 0.');
+  assert.equal(nodes['tasks-count'].textContent, '2');
 
   nodes['new-task'].value = 'Talk to Granbull';
   await nodes['add-form'].handlers.submit({preventDefault() {}});
@@ -289,12 +287,15 @@ test('the tasks tab lists every task and gives, edits and removes them', async (
 
 test('the tasks tab shows waiting changes and the orchestrator\'s last choice', () => {
   const {nodes, render} = page();
-  render({...state(), pending: ['edit task 1: Leave (after its attempt)'],
-    orchestrator: {reasoning: 'Money is 0.', guidance: '',
-      set_aside: [{task: 1, reason: 'No money.'}, {task: 2, reason: 'No lead.'}]}});
+  render({...state(), pending: ['edit task 1: Leave (after its attempt)']});
   assert.equal(nodes['pending'].hidden, false);
   assert.equal(nodes['pending-list'].children[0].textContent, 'edit task 1: Leave (after its attempt)');
-  assert.equal(nodes['orchestrator'].children[1].textContent, 'Set aside: task 1: No money.; task 2: No lead.');
+  assert.equal(nodes['orchestrator'].children[0].textContent, 'Play task 1.');
+  assert.equal(nodes['orchestrator'].children[1].textContent, 'Next: task 1');
+  render({...state(), orchestrator: {...state().orchestrator, next: {text: 'Find exit'}}});
+  assert.equal(nodes['orchestrator'].children[1].textContent, 'Next: new task · Find exit');
+  render({...state(), orchestrator: {...state().orchestrator, next: null}});
+  assert.equal(nodes['orchestrator'].children[1].textContent, 'Next: end');
 });
 
 

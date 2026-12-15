@@ -8,10 +8,19 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from fakes import Game, ScriptedModel, ScriptedOrchestrator, ScriptedReviewer, rows, votes
+from fakes import (
+    Game,
+    ScriptedModel,
+    ScriptedOrchestrator,
+    ScriptedReconciler,
+    ScriptedReviewer,
+    rows,
+    votes,
+)
 
 from emulator import Frame
 from nima import live
+from nima.orchestrator import Choice, NewTask
 from nima.session import Checkpoint
 
 ACTOR_PRESS = (8, ("A",))
@@ -33,14 +42,15 @@ def start_run(tmp_path, monkeypatch):
     threads = []
     monkeypatch.setattr(live, "TICK_SECONDS", 0)
 
-    def start(model, reviewer=None, orchestrator=None):
+    def start(model, reviewer=None, orchestrator=None, reconciler=None):
         game = Game()
         state_file = tmp_path / "start.state"
         state_file.write_bytes(b"start")
         monkeypatch.setattr(live, "GbaEmulator", lambda rom, core: game)
         run = live.LiveRun(tmp_path / "game.gba", tmp_path / "core", state_file,
                            tmp_path / "output", model, reviewer or ScriptedReviewer(),
-                           orchestrator or ScriptedOrchestrator(), 8, 4)
+                           reconciler or ScriptedReconciler(),
+                           orchestrator or ScriptedOrchestrator(), 8, 4, "Game facts", "Game rules")
         thread = threading.Thread(target=run.run)
         threads.append((run, thread))
         thread.start()
@@ -75,29 +85,102 @@ def test_default_checkpoint_is_square():
 
 
 def test_a_given_task_is_chosen_played_reviewed_and_the_run_idles_until_another(start_run):
-    orchestrator = ScriptedOrchestrator()
-    run, _ = start_run(ScriptedModel(stop=votes(False, True)), orchestrator=orchestrator)
+    orchestrator = ScriptedOrchestrator([
+        Choice("First.", 1, ""), Choice("Finished.", None, ""),
+        Choice("Second.", 2, ""), Choice("Finished.", None, "")])
+    run, _ = start_run(ScriptedModel(stop=votes(False, True, True)), orchestrator=orchestrator)
     run.control({"command": "start"})
     assert wait_until(run, lambda state: state["status"] == "idle")["tasks"] == []
     run.control({"command": "give", "text": "Find exit"})
     state = wait_until(run, lambda state: state["tasks"] and state["status"] == "idle")
-    assert state["tasks"] == [{"id": 1, "text": "Find exit", "state": "done", "blocker": None,
-                               "reason": "",
-                               "origin": "given", "attempts": 1}]
+    assert state["tasks"] == [{"id": 1, "text": "Find exit", "attempts": 1,
+                               "progress": "Scripted progress 1."}]
     assert state["notice"] == "No task to play: give or edit a task to go on."
-    assert state["orchestrator"]["reasoning"] == "Scripted."
+    assert state["orchestrator"] == {"reasoning": "Finished.", "next": None, "guidance": ""}
     assert [row["source"] for row in state["history"]] == ["actor", "actor"]
-    assert json.loads((run.output / "tasks.json").read_text())["tasks"][0]["state"] == "done"
-    assert json.loads((run.output / "config.json").read_text())["run"]["kind"] == "live"
+    task = json.loads((run.output / "tasks.json").read_text())["tasks"][0]
+    assert task["played"][0]["progress"] == "Scripted progress 1."
     run.control({"command": "give", "text": "Talk to Granbull"})
-    state = wait_until(run, lambda state: len(state["tasks"]) == 2
-                       and state["tasks"][1]["state"] == "done")
+    state = wait_until(run, lambda state: len(state["tasks"]) == 2 and state["idle"])
+    assert state["tasks"][1]["progress"] == "Scripted progress 2."
     assert [input.tasks[-1].text for input in orchestrator.inputs][-2:] == [
         "Talk to Granbull", "Talk to Granbull"]
 
 
+def test_live_config_records_the_game_inputs_and_attempt_limit(start_run, tmp_path):
+    run, _ = start_run(ScriptedModel())
+    config = json.loads((run.output / "config.json").read_text())
+    assert config["run"] == {
+        "kind": "live", "rom": str(tmp_path / "game.gba"), "core": str(tmp_path / "core"),
+        "initial_state": str(tmp_path / "start.state"), "hold_ticks": 8, "release_ticks": 4,
+        "attempt_limit": live.ATTEMPT_LIMIT}
+    assert (run.output / config["facts"]["file"]).read_text() == "Game facts"
+    assert (run.output / config["rules"]["file"]).read_text() == "Game rules"
+
+
+def test_snapshot_shows_the_latest_reviewed_progress_and_new_task_choice(start_run):
+    orchestrator = ScriptedOrchestrator([
+        Choice("Look around.", NewTask("Find exit"), "Go north."), Choice("Continue.", 2, "")])
+    run, _ = start_run(ScriptedModel(stop=votes(True, True)), orchestrator=orchestrator)
+    run.control({"command": "give", "text": "Talk to Granbull"})
+    run.control({"command": "turn"})
+    state = wait_until(run, lambda state: len(state["tasks"]) == 2
+                       and state["tasks"][1]["attempts"] == 1)
+    assert state["tasks"][0]["progress"] is None
+    assert state["tasks"][1]["progress"] == "Scripted progress 1."
+    assert state["orchestrator"] == {"reasoning": "Look around.", "next": {"text": "Find exit"},
+                                     "guidance": "Go north."}
+    run.control({"command": "turn"})
+    state = wait_until(run, lambda state: state["tasks"][1]["attempts"] == 2)
+    assert state["tasks"][1]["progress"] == "Scripted progress 2."
+    assert state["orchestrator"]["next"] == 2
+
+
+def test_edit_wakes_an_idle_run_with_a_fresh_command(start_run):
+    orchestrator = ScriptedOrchestrator([Choice("Finished.", None, ""), Choice("Play.", 1, "")])
+    run, _ = start_run(ScriptedModel(), orchestrator=orchestrator)
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "turn"})
+    wait_until(run, lambda state: state["idle"])
+    run.control({"command": "edit", "list": 0, "id": 1, "text": "Leave"})
+    state = wait_until(run, lambda state: state["history"])
+    assert state["playing"] == {"id": 1, "text": "Leave"}
+    assert not state["idle"] and not state["notice"]
+
+
+@pytest.mark.parametrize("command", ["reset", "upload"])
+def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, command):
+    reviewer = ScriptedReviewer(learned=["The exit is north."])
+    reconciler = ScriptedReconciler("North exit (attempt 1).")
+    orchestrator = ScriptedOrchestrator()
+    model = ScriptedModel(stop=votes(True, True))
+    run, _ = start_run(model, reviewer, orchestrator, reconciler)
+    reviewer.last_responses = [{"usage": {"prompt_tokens": 23, "completion_tokens": 5}}]
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "turn"})
+    state = wait_until(run, lambda state: state["learned"])
+    assert state["learned"] == ["The exit is north."]
+    assert len(reconciler.calls) == 1
+    assert reconciler.calls[0].learned == ("The exit is north.",)
+    assert (run.output / "knowledge.md").read_text() == "North exit (attempt 1)."
+    review, = [row for row in rows(run.output / "turns.jsonl") if row["event"] == "review"]
+    assert review["tokens"] == [{"prompt": 23, "output": 5, "reasoning": None}]
+
+    if command == "reset":
+        run.control({"command": "reset"})
+    else:
+        run.load_state_upload(b"uploaded", "state")
+    wait_until(run, lambda state: state["reset_count"] == 1)
+    run.control({"command": "give", "text": "Leave"})
+    run.control({"command": "turn"})
+    wait_until(run, lambda state: state["learned"])
+    assert "North exit (attempt 1)." in orchestrator.inputs[1].knowledge
+    assert model.calls[1][1].knowledge == "Game facts\n\nGame rules"
+
+
 def test_pause_lands_after_the_turn_and_resume_continues_the_attempt(start_run):
-    run, game, model, stop = playing_paused(start_run)
+    orchestrator = ScriptedOrchestrator([Choice("Play.", 1, ""), Choice("Finished.", None, "")])
+    run, game, model, stop = playing_paused(start_run, orchestrator=orchestrator)
     state = run.snapshot()
     assert state["playing"] == {"id": 1, "text": "Find exit"}
     assert len(model.calls) == 1
@@ -122,7 +205,10 @@ def test_one_turn_plays_exactly_one_turn(start_run):
 
 
 def test_changes_to_the_task_being_played_wait_for_its_attempt(start_run):
-    run, _, _, stop = playing_paused(start_run)
+    orchestrator = ScriptedOrchestrator([
+        Choice("First.", 1, ""), Choice("Edited.", 1, ""),
+        Choice("Second.", 2, ""), Choice("Finished.", None, "")])
+    run, _, _, stop = playing_paused(start_run, orchestrator=orchestrator)
     run.control({"command": "edit", "id": 1, "list": 0, "text": "Find the exit"})
     run.control({"command": "give", "text": "Talk to Granbull"})
     state = wait_until(run, lambda state: len(state["tasks"]) == 2)
@@ -131,17 +217,21 @@ def test_changes_to_the_task_being_played_wait_for_its_attempt(start_run):
     stop.set()
     run.control({"command": "start"})
     state = wait_until(run, lambda state: state["status"] == "idle")
-    assert [(task["text"], task["state"]) for task in state["tasks"]] == [
-        ("Find the exit", "done"), ("Talk to Granbull", "done")]
+    assert [(task["text"], task["attempts"], task["progress"]) for task in state["tasks"]] == [
+        ("Find the exit", 1, "Scripted progress 2."),
+        ("Talk to Granbull", 1, "Scripted progress 3.")]
 
 
 def test_the_operator_removes_a_task_and_a_bad_change_leaves_the_list(start_run):
     run, _ = start_run(ScriptedModel())
     run.control({"command": "give", "text": "Find exit"})
-    run.control({"command": "give", "text": "find exit."})
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "remove", "id": 3, "list": 0})
     state = wait_until(run, lambda state: state["notice"])
-    assert state["notice"] == "Task list unchanged: task 'find exit.' is already in the list"
+    assert state["notice"] == "Task list unchanged: unknown task 3"
+    assert [task["id"] for task in state["tasks"]] == [1, 2]
     run.control({"command": "remove", "id": 1, "list": 0})
+    run.control({"command": "remove", "id": 2, "list": 0})
     assert wait_until(run, lambda state: not state["tasks"])["tasks"] == []
 
 

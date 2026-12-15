@@ -104,9 +104,6 @@
     .task-id { color: var(--accent); flex: none; }
     .task-text { flex: 1; min-width: 0; font-size: .92rem; overflow-wrap: anywhere; }
     .badge { flex: none; padding: 1px 6px; border: 1px solid var(--line); font-size: .7rem; color: var(--muted); }
-    .badge.open { color: #a7dbab; border-color: #a7dbab; }
-    .badge.done { color: #a9d9b8; }
-    .badge.set_aside { color: var(--accent); border-color: var(--accent); }
     .task-meta { margin-top: 4px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
     .task-buttons { display: flex; gap: 6px; margin-top: 8px; }
     .task-buttons .button { min-height: 30px; padding: 3px 9px; font-size: .72rem; }
@@ -445,9 +442,8 @@
       return container;
     }
 
-    const ORIGIN = {given: 'given', added: 'added by the orchestrator', explore: 'exploration'};
     function renderTasks(state) {
-      $('tasks-count').textContent = String(state.tasks.filter(item => item.state === 'open').length);
+      $('tasks-count').textContent = String(state.tasks.length);
       const key = JSON.stringify([state.tasks, state.playing?.id, state.pending, state.orchestrator]);
       // An edit in progress keeps its row until it is saved or cancelled.
       if (key === shownTasks || editing !== null) return;
@@ -459,19 +455,18 @@
       const choice = state.orchestrator;
       $('orchestrator').replaceChildren(...(choice ? [
         element('p', choice.reasoning),
-        element('p', choice.set_aside.length ? `Set aside: ${choice.set_aside.map(item => `task ${item.task}: ${item.reason}`).join('; ')}` : 'Set aside: none', 'task-meta')
+        element('p', choice.next === null ? 'Next: end' :
+          typeof choice.next === 'number' ? `Next: task ${choice.next}` : `Next: new task · ${choice.next.text}`, 'task-meta')
       ] : [element('p', 'No choice yet.', 'muted')]));
     }
 
     function taskRow(item, playing) {
       const row = element('li', undefined, `task-row${playing ? ' playing' : ''}`);
       const top = element('div', undefined, 'task-top');
-      top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'),
-                 element('span', playing ? 'playing' : item.state.replace('_', ' '), `badge ${item.state}`));
-      const meta = [ORIGIN[item.origin], `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`,
-                    item.blocker && item.blocker.replace('_', ' '), item.reason].filter(Boolean).join(' · ');
-      row.append(top, element('div', meta, 'task-meta'));
-      if (item.origin === 'explore') return row;
+      top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'));
+      if (playing) top.append(element('span', 'playing', 'badge'));
+      const attempts = `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`;
+      row.append(top, element('div', item.progress ? `${attempts} · ${item.progress}` : attempts, 'task-meta'));
       const buttons = element('div', undefined, 'task-buttons');
       const edit = element('button', 'Edit', 'button'), remove = element('button', 'Remove', 'button');
       edit.type = remove.type = 'button';
