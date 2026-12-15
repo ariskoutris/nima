@@ -14,11 +14,11 @@ The agent is given a task and operates in a simple loop:
 
 The game keeps running while the model thinks, as it would for a human player.
 
-To keep the model's context small, only the five most recent turns are kept in memory, along with a one-line note the agent may keep on each turn. After each attempt, a review writes where the task stands, and the agent sees that progress in place of the older turns and their notes.
+To keep the model's context small, only the five most recent turns are kept in short-term memory, along with a one-line note the agent may keep on each turn. After each attempt, a review writes where the task stands, and the agent sees that progress in place of the older turns and their notes.
 
-When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and writes the task's progress: what is done and what shows it, and what remains. The agent sees it on later turns so it can resume where it left off. The review also lists what the turns showed about the game, and a reconcile request merges those lines into a knowledge base, the agent's long-term memory.
+When the agent stops, or runs out of actions, a review reads the task's turns and screenshots and writes the task's progress: what is done and what shows it, and what remains. The agent sees it on later turns so it can resume where it left off. The review also lists what the turns showed about the game, and a reconcile request merges those lines into the agent's memory of what it learned in play.
 
-[WIP] A higher-level orchestrator reads the progress and the knowledge base, chooses the next task and gives the agent guidance from what was learned. This higher level function is necessary to act autonomously for hours, to choose tasks informed by past experience and to choose what to explore next.
+[WIP] A higher-level orchestrator reads the progress and the memory, chooses the next task and gives the agent guidance from what was learned. This higher level function is necessary to act autonomously for hours, to choose tasks informed by past experience and to choose what to explore next.
 
 ## Setup
 
@@ -28,7 +28,7 @@ With Python 3.12+ and `uv` installed, run this from the project directory to ins
 uv sync
 ```
 
-Then point the `[game]` section of `config.toml` to your own Red Rescue Team ROM, mGBA Libretro core and starting save state. Its `rules` file says what the agent is allowed to do, such as when it may sell items; every model request reads it.
+Then point the `[game]` section of `config.toml` to your own Red Rescue Team ROM, mGBA Libretro core and starting save state. Its `instructions` file, the game instructions, says how the game works and what the agent may do, such as when it may sell items; every model request reads it.
 
 The `[model]` section selects the vision model and its OpenAI-compatible endpoint. It defaults to GLM-5.3-Flash through OpenRouter, whose API key goes in `.env` as `OPENROUTER_API_KEY`.
 
@@ -56,7 +56,7 @@ Results, frames, save states and model responses are saved under `runs/benchmark
 uv run --env-file .env -m nima.play_tasks --tasks tasks.txt
 ```
 
-Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt writes its progress. Before each attempt, an orchestrator reads the progress and the knowledge base and chooses the next task in any order: it resumes a task, switches to another or adds one the game points to. The run ends when the orchestrator chooses the end, after a cap on attempts, or at the first error. The task list, a report, the knowledge base, save states and model responses are saved under `runs/tasks/`.
+Plays the tasks in a text file, one per line, from the `[game]` save state, or from another with `--state PATH`. Each task is played in attempts with an action limit, and a review of the task's turns after each attempt writes its progress. Before each attempt, an orchestrator reads the progress and the memory and chooses the next task in any order: it resumes a task, switches to another or adds one the game points to. The run ends when the orchestrator chooses the end, after a cap on attempts, or at the first error. The task list, a report, the memory, save states and model responses are saved under `runs/tasks/`.
 
 ## Development
 
