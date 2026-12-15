@@ -92,21 +92,21 @@ function state() {
 
 function key(node, key) { node.handlers.keydown({key, preventDefault() {}}); }
 
-test('turns and findings support keyboard navigation and retain reading position', () => {
+test('turns and learned lines support keyboard navigation and retain reading position', () => {
   const {nodes, focused, render} = page();
   render({...state(), history: actions(10)});
   nodes['turn-feed'].scrollTop = 250;
   nodes['turn-feed'].handlers.scroll();
-  nodes['findings-tab'].handlers.click();
+  nodes['learned-tab'].handlers.click();
   assert.equal(nodes['live-view'].hidden, true);
-  assert.equal(nodes['findings-view'].hidden, false);
-  key(nodes['findings-tab'], 'ArrowRight');
+  assert.equal(nodes['learned-view'].hidden, false);
+  key(nodes['learned-tab'], 'ArrowRight');
   assert.equal(nodes['live-view'].hidden, false);
   assert.equal(nodes['turn-feed'].scrollTop, 250);
   assert.equal(focused(), nodes['live-tab']);
   key(nodes['live-tab'], 'End');
-  assert.equal(focused(), nodes['findings-tab']);
-  key(nodes['findings-tab'], 'Home');
+  assert.equal(focused(), nodes['learned-tab']);
+  key(nodes['learned-tab'], 'Home');
   assert.equal(focused(), nodes['live-tab']);
   assert.equal(nodes['history-tab'], undefined);
 });
@@ -164,10 +164,10 @@ test('trimming old messages preserves the reader position within surviving turns
   assert.equal(feed.scrollTop, 250);
 });
 
-test('new turns while viewing findings follow the latest when returning to the feed', () => {
+test('new turns while viewing learned lines follow the latest when returning to the feed', () => {
   const {nodes, render} = page();
   render({...state(), history: actions(10)});
-  nodes['findings-tab'].handlers.click();
+  nodes['learned-tab'].handlers.click();
   render({...state(), history: actions(15)});
   nodes['live-tab'].handlers.click();
   assert.equal(nodes['turn-feed'].scrollTop, 1300);
@@ -199,14 +199,14 @@ test('a disconnected server clears busy indicators and keeps polling', async () 
 });
 
 
-test('trimming while Findings is open preserves the same surviving message on return', () => {
+test('trimming while Learned is open preserves the same surviving message on return', () => {
   const {nodes, render} = page();
   const feed = nodes['turn-feed'];
   render({...state(), history: actions(50)});
   const kept = nodes['turn-messages'].children[3];
   feed.scrollTop = 350;
   feed.handlers.scroll();
-  nodes['findings-tab'].handlers.click();
+  nodes['learned-tab'].handlers.click();
   render({...state(), history: actions(50, 1)});
   assert.equal(nodes['turn-messages'].children[0].dataset.id, '1');
   nodes['live-tab'].handlers.click();
