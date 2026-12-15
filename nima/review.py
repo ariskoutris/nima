@@ -36,7 +36,7 @@ REVIEW_SCHEMA = {
 # sentence of progress is what the orchestrator sees of each recent attempt.
 REVIEW_PROMPT = """\
 You review a player's turns on a task in a video game. You get the task; the previous task with \
-its progress, when there is one; the game facts, the rules and the knowledge base; guidance the \
+its progress, when there is one; the game instructions and the knowledge base; guidance the \
 player was given (a claim to check, not evidence); the task's progress so far, when there is one; \
 and every turn since: the game state read from the game (the names and positions of the \
 characters on screen are exact), the player's reasoning, its note when it kept one, and its \
@@ -49,12 +49,13 @@ answer with a JSON object of these fields:
 - progress: open with one sentence on what changed in these turns. Then say where the task \
 stands: keep what the observations establish about each part of the task, earlier progress \
 included, say whether the task is done, and say what remains uncertain or unfinished. Say if the \
-player broke a rule. End with the run's situation beyond this task, carried forward from the \
-earlier progress and updated: an accepted assignment, a place newly open, what the team lacks.
-- learned: facts about the game a later player could use on another visit, each one line that \
-stands alone and says what was seen that shows it: what characters say (quoted), where fixed \
-places and characters are (relative to named landmarks), how the game responds to an action, what \
-menus offer and what things cost. A line may confirm or correct what the knowledge base says; say \
+player broke a restriction under "What you may do". End with the run's situation beyond this \
+task, carried forward from the earlier progress and updated: an accepted assignment, a place \
+newly open, what the team lacks.
+- learned: what a later player could use on another visit, one line each that stands alone \
+and says what was seen that shows it: what characters say (quoted), where fixed places and \
+characters are (relative to named landmarks), how the game responds to an action, what menus \
+offer and what things cost. A line may confirm or correct what the knowledge base says; say \
 which. Only what these turns and the final screen show. Leave out what holds only for this visit, \
 such as a dungeon floor's layout, positions, tiles and which moves were blocked, and the player's \
 plans and guesses. Name characters only as the game state names them. [] when there is nothing."""
@@ -81,7 +82,7 @@ class ReviewError:
 
 
 class Reviewer(Protocol):
-    """Judge where a task stands from its turns and find facts about the game in them."""
+    """Judge where a task stands from its turns and what they show about the game."""
 
     last_responses: list[dict]  # the raw responses of the latest review, kept when it fails
 
@@ -214,8 +215,10 @@ def _content(input: ReviewInput, key_turns: Sequence[int]) -> list[dict]:
     progress = input.progress
     final = input.final
     text = f"# Task\n{input.task}"
-    if knowledge := input.knowledge:
-        text += f"\n\n# Knowledge\n{knowledge}"
+    if game_instructions := input.game_instructions.strip():
+        text += f"\n\n{game_instructions}"
+    if input.knowledge:
+        text += f"\n\n{input.knowledge}"
     if input.guidance:
         text += f"\n\n# Guidance the player was given\n{input.guidance}"
     if previous_task is not None:

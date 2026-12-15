@@ -36,31 +36,29 @@ USAGE = {"usage": {"prompt_tokens": 900, "completion_tokens": 60,
 TOKENS = {"prompt": 900, "output": 40, "reasoning": 20}
 
 
-def setup(tmp_path, model, knowledge=""):
-    log = RunLog(tmp_path / "run", model, {"kind": "test"}, knowledge)
-    actor = Actor(log.model, knowledge)
+def setup(tmp_path, model, game_instructions=""):
+    log = RunLog(tmp_path / "run", model, {"kind": "test"}, game_instructions)
+    actor = Actor(log.model, game_instructions)
     actor.set_task("Find exit")
     return log, actor, start(tmp_path / "run")
 
 
-def test_config_snapshots_the_facts_and_rules(tmp_path):
-    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, "Use the map.", "# Rules")
+def test_config_snapshots_the_game_instructions(tmp_path):
+    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, "Use the map.")
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
-                      "run": {"kind": "test"},
-                      "facts": {"file": "facts.md",
-                                "sha256": hashlib.sha256(b"Use the map.").hexdigest()},
-                      "rules": {"file": "rules.md",
-                                "sha256": hashlib.sha256(b"# Rules").hexdigest()}}
-    assert (tmp_path / "facts.md").read_text() == "Use the map."
-    assert (tmp_path / "rules.md").read_text() == "# Rules"
+                      "game_instructions": {
+                          "file": "game-instructions.md",
+                          "sha256": hashlib.sha256(b"Use the map.").hexdigest()},
+                      "run": {"kind": "test"}}
+    assert (tmp_path / "game-instructions.md").read_text() == "Use the map."
 
 
-def test_config_names_no_snapshot_without_facts_or_rules(tmp_path):
+def test_config_names_no_snapshot_without_game_instructions(tmp_path):
     RunLog(tmp_path, ScriptedModel(), {"kind": "test"})
     config = json.loads((tmp_path / "config.json").read_text())
-    assert (config["facts"], config["rules"]) == (None, None)
-    assert not (tmp_path / "facts.md").exists()
+    assert config["game_instructions"] is None
+    assert not (tmp_path / "game-instructions.md").exists()
 
 
 def test_turn_rows_carry_the_task_and_action(tmp_path):
@@ -69,7 +67,7 @@ def test_turn_rows_carry_the_task_and_action(tmp_path):
     [action] = turns(tmp_path)
     assert action["event"] == "action" and action["source"] == "actor"
     assert action["turn"] == 1 and action["model_ms"] >= 0
-    assert action["task"] == "Find exit" and "knowledge" not in action
+    assert action["task"] == "Find exit" and "game_instructions" not in action
     assert action["action"] == {"type": "press", "button": "A"}
     assert {"time", "screenshot", "after", "index",
             "action_number", "tick_before", "tick_after"} <= action.keys()
@@ -235,7 +233,8 @@ def test_reconcile_rows_carry_the_knowledge_base_after_it_and_its_tokens(tmp_pat
 def test_orchestrator_rows_carry_the_choice_and_calls_what_it_was_shown(tmp_path):
     log, _, session = setup(tmp_path, ScriptedModel())
     screen = session.last_observation
-    input = OrchestratorInput(TaskList(("Find exit",)).tasks, "# Game facts", screen)
+    input = OrchestratorInput(TaskList(("Find exit",)).tasks, "# Game instructions", "",
+                              screen)
     log.record_orchestration(input, Choice("New.", NewTask("Talk to Lombre"), "North."), USAGE)
     log.record_orchestration(input, Choice("Done.", 1, ""), None)
     log.record_orchestration(input, Choice("Nothing left.", None, ""), None)

@@ -12,7 +12,7 @@ import pytest
 from fakes import Game, ScriptedModel, ScriptedReconciler, ScriptedReviewer, press, rows, votes
 
 from emulator import GbaEmulator
-from nima import RULES, attempt, benchmark
+from nima import attempt, benchmark
 from nima.actions import GAME_ACTIONS, Press
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS
 from nima.benchmark import (
@@ -426,9 +426,12 @@ def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
     assert config["hashes"][str(rom)] == benchmark.sha256(rom)
 
 
-def test_benchmark_loads_the_configured_knowledge_unless_given_another(tmp_path, monkeypatch):
-    rom, core, knowledge = tmp_path / "game.gba", tmp_path / "core", tmp_path / "facts.md"
-    knowledge.write_text("A talks.")
+def test_benchmark_loads_the_configured_game_instructions_unless_given_others(
+    tmp_path, monkeypatch,
+):
+    rom, core = tmp_path / "game.gba", tmp_path / "core"
+    other = tmp_path / "game-instructions.md"
+    other.write_text("A talks.")
     for path in (rom, core, *(tmp_path / f"{name}.ss0" for name in benchmark.CHECKPOINT_NAMES)):
         path.write_bytes(b"test")
     monkeypatch.setattr(benchmark, "CHECKPOINTS", tmp_path)
@@ -442,16 +445,15 @@ def test_benchmark_loads_the_configured_knowledge_unless_given_another(tmp_path,
     run = Mock(return_value={"status": "capped", "actions": 0})
     monkeypatch.setattr(benchmark, "run_case", run)
     monkeypatch.setattr(benchmark, "report", Mock())
-    for name, extra, path in (("default", [], benchmark.KNOWLEDGE),
-                              ("other", ["--knowledge", str(knowledge)], knowledge)):
+    for name, extra, path in (("default", [], benchmark.GAME_INSTRUCTIONS),
+                              ("other", ["--game-instructions", str(other)], other)):
         output = tmp_path / name
         monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
                                       "--output", str(output), *extra])
         benchmark.main()
         config = json.loads((output / "config.json").read_text())
-        assert config["knowledge"] == str(path) and str(path) in config["hashes"]
-        assert config["rules"] == str(RULES) and str(RULES) in config["hashes"]
-        assert run.call_args.args[7:] == (path.read_text(), RULES.read_text())
+        assert config["game_instructions"] == str(path) and str(path) in config["hashes"]
+        assert run.call_args.args[7:] == (path.read_text(),)
 
 
 def by_id(case_id):
@@ -651,8 +653,10 @@ def test_each_case_starts_with_an_empty_knowledge_base(tmp_path, monkeypatch):
     for name in ("one", "two"):
         reviewers.append(reviewer := ScriptedReviewer([learned]))
         run_case(Game(), case, ScriptedModel(stop=lambda: True), reviewer, ScriptedReconciler(),
-                 {"square": Checkpoint(b"state")}, tmp_path / name, "# Game facts")
-    assert [reviewer.reviews[0].knowledge for reviewer in reviewers] == ["# Game facts"] * 2
+                 {"square": Checkpoint(b"state")}, tmp_path / name, "# Game instructions")
+    assert [reviewer.reviews[0].knowledge for reviewer in reviewers] == [""] * 2
+    assert [reviewer.reviews[0].game_instructions for reviewer in reviewers] == [
+        "# Game instructions"] * 2
     assert learned in (tmp_path / "two/knowledge.md").read_text()
 
 

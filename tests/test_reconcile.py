@@ -10,7 +10,7 @@ from nima import chat
 from nima.reconcile import RECONCILE_PROMPT, ChatReconciler, ReconcileInput
 
 SETTINGS = chat.ChatSettings("https://example.invalid", "test")
-INPUT = ReconcileInput("# Game facts", "# Rules", "## Gate", ("Locked", "Needs key"), 7)
+INPUT = ReconcileInput("# Game instructions", "## Gate", ("Locked", "Needs key"), 7)
 
 
 def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_the_rewrite(
@@ -33,7 +33,7 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     assert payload["messages"] == [
         {"role": "system", "content": RECONCILE_PROMPT},
         {"role": "user", "content": [{"type": "text", "text": (
-            "# Game facts\n\n# Rules\n\n# Knowledge base\n## Gate\n\n"
+            "# Game instructions\n\n# Knowledge base\n## Gate\n\n"
             "# Learned in attempt 7\n- Locked\n- Needs key")}]},
     ]
     assert RECONCILE_PROMPT.endswith(
@@ -44,7 +44,7 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
         "type": "object", "additionalProperties": False, "required": ["knowledge"],
         "properties": {"knowledge": {"type": "string"}},
     }
-    reconciler.reconcile(ReconcileInput("", "", "", ("Open",), None))
+    reconciler.reconcile(ReconcileInput("", "", ("Open",), None))
     assert requests[1]["messages"][1]["content"][0]["text"] == (
         "# Knowledge base\n(empty)\n\n# Learned\n- Open")
 

@@ -1,4 +1,4 @@
-"""Long-term memory: the game facts, the rules and the knowledge base learned in play."""
+"""The knowledge base: what the agent learned in play."""
 
 from __future__ import annotations
 
@@ -26,25 +26,15 @@ class Reconciled:
 
 
 class KnowledgeBase:
-    """Long-term memory with read-only game facts and rules and a knowledge base learned
-    in play, kept in one Markdown file that only this object writes.
-    """
+    """What the agent learned in play, kept in one Markdown file that only this object writes.
+    Reconcile rewrites it with ``game_instructions`` in view."""
 
-    def __init__(self, path: Path, reconciler: Reconciler, facts: str = "", rules: str = "",
+    def __init__(self, path: Path, reconciler: Reconciler, game_instructions: str = "",
                  text: str = "") -> None:
         self._path = path
         self._reconciler = reconciler
-        self._facts = facts.strip()
-        self._rules = rules.strip()
+        self._game_instructions = game_instructions
         self._write(text)
-
-    @property
-    def facts(self) -> str:
-        return self._facts
-
-    @property
-    def rules(self) -> str:
-        return self._rules
 
     @property
     def text(self) -> str:
@@ -55,21 +45,17 @@ class KnowledgeBase:
         """The raw response to the latest reconcile request, for the run log."""
         return self._reconciler.last_response
 
-    def facts_and_rules(self) -> str:
-        """Return the game facts and rules: all the actor reads of long-term memory."""
-        return "\n\n".join(part for part in (self.facts, self.rules) if part)
-
     def read(self) -> str:
-        """Return the facts, rules and knowledge for the review and orchestrator."""
-        knowledge = f"{KNOWLEDGE_HEADING}\n\n{self.text}" if self.text.strip() else ""
-        return "\n\n".join(part for part in (self.facts_and_rules(), knowledge) if part)
+        """Return the text under its heading for the review and orchestrator, or "" when
+        empty."""
+        return f"{KNOWLEDGE_HEADING}\n\n{self.text}" if self.text.strip() else ""
 
     def learn(self, learned: tuple[str, ...], attempt: int | None) -> Reconciled | None:
         """Reconcile nonblank lines, keeping them with their source if the request fails."""
         lines = tuple(line.strip() for line in learned if line.strip())
         if not lines:
             return None
-        input = ReconcileInput(self.facts, self.rules, self.text, lines, attempt)
+        input = ReconcileInput(self._game_instructions, self.text, lines, attempt)
         error = None
         try:
             text = self._reconciler.reconcile(input)

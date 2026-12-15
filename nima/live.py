@@ -17,7 +17,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from emulator import Frame, GbaEmulator
-from nima import CORE, KNOWLEDGE, ROM, RULES, STATE
+from nima import CORE, GAME_INSTRUCTIONS, ROM, STATE
 from nima.actions import GAME_ACTIONS, GameAction
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, Attempt, Ending, HandOff, Interrupted
@@ -124,7 +124,7 @@ class LiveRun:
 
     def __init__(self, rom: Path, core: Path, state: Path, output: Path, model: Model,
                  reviewer: Reviewer, reconciler: Reconciler, orchestrator: Orchestrator,
-                 hold_ticks: int, release_ticks: int, knowledge: str = "", rules: str = "") -> None:
+                 hold_ticks: int, release_ticks: int, game_instructions: str = "") -> None:
         if output.exists():
             raise FileExistsError(f"session output already exists: {output}")
         self.output = output
@@ -135,9 +135,10 @@ class LiveRun:
                            {"kind": "live", "rom": str(rom), "core": str(core),
                             "initial_state": str(state), "hold_ticks": hold_ticks,
                             "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT},
-                           facts=knowledge, rules=rules)
-        self._known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
-        self._actor = Actor(self._log.model, self._known.facts_and_rules())
+                           game_instructions)
+        self._game_instructions = game_instructions
+        self._known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
+        self._actor = Actor(self._log.model, game_instructions)
         self._reviewer = _ReviewerPhase(reviewer, self)
         self._orchestrator = orchestrator
         self._attempts = itertools.count(1)
@@ -451,8 +452,9 @@ class LiveRun:
 
     def _new_list(self) -> None:
         assert self._session is not None
-        self._tasks = TaskRun(TaskList(), self._actor, self._known, self._log, self._session,
-                              self._orchestrator, self._reviewer, self._attempts)
+        self._tasks = TaskRun(TaskList(), self._actor, self._game_instructions, self._known,
+                              self._log, self._session, self._orchestrator, self._reviewer,
+                              self._attempts)
         self._played, self._idle, self._learned = 0, False, []
         self._write_report()
 
@@ -622,8 +624,9 @@ def main() -> None:
     parser.add_argument("--core", type=Path, default=CORE)
     parser.add_argument("--state", type=Path, default=STATE)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
-                        help="text the agent starts out knowing")
+    parser.add_argument("--game-instructions", type=Path, default=GAME_INSTRUCTIONS,
+                        help="how the game works and what the agent may do "
+                             "(default: [game] instructions)")
     parser.add_argument("--port", type=int, default=4545)
     parser.add_argument("--hold-ticks", type=int, default=HOLD_TICKS)
     parser.add_argument("--release-ticks", type=int, default=RELEASE_TICKS)
@@ -636,7 +639,7 @@ def main() -> None:
     output = args.output or Path("runs/live") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run = LiveRun(args.rom, args.core, args.state, output, model, ChatReviewer(settings),
                   ChatReconciler(settings), ChatOrchestrator(settings), args.hold_ticks,
-                  args.release_ticks, args.knowledge.read_text(), RULES.read_text())
+                  args.release_ticks, args.game_instructions.read_text())
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(run))
     worker = threading.Thread(target=run.run, daemon=True)
     try:

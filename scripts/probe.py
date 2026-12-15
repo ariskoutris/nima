@@ -18,12 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nima import benchmark, chat, model, prompts  # noqa: E402 (needs ROOT on sys.path)
+from nima import (  # noqa: E402 (needs ROOT on sys.path)
+    GAME_INSTRUCTIONS,
+    benchmark,
+    chat,
+    model,
+    prompts,
+)
 from nima.benchmark import CASES, CHAINS  # noqa: E402
 from nima.chat import read_settings  # noqa: E402
 
-GAME_FACTS = ROOT / "nima/knowledge/game-facts.md"
-VARIANTS = {"baseline": None, "facts": GAME_FACTS, "no-notes": GAME_FACTS}
+VARIANTS = {"baseline": None, "game-instructions": GAME_INSTRUCTIONS,
+            "no-notes": GAME_INSTRUCTIONS}
 
 
 def benchmark_without_notes() -> None:
@@ -165,16 +171,16 @@ def main(argv: list[str] | None = None) -> None:
     }, indent=2) + "\n")
     try:
         for variant in variants:
-            knowledge = VARIANTS[variant]
-            if knowledge is None:
-                knowledge = output / "empty-knowledge.txt"
-                knowledge.write_text("")
+            game_instructions = VARIANTS[variant]
+            if game_instructions is None:
+                game_instructions = output / "empty-game-instructions.md"
+                game_instructions.write_text("")
             entry = ["-m", "nima.benchmark"]
             if variant == "no-notes":
                 entry = ["-c", "from scripts.probe import benchmark_without_notes; "
                                "benchmark_without_notes()"]
             command = [sys.executable, *entry, "--output", str(output / variant),
-                       "--knowledge", str(knowledge), *selection]
+                       "--game-instructions", str(game_instructions), *selection]
             print(variant, flush=True)
             subprocess.run(command, cwd=ROOT, check=True)
             summaries = summarize(output, model, variants, cases, args.chain)

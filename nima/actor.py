@@ -23,12 +23,12 @@ class Session(Protocol):
 
 
 class Actor:
-    """Choose and apply game actions with a model, short-term memory and ``knowledge``, the
-    game facts and rules."""
+    """Choose and apply game actions with a model, short-term memory and the game
+    instructions."""
 
-    def __init__(self, model: Model, knowledge: str = "") -> None:
+    def __init__(self, model: Model, game_instructions: str = "") -> None:
         self._model = model
-        self._knowledge = knowledge
+        self._game_instructions = game_instructions
         self._memory = ShortTermMemory()
 
     @property
@@ -70,12 +70,12 @@ class Actor:
 
     def review_input(self, final: Observation, knowledge: str) -> ReviewInput:
         """The current task's turns since its last review, for a review of them that reads
-        ``knowledge``.
+        the actor's game instructions and ``knowledge``, the knowledge base.
 
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final, knowledge)
+        return self._memory.review_input(final, self._game_instructions, knowledge)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -90,7 +90,7 @@ class Actor:
         if not self._memory.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
-        context = self._memory.context(self._knowledge, observation.game_state)
+        context = self._memory.context(self._game_instructions, observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:

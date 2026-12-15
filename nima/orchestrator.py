@@ -23,14 +23,14 @@ FIELDS = ("reasoning", "next", "new", "guidance")
 
 ORCHESTRATOR_PROMPT = f"""You keep the task list of an agent that plays a video game and choose what
 it plays next. An actor plays one task at a time. Each task is a simple, direct command.
-The actor reads the game facts, the rules, its task, the task's progress and your guidance.
+The actor reads the game instructions, its task, the task's progress and your guidance.
 Your guidance is its only source of information from the knowledge base.
 
 A review of each attempt writes the task's progress. It says what is done and what shows it,
 what remains and where the run stands now.
 
-You get the game facts, rules and knowledge base, the task list with each task's attempts and
-latest progress, recent attempts across tasks and the current screen with its game state.
+You get the game instructions and the knowledge base, the task list with each task's attempts
+and latest progress, recent attempts across tasks and the current screen with its game state.
 Choose from what the game has shown through requests, dialogue, clues and the progress.
 Consider what they imply even when the game hasn't asked for it.
 
@@ -45,8 +45,8 @@ Then answer with a JSON object of these fields:
 - guidance: Give the actor what it needs from past play for the next task, in at most
   {GUIDANCE_LENGTH} characters. Draw on the knowledge base and attempts to say where things
   are, what failed and why, and what worked. Cite the source attempts for each claim as the
-  knowledge base does, for example "(attempt 7)". Leave out guesses and the game facts and
-  rules the actor already has. Write "" when nothing would help."""
+  knowledge base does, for example "(attempt 7)". Leave out guesses and what the game
+  instructions already say. Write "" when nothing would help."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,8 @@ class OrchestratorError:
 @dataclass(frozen=True)
 class OrchestratorInput:
     tasks: tuple[Task, ...]
-    knowledge: str
+    game_instructions: str
+    knowledge: str  # the knowledge base under its heading; "" when empty
     screen: Observation
     rejected: str | None = None
 
@@ -227,7 +228,10 @@ def _recent(tasks: tuple[Task, ...]) -> list[str]:
 
 
 def _through_screen(input: OrchestratorInput) -> str:
-    lines = [input.knowledge, ""] if input.knowledge else []
+    lines = []
+    for known in (input.game_instructions.strip(), input.knowledge):
+        if known:
+            lines.extend([known, ""])
     lines.extend(["# Task list", ""])
     for task in input.tasks:
         lines.append(f"Task {task.id}: {task.text}")

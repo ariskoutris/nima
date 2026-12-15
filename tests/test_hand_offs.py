@@ -212,7 +212,7 @@ def test_what_a_review_learned_reaches_the_next_review_and_never_the_actor(tmp_p
     reviewer = ScriptedReviewer([STAIRS])
     play(tmp_path, model, reviewer, max_attempts=2)
     learned = f"- {STAIRS} (attempt 1)"
-    assert not any(STAIRS in context.knowledge for _, context, _ in model.calls)
+    assert not any(STAIRS in repr(context) for _, context, _ in model.calls)
     first, second = reviewer.reviews
     assert learned not in first.knowledge
     assert learned in second.knowledge

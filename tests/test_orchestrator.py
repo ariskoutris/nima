@@ -32,7 +32,7 @@ from nima.session import Character, GameState, Observation
 SETTINGS = chat.ChatSettings("http://endpoint/v1/chat/completions", "vendor/model", "TEST_KEY")
 STATE = GameState((10, 20), None, "east", (Character("Guard", (13, 20), "west"),))
 SCREEN = Observation(FRAME, "screen.png", STATE)
-INPUT = OrchestratorInput((Task(1, "Find the gate"), Task(3, "Visit the inn")), "", SCREEN)
+INPUT = OrchestratorInput((Task(1, "Find the gate"), Task(3, "Visit the inn")), "", "", SCREEN)
 ANSWER = {"reasoning": " Why. ", "next": " task 3 ", "new": " ", "guidance": " West. "}
 
 
@@ -100,8 +100,9 @@ def test_task_lines_show_endings_and_only_the_latest_progress(outcome: str) -> N
                            "It rained. The road is wet."))
     tasks.record(2, Played(Attempt(3, "Leave", "model_error", None, 0, 1, "bad", 1.0, None),
                            None))
-    text = render(OrchestratorInput(tasks.tasks, "Facts and rules", SCREEN))
-    assert text.startswith("Facts and rules\n\n# Task list")
+    text = render(OrchestratorInput(tasks.tasks, "# Game instructions", "# Knowledge base",
+                                    SCREEN))
+    assert text.startswith("# Game instructions\n\n# Knowledge base\n\n# Task list")
     assert (f"Task 1: Wait\nAttempt 1 stopped as {outcome} after 1 action.\n"
             "Attempt 2 reached its limit after 3 actions.\nIt rained. The road is wet.") in text
     assert ("Task 2: Leave\nAttempt 3 ended in a model error after 0 actions.\n"

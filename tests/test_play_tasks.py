@@ -29,9 +29,9 @@ def choose(*ids: int) -> list[Choice]:
     return [*(Choice("Go.", id, "") for id in ids), END]
 
 
-def run(tmp_path, model, reviewer, orchestrator=None, tasks=TASKS, **options):
+def run(tmp_path, model, reviewer, orchestrator=None, tasks=TASKS, reconciler=None, **options):
     options.setdefault("limit", 2)
-    return play_tasks(Game(), tasks, model, reviewer, ScriptedReconciler(),
+    return play_tasks(Game(), tasks, model, reviewer, reconciler or ScriptedReconciler(),
                       orchestrator or ScriptedOrchestrator(), Checkpoint(b"state"),
                       tmp_path / "run", **options)
 
@@ -154,17 +154,29 @@ def test_what_reviews_learn_reaches_the_orchestrator_and_later_reviews_but_never
     model = ScriptedModel(stop=votes(True, True))
     orchestrator = ScriptedOrchestrator(choose(1, 2))
     reviewer = ScriptedReviewer([STAIRS])
-    run(tmp_path, model, reviewer, orchestrator, knowledge="# Game facts", rules="# Rules")
-    assert [context.knowledge for _, context, _ in model.calls] == [
-        "# Game facts\n\n# Rules"] * 2
-    assert orchestrator.inputs[0].knowledge == "# Game facts\n\n# Rules"
+    run(tmp_path, model, reviewer, orchestrator)
+    assert not any(STAIRS in repr(context) for _, context, _ in model.calls)
+    assert STAIRS not in orchestrator.inputs[0].knowledge
     assert STAIRS in orchestrator.inputs[1].knowledge
     assert (STAIRS not in reviewer.reviews[0].knowledge
             and STAIRS in reviewer.reviews[1].knowledge)
     assert STAIRS in (tmp_path / "run/knowledge.md").read_text()
+
+
+def test_every_request_reads_the_same_game_instructions(tmp_path):
+    model = ScriptedModel(stop=votes(True, True))
+    orchestrator = ScriptedOrchestrator(choose(1, 2))
+    reviewer, reconciler = ScriptedReviewer([STAIRS]), ScriptedReconciler()
+    run(tmp_path, model, reviewer, orchestrator, reconciler=reconciler,
+        game_instructions="# Game instructions")
+    actor = [context for _, context, _ in model.calls]
+    assert actor and reviewer.reviews and orchestrator.inputs and reconciler.calls
+    inputs = [*actor, *reviewer.reviews, *orchestrator.inputs, *reconciler.calls]
+    assert {input.game_instructions for input in inputs} == {"# Game instructions"}
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["run"]["kind"] == "task_list"
-    assert (config["facts"]["file"], config["rules"]["file"]) == ("facts.md", "rules.md")
+    assert config["game_instructions"]["file"] == "game-instructions.md"
+    assert (tmp_path / "run/game-instructions.md").read_text() == "# Game instructions"
 
 
 def test_the_actor_gets_the_guidance_chosen_with_its_task_until_the_next_choice(tmp_path):

@@ -78,8 +78,8 @@ class ChatModel:
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
-    """Build the user message: task, its guidance, progress and notes, previous task, knowledge
-    and actions, earlier turns, current frame."""
+    """Build the user message: task, its guidance, progress and notes, previous task, game
+    instructions and actions, earlier turns, current frame."""
     text = [f"# Task\n{context.task}"]
     if context.guidance:
         text.append(f"# Guidance\n{context.guidance}")
@@ -91,8 +91,8 @@ def _content(context: Context, frame: Frame) -> list[dict]:
     if context.previous_task is not None:
         previous = context.previous_task
         text.append(f"# Previous task\n{previous.task}\nProgress: {previous.text}")
-    if context.knowledge:
-        text.append(f"# Knowledge\n{context.knowledge}")
+    if context.game_instructions:
+        text.append(context.game_instructions.strip())
     text.append("# Actions\n" + "\n".join(
         f"- {action}: {description}"
         for action, description in prompts.ACTION_DESCRIPTIONS.items()))

@@ -38,7 +38,7 @@ class Context:
     """Everything the model gets besides the current frame."""
 
     task: str
-    knowledge: str  # the game facts and rules
+    game_instructions: str
     recent_turns: tuple[RecentTurn, ...]
     game_state: GameState  # with the current frame
     progress: Progress | None = None  # of the current task
@@ -76,7 +76,8 @@ class ReviewInput:
     progress: Progress | None
     previous_task: Progress | None
     final: Observation
-    knowledge: str  # the game facts, rules and knowledge base
+    game_instructions: str
+    knowledge: str  # the knowledge base under its heading; "" when empty
     guidance: str  # what the turns were played with; "" for none
 
 
@@ -165,9 +166,9 @@ class ShortTermMemory:
         self._last_was_review = False
         self._turn_number = 0
 
-    def context(self, knowledge: str, game_state: GameState) -> Context:
+    def context(self, game_instructions: str, game_state: GameState) -> Context:
         notes = tuple(turn.note for turn in self._pending if turn.note)
-        return Context(self._task, knowledge, self.recent_turns, game_state, self._progress,
+        return Context(self._task, game_instructions, self.recent_turns, game_state, self._progress,
                        self._previous_task, self._guidance, notes)
 
     def record_turn(self, turn: Turn, transition: Transition | None) -> None:
@@ -183,7 +184,8 @@ class ShortTermMemory:
         self._recent_turns.append(RecentTurn(transition.before, action, None, self._task))
         self._last_was_review = False
 
-    def review_input(self, final: Observation, knowledge: str) -> ReviewInput:
+    def review_input(self, final: Observation, game_instructions: str,
+                     knowledge: str) -> ReviewInput:
         """Capture the pending turns and their context for a review.
 
         Raises:
@@ -192,7 +194,7 @@ class ShortTermMemory:
         if not self._pending:
             raise ValueError("no turns to review")
         return ReviewInput(self._task_id, self._task, self.turns, self._progress,
-                           self._previous_task, final, knowledge,
+                           self._previous_task, final, game_instructions, knowledge,
                            self._guidance)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:

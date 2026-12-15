@@ -16,7 +16,7 @@ from nima.prompts import ACTOR_PROMPT
 from nima.session import Character, GameState, Observation
 
 UNKNOWN = GameState(None, None, None)
-MEMORY = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
+RECENT_TURNS = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
                       "Walk up to the door.", "Find the exit"),
           RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("A"), None,
                       "Find the exit"))
@@ -44,11 +44,11 @@ def reply(answer, finish_reason="stop"):
         "usage": {"completion_tokens": 50}}
 
 
-def test_request_carries_the_prompt_settings_and_memory(monkeypatch):
+def test_request_carries_the_prompt_settings_and_recent_turns(monkeypatch):
     sent = answering(monkeypatch, reply({
         "reasoning": " The door is ahead. ", "note": "", "action": "DOWN"}))
     chat_model = ChatModel(SETTINGS)
-    context = Context("Find the exit", "Avoid walls", MEMORY, UNKNOWN)
+    context = Context("Find the exit", "# Game instructions\nAvoid walls", RECENT_TURNS, UNKNOWN)
     answer = chat_model.call(context, FRAME)
     assert answer == Reply(Press("DOWN"), "The door is ahead.")
     assert sent[0].full_url == "http://endpoint/v1/chat/completions"
@@ -61,7 +61,7 @@ def test_request_carries_the_prompt_settings_and_memory(monkeypatch):
     system, user = payload["messages"]
     assert system["content"] == ACTOR_PROMPT
     assert "# Task\nFind the exit" in user["content"][0]["text"]
-    assert "# Knowledge\nAvoid walls\n\n# Actions" in user["content"][0]["text"]
+    assert "# Game instructions\nAvoid walls\n\n# Actions" in user["content"][0]["text"]
     assert user["content"][0]["text"].endswith("# Earlier turns (oldest first)")
     texts = [part.get("text") for part in user["content"]]
     assert texts == [user["content"][0]["text"],
@@ -83,7 +83,7 @@ def test_request_carries_the_prompt_settings_and_memory(monkeypatch):
 def test_each_stop_action_carries_its_outcome(monkeypatch, action, outcome):
     answering(monkeypatch, reply({"reasoning": "The dialogue closed.", "note": "",
                                   "action": action}))
-    answer = ChatModel(SETTINGS).call(Context("Find the exit", "", MEMORY, UNKNOWN), FRAME)
+    answer = ChatModel(SETTINGS).call(Context("Find the exit", "", RECENT_TURNS, UNKNOWN), FRAME)
     assert answer == Reply(Stop(outcome), "The dialogue closed.")
 
 

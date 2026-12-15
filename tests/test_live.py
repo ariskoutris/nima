@@ -50,7 +50,7 @@ def start_run(tmp_path, monkeypatch):
         run = live.LiveRun(tmp_path / "game.gba", tmp_path / "core", state_file,
                            tmp_path / "output", model, reviewer or ScriptedReviewer(),
                            reconciler or ScriptedReconciler(),
-                           orchestrator or ScriptedOrchestrator(), 8, 4, "Game facts", "Game rules")
+                           orchestrator or ScriptedOrchestrator(), 8, 4, "# Game instructions")
         thread = threading.Thread(target=run.run)
         threads.append((run, thread))
         thread.start()
@@ -114,8 +114,7 @@ def test_live_config_records_the_game_inputs_and_attempt_limit(start_run, tmp_pa
         "kind": "live", "rom": str(tmp_path / "game.gba"), "core": str(tmp_path / "core"),
         "initial_state": str(tmp_path / "start.state"), "hold_ticks": 8, "release_ticks": 4,
         "attempt_limit": live.ATTEMPT_LIMIT}
-    assert (run.output / config["facts"]["file"]).read_text() == "Game facts"
-    assert (run.output / config["rules"]["file"]).read_text() == "Game rules"
+    assert (run.output / config["game_instructions"]["file"]).read_text() == "# Game instructions"
 
 
 def test_snapshot_shows_the_latest_reviewed_progress_and_new_task_choice(start_run):
@@ -189,7 +188,7 @@ def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, comma
     run.control({"command": "turn"})
     wait_until(run, lambda state: state["learned"])
     assert "North exit (attempt 1)." in orchestrator.inputs[1].knowledge
-    assert model.calls[1][1].knowledge == "Game facts\n\nGame rules"
+    assert model.calls[1][1].game_instructions == "# Game instructions"
 
 
 def test_pause_lands_after_the_turn_and_resume_continues_the_attempt(start_run):

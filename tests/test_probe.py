@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fakes import FRAME
 
-from nima import benchmark, chat, model, prompts
+from nima import GAME_INSTRUCTIONS, benchmark, chat, model, prompts
 from nima.actions import Wait
 from nima.memory import Context
 from nima.session import GameState
@@ -33,23 +33,24 @@ def write_result(command: list[str], ended: str = "stop") -> None:
 
 def test_variants_and_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
-    knowledge = []
+    game_instructions = []
 
     def run(command, **kwargs):
         calls.append((command, kwargs))
-        knowledge.append(Path(command[command.index("--knowledge") + 1]).read_text())
+        flag = command.index("--game-instructions")
+        game_instructions.append(Path(command[flag + 1]).read_text())
         write_result(command)
 
     monkeypatch.setattr(probe.subprocess, "run", run)
     output = tmp_path / "probe"
     probe.main(["--case", "square_down", "--variant", "baseline",
-                "--variant", "facts", "--variant", "no-notes", "--output", str(output)])
+                "--variant", "game-instructions", "--variant", "no-notes", "--output", str(output)])
     assert len(calls) == 3
     assert all(command[1:3] == ["-m", "nima.benchmark"] for command, _ in calls[:2])
     assert calls[2][0][1] == "-c" and "benchmark_without_notes()" in calls[2][0][2]
-    assert knowledge == ["", probe.GAME_FACTS.read_text(), probe.GAME_FACTS.read_text()]
-    assert calls[1][0][calls[1][0].index("--knowledge") + 1] == str(probe.GAME_FACTS)
-    assert probe.GAME_FACTS.is_file()
+    text = GAME_INSTRUCTIONS.read_text()
+    assert game_instructions == ["", text, text]
+    assert calls[1][0][calls[1][0].index("--game-instructions") + 1] == str(GAME_INSTRUCTIONS)
     assert all(call[1]["check"] for call in calls)
     summary = json.loads((output / "summary.json").read_text())
     assert [item["variant"] for item in summary["variants"]] == list(probe.VARIANTS)
@@ -127,22 +128,22 @@ def test_chain_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(probe.subprocess, "run", run)
     with pytest.raises(SystemExit, match="model errors"):
-        probe.main(["--chain", chain.id, "--variant", "facts", "--output", str(output)])
+        probe.main(["--chain", chain.id, "--variant", "game-instructions", "--output", str(output)])
     summary = json.loads((output / "summary.json").read_text())
     assert summary["chain"] == chain.id and summary["selected_cases"] == cases
-    assert summary["variants"] == [{"variant": "facts", "cases": rows, "reached": 1,
+    assert summary["variants"] == [{"variant": "game-instructions", "cases": rows, "reached": 1,
                                     "model_errors": 1, "median_turn_ms": 200}]
     report = (output / "report.md").read_text()
-    assert f"| facts | 2/{len(cases)} | 1 | 1 | 200 |" in report
+    assert f"| game-instructions | 2/{len(cases)} | 1 | 1 | 200 |" in report
     assert f"| {cases[0]} | done | True | limit, stop | 12 |" in report
 
 
 def test_chain_grading_error_before_first_turn(tmp_path: Path) -> None:
-    folder = tmp_path / "facts" / "chain"
+    folder = tmp_path / "game-instructions" / "chain"
     folder.mkdir(parents=True)
     row = {"case": "first", "status": "error", "error": "cannot grade"}
     (folder / "results.json").write_text(json.dumps([row]))
-    summary, = probe.summarize(tmp_path, "fake", ["facts"], ["first"], chain="square")
+    summary, = probe.summarize(tmp_path, "fake", ["game-instructions"], ["first"], chain="square")
     assert summary["median_turn_ms"] is None and summary["model_errors"] == 0
     assert "error: cannot grade" in (tmp_path / "report.md").read_text()
 

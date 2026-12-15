@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nima import KNOWLEDGE, RULES
+from nima import GAME_INSTRUCTIONS
 from nima.reconcile import ReconcileInput
 from scripts import replay_reconcile
 from scripts.replay_reconcile import main, replay
@@ -41,13 +41,13 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
     (tmp_path / "turns.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     output = tmp_path / "replay"
     reconciler = ScriptedReconciler()
-    replay(tmp_path, output, reconciler, "facts", "rules")
+    replay(tmp_path, output, reconciler, "instructions")
     fallback = ("## Café\n\n## Unreconciled observations\n"
                 "- (attempt 2) Closed\n- (attempt 2) At night")
     assert reconciler.calls == [
-        ReconcileInput("facts", "rules", "", ("Open",), 8),
-        ReconcileInput("facts", "rules", "## Café", ("Closed", "At night"), 2),
-        ReconcileInput("facts", "rules", fallback, ("Morning",), 3),
+        ReconcileInput("instructions", "", ("Open",), 8),
+        ReconcileInput("instructions", "## Café", ("Closed", "At night"), 2),
+        ReconcileInput("instructions", fallback, ("Morning",), 3),
     ]
     rewrites = sorted((output / "rewrites").iterdir())
     assert [p.name for p in rewrites] == ["001.md", "002.md", "003.md"]
@@ -75,11 +75,10 @@ def test_replay_refuses_an_existing_output(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_replay_reads_the_configured_facts_and_rules_by_default(
+def test_replay_reads_the_configured_game_instructions_by_default(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     replayed = []
     monkeypatch.setattr(replay_reconcile, "ChatReconciler", lambda settings: None)
     monkeypatch.setattr(replay_reconcile, "replay", lambda *args: replayed.append(args))
     main([str(tmp_path), "--output", str(tmp_path / "replay")])
-    *_, facts, rules = replayed[0]
-    assert (facts, rules) == (KNOWLEDGE.read_text(), RULES.read_text())
+    assert replayed[0][-1] == GAME_INSTRUCTIONS.read_text()

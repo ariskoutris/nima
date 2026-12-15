@@ -52,7 +52,7 @@ class LoggedModel:
 
 
 class RunLog:
-    """Write config.json once, with copies of the game facts and rules it names, then append
+    """Write config.json once, with a copy of the game instructions it names, then append
     rows to turns.jsonl, model_calls.jsonl, orchestrator_calls.jsonl and ram.jsonl.
 
     turns.jsonl holds what happened in the game, with each review and the knowledge base each
@@ -62,7 +62,7 @@ class RunLog:
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
-                 facts: str = "", rules: str = "") -> None:
+                 game_instructions: str = "") -> None:
         output.mkdir(parents=True, exist_ok=True)
         self._output = output
         self._calls: list[dict] = []
@@ -75,8 +75,8 @@ class RunLog:
         self._recent_id = 0
         (output / "config.json").write_text(json.dumps({
             "format_version": FORMAT_VERSION, "model": model.name,
-            "facts": _snapshot(output / "facts.md", facts),
-            "rules": _snapshot(output / "rules.md", rules), "run": dict(run),
+            "game_instructions": _snapshot(output / "game-instructions.md", game_instructions),
+            "run": dict(run),
         }, indent=2) + "\n")
 
     @property

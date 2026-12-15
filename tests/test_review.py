@@ -41,10 +41,10 @@ def turn(reasoning="Lombre is below.", action=PRESS_A, frame=FRAME) -> Turn:
 
 
 def review_input(turns: Sequence[Turn], *, progress: Progress | None = None,
-                 previous_task: Progress | None = None, knowledge: str = "",
-                 guidance: str = "") -> ReviewInput:
+                 previous_task: Progress | None = None, game_instructions: str = "",
+                 knowledge: str = "", guidance: str = "") -> ReviewInput:
     return ReviewInput(1, "Talk to Lombre", tuple(turns), progress, previous_task, FINAL,
-                       knowledge, guidance)
+                       game_instructions, knowledge, guidance)
 
 
 def frame(number: int) -> Frame:
@@ -146,14 +146,16 @@ def test_the_progress_comes_before_the_turns_since(monkeypatch):
     assert content[1]["text"] == "## Turn 1"
 
 
-def test_review_receives_the_game_knowledge_used_for_the_turns(monkeypatch):
+def test_review_receives_the_game_instructions_and_the_knowledge_base(monkeypatch):
     sent = answering(monkeypatch, ANSWER)
-    knowledge = "Dungeon movement is on a grid."
+    game_instructions = "# Game instructions\nDungeon movement is on a grid."
+    knowledge = "# Knowledge base\nThe inn is north."
 
-    ChatReviewer(SETTINGS).review(review_input([turn()], knowledge=knowledge))
+    ChatReviewer(SETTINGS).review(review_input([turn()], game_instructions=game_instructions,
+                                               knowledge=knowledge))
 
     assert sent[0]["messages"][1]["content"][0]["text"] == (
-        f"# Task\nTalk to Lombre\n\n# Knowledge\n{knowledge}\n\n# Turns"
+        f"# Task\nTalk to Lombre\n\n{game_instructions}\n\n{knowledge}\n\n# Turns"
     )
 
 

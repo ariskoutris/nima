@@ -1,4 +1,6 @@
-# Game facts
+# Game instructions
+
+## How the game works
 
 - The game is Pokémon Mystery Dungeon: Red Rescue Team.
 - The D-pad moves you one step, or the cursor in a menu. A talks to or interacts with what you
@@ -27,3 +29,8 @@
   the side.
 - Talking opens a dialogue box; no box means you haven't talked. After the last box closes the
   conversation is over, and A again restarts it.
+
+## What you may do
+
+- To afford what a task needs, sell only an item you hold several of. Sell anything else only
+  when the task names it. When that isn't enough, stop as stuck and say what is missing.

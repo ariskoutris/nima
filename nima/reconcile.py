@@ -12,9 +12,9 @@ RECONCILE_MAX_TOKENS = 8192
 
 RECONCILE_PROMPT = """\
 You maintain the knowledge base of an agent that plays a video game. It records what the agent
-has learned in play. You get the game facts and rules, the knowledge base and the lines a review
+has learned in play. You get the game instructions, the knowledge base and the lines a review
 learned from one attempt. Each line says what was seen that supports it and may confirm or
-correct a claim in the knowledge base. Never copy the game facts or rules into it.
+correct a claim in the knowledge base. Never copy the game instructions into it.
 
 Write the whole knowledge base again in Markdown under ## headings by subject.
 - Fold any "## Unreconciled observations" section into the relevant subjects. Merge repeats.
@@ -40,10 +40,10 @@ RECONCILE_SCHEMA = {
 
 @dataclass(frozen=True)
 class ReconcileInput:
-    """The knowledge available to a review and what it learned in one attempt."""
+    """The knowledge base with the game instructions, and what a review learned in one
+    attempt."""
 
-    facts: str
-    rules: str
+    game_instructions: str
     knowledge: str
     learned: tuple[str, ...]
     attempt: int | None
@@ -60,7 +60,7 @@ class Reconciler(Protocol):
 def _render(input: ReconcileInput) -> str:
     attempt = "" if input.attempt is None else f" in attempt {input.attempt}"
     lines = "\n".join(f"- {line}" for line in input.learned)
-    parts = [input.facts.strip(), input.rules.strip(),
+    parts = [input.game_instructions.strip(),
              f"# Knowledge base\n{input.knowledge.strip() or '(empty)'}",
              f"# Learned{attempt}\n{lines}"]
     return "\n\n".join(part for part in parts if part)

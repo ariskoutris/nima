@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from emulator import GbaEmulator
-from nima import CORE, KNOWLEDGE, ROM, RULES, STATE
+from nima import CORE, GAME_INSTRUCTIONS, ROM, STATE
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, BetweenTurns, HandOff, play_hand_off
 from nima.chat import read_settings
@@ -73,16 +73,18 @@ def read_tasks(path: Path) -> tuple[str, ...]:
 
 class TaskRun:
     """A task list played in one session: before each attempt the orchestrator reads the
-    list, the knowledge base and the current screen and chooses the next task, which the actor
-    then plays. Choosing the task just played resumes it, and returning to one played earlier
-    starts it with its last progress. Attempts are numbered from ``attempts``, which may
-    outlive the list."""
+    list, ``game_instructions``, the knowledge base and the current screen and chooses the next
+    task, which the actor then plays. Choosing the task just played resumes it, and returning
+    to one played earlier starts it with its last progress. Attempts are numbered from
+    ``attempts``, which may outlive the list."""
 
-    def __init__(self, tasks: TaskList, actor: Actor, knowledge: KnowledgeBase, log: RunLog,
-                 session: GameplaySession, orchestrator: Orchestrator, reviewer: Reviewer,
-                 attempts: Iterator[int], limit: int = ATTEMPT_LIMIT) -> None:
+    def __init__(self, tasks: TaskList, actor: Actor, game_instructions: str,
+                 knowledge: KnowledgeBase, log: RunLog, session: GameplaySession,
+                 orchestrator: Orchestrator, reviewer: Reviewer, attempts: Iterator[int],
+                 limit: int = ATTEMPT_LIMIT) -> None:
         self.tasks = tasks
         self._actor, self._knowledge, self._log, self._session = actor, knowledge, log, session
+        self._game_instructions = game_instructions
         self._orchestrator, self._reviewer = orchestrator, reviewer
         self._attempts, self._limit = attempts, limit
         self._playing: int | None = None  # the task the actor has
@@ -91,8 +93,8 @@ class TaskRun:
     def choose(self) -> int | None | OrchestratorError:
         """Ask the orchestrator for its choice and apply it; return the task to play, set up
         for the actor, or None when it chose none."""
-        input = OrchestratorInput(self.tasks.tasks, self._knowledge.read(),
-                                  self._session.last_observation)
+        input = OrchestratorInput(self.tasks.tasks, self._game_instructions,
+                                  self._knowledge.read(), self._session.last_observation)
         choice = orchestrate(self._orchestrator, input, lambda asked, result: (
             self._log.record_orchestration(asked, result, self._orchestrator.last_response)))
         if isinstance(choice, OrchestratorError):
@@ -137,7 +139,7 @@ class TaskRun:
 
 def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer: Reviewer,
                reconciler: Reconciler, orchestrator: Orchestrator, checkpoint: Checkpoint,
-               output: Path, knowledge: str = "", rules: str = "", limit: int = ATTEMPT_LIMIT,
+               output: Path, game_instructions: str = "", limit: int = ATTEMPT_LIMIT,
                start: str = "", max_run_attempts: int = MAX_RUN_ATTEMPTS) -> RunResult:
     """Play the task list in one session from ``checkpoint`` (see ``TaskRun``). The run ends
     when the orchestrator chooses none, after ``max_run_attempts`` attempts, or at the first
@@ -154,12 +156,12 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
     log = RunLog(output, model, {"kind": "task_list", "tasks": list(texts), "start": start,
                                  "start_sha256": hashlib.sha256(checkpoint.state).hexdigest(),
                                  "attempt_limit": limit, "max_run_attempts": max_run_attempts},
-                 knowledge, rules)
-    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
+                 game_instructions)
+    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
     session = GameplaySession(game, output)
     session.load(checkpoint)
-    run = TaskRun(TaskList(texts), Actor(log.model, known.facts_and_rules()), known, log,
-                  session, orchestrator, reviewer, itertools.count(1), limit)
+    run = TaskRun(TaskList(texts), Actor(log.model, game_instructions), game_instructions, known,
+                  log, session, orchestrator, reviewer, itertools.count(1), limit)
     played = 0
 
     def end(ended: RunEnding, error: str | None = None) -> RunResult:
@@ -210,8 +212,9 @@ def main() -> None:
                         help="save state to start from (default: [game] state)")
     parser.add_argument("--rom", type=Path, default=ROM)
     parser.add_argument("--core", type=Path, default=CORE)
-    parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
-                        help="text the agent starts out knowing")
+    parser.add_argument("--game-instructions", type=Path, default=GAME_INSTRUCTIONS,
+                        help="how the game works and what the agent may do "
+                             "(default: [game] instructions)")
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     parser.add_argument("--output", type=Path, default=Path("runs/tasks") / timestamp,
                         help="run directory (default: timestamped directory in runs/tasks)")
@@ -223,11 +226,11 @@ def main() -> None:
     model = ChatModel(settings)  # fails on a missing key before any output exists
     reviewer, reconciler = ChatReviewer(settings), ChatReconciler(settings)
     orchestrator = ChatOrchestrator(settings)
-    knowledge, rules = args.knowledge.read_text(), RULES.read_text()
+    game_instructions = args.game_instructions.read_text()
     args.output.mkdir(parents=True, exist_ok=False)
     with GbaEmulator(args.rom, args.core) as game:
         result = play_tasks(game, texts, model, reviewer, reconciler, orchestrator, checkpoint,
-                            args.output, knowledge, rules, start=str(args.state))
+                            args.output, game_instructions, start=str(args.state))
     print(f"{result.ended} after {result.attempts} attempts"
           + (f": {result.error}" if result.error else ""))
     for task in result.tasks:

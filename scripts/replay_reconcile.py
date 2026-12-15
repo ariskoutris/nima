@@ -7,7 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from nima import KNOWLEDGE, RULES, chat
+from nima import GAME_INSTRUCTIONS, chat
 from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.reconcile import ChatReconciler, Reconciler
 
@@ -28,8 +28,8 @@ def reviews(run_dir: Path) -> Iterator[tuple[int | None, tuple[str, ...]]]:
                                             for item in learned)
 
 
-def replay(run_dir: Path, output: Path, reconciler: Reconciler, facts: str = "",
-           rules: str = "") -> None:
+def replay(run_dir: Path, output: Path, reconciler: Reconciler,
+           game_instructions: str = "") -> None:
     """Save the log and rewrites in a fresh output directory.
 
     Raises:
@@ -38,7 +38,7 @@ def replay(run_dir: Path, output: Path, reconciler: Reconciler, facts: str = "",
     output.mkdir(parents=True)
     rewrites = output / "rewrites"
     rewrites.mkdir()
-    base = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, facts, rules)
+    base = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
     index = 0
     with (output / "replay.jsonl").open("a", encoding="utf-8") as log:
         for attempt, lines in reviews(run_dir):
@@ -60,14 +60,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--facts", type=Path, default=KNOWLEDGE)
-    parser.add_argument("--rules", type=Path, default=RULES)
+    parser.add_argument("--game-instructions", type=Path, default=GAME_INSTRUCTIONS)
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error(f"output already exists: {args.output}")
-    facts = args.facts.read_text(encoding="utf-8")
-    rules = args.rules.read_text(encoding="utf-8")
-    replay(args.run_dir, args.output, ChatReconciler(chat.read_settings()), facts, rules)
+    game_instructions = args.game_instructions.read_text(encoding="utf-8")
+    replay(args.run_dir, args.output, ChatReconciler(chat.read_settings()), game_instructions)
 
 
 if __name__ == "__main__":
