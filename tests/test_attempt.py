@@ -6,10 +6,11 @@ import json
 import time
 
 import pytest
-from fakes import Game, ScriptedModel, ScriptedReviewer, rows, votes
+from fakes import Game, ScriptedModel, ScriptedReconciler, ScriptedReviewer, rows, votes
 
 from nima.actor import Actor
 from nima.attempt import Attempt, Interrupted, play_attempt, play_hand_off, play_task, take_turn
+from nima.knowledge import KnowledgeBase
 from nima.memory import ModelError
 from nima.run_log import RunLog
 from nima.session import GameplaySession, RealtimeSession
@@ -67,8 +68,9 @@ def test_take_turn_halts_on_model_error(tmp_path):
 def test_play_task_rejects_nonpositive_limits(tmp_path, bounds):
     _, log, actor, session = setup(tmp_path, ScriptedModel())
     with pytest.raises(ValueError, match="must be positive"):
-        play_task(actor, session, log, ScriptedReviewer(), "Find exit", itertools.count(1),
-                  **bounds)
+        play_task(actor, session, log, ScriptedReviewer(),
+                  KnowledgeBase(tmp_path / "knowledge.md", ScriptedReconciler()), "Find exit",
+                  itertools.count(1), **bounds)
 
 
 def test_between_turns_runs_before_each_turn_and_after_the_attempt_ends(tmp_path):
@@ -118,7 +120,8 @@ def test_between_turns_can_interrupt_the_attempt_which_is_not_reviewed(tmp_path)
     reviewer = ScriptedReviewer()
     _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
     actor.start_task("Find exit")
-    hand_off = play_hand_off(actor, session, log, reviewer, "Find exit", 1, 5,
+    known = KnowledgeBase(tmp_path / "knowledge.md", ScriptedReconciler())
+    hand_off = play_hand_off(actor, session, log, reviewer, known, "Find exit", 1, 5,
                              interrupt_at_second_turn)
     assert (hand_off.attempt.ended, hand_off.attempt.turns, hand_off.review) == (
         "interrupted", 1, None)

@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from nima.actions import Stop
-from nima.knowledge import Knowledge
 from nima.memory import ModelError, ShortTermMemory, Turn
 
 if TYPE_CHECKING:
     from nima.actions import GameAction
-    from nima.knowledge import Entry
     from nima.memory import Progress, RecentTurn, ReviewInput
     from nima.model import Model
     from nima.session import Observation, Transition
@@ -25,12 +23,12 @@ class Session(Protocol):
 
 
 class Actor:
-    """Choose and apply game actions with a model, short-term memory and knowledge."""
+    """Choose and apply game actions with a model, short-term memory and ``knowledge``, the
+    game facts and rules."""
 
-    def __init__(self, model: Model, knowledge: Knowledge | None = None) -> None:
+    def __init__(self, model: Model, knowledge: str = "") -> None:
         self._model = model
-        self._knowledge = knowledge if knowledge is not None else Knowledge()
-        self._retrieved: tuple[int, ...] | None = None  # the entries it reads; None for all
+        self._knowledge = knowledge
         self._memory = ShortTermMemory()
 
     @property
@@ -62,12 +60,6 @@ class Actor:
         progress of a task played before."""
         self._memory.start_task(task, progress)
 
-    def retrieve(self, entries: tuple[int, ...] | None) -> None:
-        """Read only these learned entries from now on, besides the game facts; None for all.
-        Reviews still read every entry, so they don't record again what the actor wasn't
-        shown."""
-        self._retrieved = entries
-
     def set_guidance(self, guidance: str) -> None:
         """Give the current task the orchestrator's guidance, replacing any before."""
         self._memory.set_guidance(guidance)
@@ -76,13 +68,14 @@ class Actor:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""
         self._memory.reset()
 
-    def review_input(self, final: Observation) -> ReviewInput:
-        """The current task's turns since its last review, for a review of them.
+    def review_input(self, final: Observation, knowledge: str) -> ReviewInput:
+        """The current task's turns since its last review, for a review of them that reads
+        ``knowledge``.
 
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final, self._knowledge.text())
+        return self._memory.review_input(final, knowledge)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -92,19 +85,12 @@ class Actor:
         """
         self._memory.accept_review(input, progress)
 
-    def learn(self, findings: tuple[str, ...], *, run: str, task: str,
-              attempt: int | None) -> tuple[Entry, ...]:
-        """Keep a review's new findings as knowledge entries, which later turns and reviews
-        see, and return them."""
-        return self._knowledge.learn(findings, run=run, task=task, attempt=attempt)
-
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action."""
         if not self._memory.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
-        context = self._memory.context(self._knowledge.text(self._retrieved),
-                                       observation.game_state)
+        context = self._memory.context(self._knowledge, observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:

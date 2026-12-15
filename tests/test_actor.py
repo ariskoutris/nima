@@ -5,20 +5,19 @@ from fakes import Game, ScriptedModel, start, votes
 
 from nima.actions import Press, Stop, Wait
 from nima.actor import Actor
-from nima.knowledge import Knowledge
 from nima.memory import MEMORY_TURNS, Context, ModelError
 from nima.session import GameState
 
 
 def actor_with(model, task="Find exit", knowledge=""):
-    actor = Actor(model, Knowledge(knowledge))
+    actor = Actor(model, knowledge)
     actor.set_task(task)
     return actor
 
 
 def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
     model = ScriptedModel()
-    actor = actor_with(model, task="  Find exit ", knowledge="  Use the map.  ")
+    actor = actor_with(model, task="  Find exit ", knowledge="Use the map.")
     session = start(tmp_path)
     actor.act(session)
     turn, _ = actor.act(session)
@@ -28,12 +27,13 @@ def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
 
 
-def test_a_review_reads_the_knowledge_the_turns_were_played_with(tmp_path):
-    actor = actor_with(ScriptedModel(), knowledge="Dungeon movement is on a grid.")
+def test_a_review_reads_the_knowledge_it_is_given_and_the_actor_its_own(tmp_path):
+    actor = actor_with(ScriptedModel(), knowledge="# Game facts")
     session = start(tmp_path)
-    actor.act(session)
-    assert actor.review_input(session.last_observation).knowledge == (
-        "Dungeon movement is on a grid.")
+    turn, _ = actor.act(session)
+    knowledge = "# Game facts\n\n# Knowledge base\n\n## Doors"
+    assert turn.context.knowledge == "# Game facts"
+    assert actor.review_input(session.last_observation, knowledge).knowledge == knowledge
 
 
 def test_a_model_error_is_no_turn_of_the_task(tmp_path):

@@ -38,7 +38,7 @@ class Context:
     """Everything the model gets besides the current frame."""
 
     task: str
-    knowledge: str
+    knowledge: str  # the game facts and rules
     memory: tuple[RecentTurn, ...]
     game_state: GameState  # with the current frame
     progress: Progress | None = None  # of the current task
@@ -76,7 +76,7 @@ class ReviewInput:
     progress: Progress | None
     previous_task: Progress | None
     final: Observation
-    knowledge: str  # what the turns were played with
+    knowledge: str  # the game facts, rules and knowledge base
     guidance: str  # what the turns were played with; "" for none
 
 

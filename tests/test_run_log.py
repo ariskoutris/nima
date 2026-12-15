@@ -8,7 +8,15 @@ from fakes import ScriptedModel, rows, start, votes
 
 from nima.actions import Press
 from nima.actor import Actor
-from nima.knowledge import Knowledge
+from nima.knowledge import Reconciled
+from nima.orchestrator import (
+    Choice,
+    NewTask,
+    OrchestratorError,
+    OrchestratorInput,
+    TaskList,
+    render,
+)
 from nima.review import Review, ReviewError
 from nima.run_log import FORMAT_VERSION, RECENT_ROWS, RunLog
 from nima.tools import ToolCall
@@ -22,21 +30,37 @@ def model_calls(tmp_path):
     return rows(tmp_path / "run/model_calls.jsonl")
 
 
+# A response's usage, and the tokens the log reads from it.
+USAGE = {"usage": {"prompt_tokens": 900, "completion_tokens": 60,
+                   "completion_tokens_details": {"reasoning_tokens": 20}}}
+TOKENS = {"prompt": 900, "output": 40, "reasoning": 20}
+
+
 def setup(tmp_path, model, knowledge=""):
-    log = RunLog(tmp_path / "run", model, {"kind": "test"}, Knowledge(knowledge))
-    actor = Actor(log.model, Knowledge(knowledge))
+    log = RunLog(tmp_path / "run", model, {"kind": "test"}, knowledge)
+    actor = Actor(log.model, knowledge)
     actor.set_task("Find exit")
     return log, actor, start(tmp_path / "run")
 
 
-def test_config_snapshots_knowledge(tmp_path):
-    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, Knowledge("Use the map."))
+def test_config_snapshots_the_facts_and_rules(tmp_path):
+    RunLog(tmp_path, ScriptedModel(), {"kind": "test"}, "Use the map.", "# Rules")
     config = json.loads((tmp_path / "config.json").read_text())
     assert config == {"format_version": FORMAT_VERSION, "model": "scripted",
-                      "run": {"kind": "test"}, "entries_loaded": 0,
-                      "knowledge": {"file": "knowledge.txt",
-                                    "sha256": hashlib.sha256(b"Use the map.").hexdigest()}}
-    assert (tmp_path / "knowledge.txt").read_text() == "Use the map."
+                      "run": {"kind": "test"},
+                      "facts": {"file": "facts.md",
+                                "sha256": hashlib.sha256(b"Use the map.").hexdigest()},
+                      "rules": {"file": "rules.md",
+                                "sha256": hashlib.sha256(b"# Rules").hexdigest()}}
+    assert (tmp_path / "facts.md").read_text() == "Use the map."
+    assert (tmp_path / "rules.md").read_text() == "# Rules"
+
+
+def test_config_names_no_snapshot_without_facts_or_rules(tmp_path):
+    RunLog(tmp_path, ScriptedModel(), {"kind": "test"})
+    config = json.loads((tmp_path / "config.json").read_text())
+    assert (config["facts"], config["rules"]) == (None, None)
+    assert not (tmp_path / "facts.md").exists()
 
 
 def test_turn_rows_carry_the_task_and_action(tmp_path):
@@ -163,30 +187,30 @@ def test_feed_ids_distinguish_stops_from_actions_at_the_same_observation(tmp_pat
 def test_a_review_row_needs_a_review_or_its_error(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
     with pytest.raises(TypeError, match="not a review"):
-        log.record_review("Find exit", [], None)
+        log.record_review("Find exit", [], None, ())
     assert turns(tmp_path) == []
 
 
 def test_review_rows_carry_the_turns_whose_screenshots_the_review_saw(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
-    log.record_review("Find exit", Review("Left the room.", "complete", "Turn 3 shows the door.",
-                                          ("The door is north of the hall.",), (1, 3)), 7)
-    log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 8)
+    log.record_review("Find exit", Review("Left the room.", ("The door is north of the hall.",),
+                                          (1, 3)), 7, [USAGE, {}])
+    log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 8, [USAGE])
     reviewed, failed = turns(tmp_path)
-    assert {"summary": "Left the room.", "verdict": "complete", "shown_turns": [1, 3],
-            "error": None, "attempt": 7}.items() <= reviewed.items()
-    assert reviewed["findings"] == ["The door is north of the hall."]
-    assert {"error": "TimeoutError: timed out", "shown_turns": None,
-            "findings": None, "attempt": 8}.items() <= failed.items()
+    assert {"progress": "Left the room.", "shown_turns": [1, 3], "error": None,
+            "attempt": 7}.items() <= reviewed.items()
+    assert reviewed["learned"] == ["The door is north of the hall."]
+    assert reviewed["tokens"] == [TOKENS, None]  # one per response, None when unreported
+    assert {"error": "TimeoutError: timed out", "progress": None, "shown_turns": None,
+            "learned": None, "attempt": 8, "tokens": [TOKENS]}.items() <= failed.items()
 
 
 def test_review_rows_log_every_tool_call_with_why_a_rejected_one_failed(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
     calls = (ToolCall("screenshots", {"turns": "2, 12"}, "invalid screenshots arguments"),
              ToolCall("screenshots", {"turns": [2, 12]}, None))
-    log.record_review("Find exit", Review("Left.", "complete", "Shown.", (), (1, 2, 12), calls),
-                      1)
-    log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 2)
+    log.record_review("Find exit", Review("Left.", (), (1, 2, 12), calls), 1, ())
+    log.record_review("Find exit", ReviewError("TimeoutError: timed out"), 2, ())
     reviewed, failed = turns(tmp_path)
     assert reviewed["tool_calls"] == [
         {"name": "screenshots", "arguments": {"turns": "2, 12"},

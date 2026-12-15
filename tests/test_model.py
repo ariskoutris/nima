@@ -60,7 +60,6 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
     assert payload["reasoning"]["effort"] == "low"  # the settings' request extras
     system, user = payload["messages"]
     assert system["content"] == INSTRUCTIONS
-    assert "don't sell, buy or otherwise get it" in system["content"]
     assert "# Task\nFind the exit" in user["content"][0]["text"]
     assert "# Knowledge\nAvoid walls\n\n# Actions" in user["content"][0]["text"]
     assert user["content"][0]["text"].endswith("# Earlier turns (oldest first)")
@@ -268,8 +267,3 @@ def test_an_action_the_session_did_not_send_says_so(monkeypatch):
     assert ("Action: UP (not sent: the screen changed before it arrived)"
             in user[3]["text"])
 
-
-def test_the_actor_stops_instead_of_getting_what_the_task_lacks():
-    assert ("When the task needs something you lack, such as money or an item, stop with "
-            "STOP_STUCK and say what is missing: don't sell, buy or otherwise get it"
-            in INSTRUCTIONS)

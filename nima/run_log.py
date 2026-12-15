@@ -9,19 +9,12 @@ import time
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
-from nima.knowledge import Entry, Knowledge, to_row
-from nima.orchestrator import (
-    Choice,
-    Explore,
-    NewTask,
-    OrchestratorError,
-    OrchestratorInput,
-    render,
-)
+from nima.knowledge import Reconciled
+from nima.orchestrator import Choice, NewTask, OrchestratorError, OrchestratorInput, render
 from nima.review import Review, ReviewError
 
 if TYPE_CHECKING:
@@ -62,15 +55,14 @@ class RunLog:
     """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl,
     orchestrator_calls.jsonl, ram.jsonl and knowledge.jsonl.
 
-    turns.jsonl holds what happened in the game; model_calls.jsonl holds what the model
-    saw and answered, linked to its turn row by ``turn``; ram.jsonl holds the full RAM state
-    between turns, for grading after the run; knowledge.jsonl holds the knowledge entries the
-    run started with, then each one it learned.
+    turns.jsonl holds what happened in the game, with each review and the knowledge base each
+    reconcile wrote; model_calls.jsonl holds what the model saw and answered, linked to its
+    turn row by ``turn``; ram.jsonl holds the full RAM state between turns, for grading after
+    the run.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
-                 knowledge: Knowledge | None = None) -> None:
-        knowledge = knowledge if knowledge is not None else Knowledge()
+                 facts: str = "", rules: str = "") -> None:
         output.mkdir(parents=True, exist_ok=True)
         self._output = output
         self._calls: list[dict] = []
@@ -81,15 +73,10 @@ class RunLog:
         self._attempts: set[int] = set()  # numbers already used in this run directory
         self._recent: deque[dict] = deque(maxlen=RECENT_ROWS)
         self._recent_id = 0
-        snapshot = None
-        if knowledge.facts:
-            data = knowledge.facts.encode("utf-8")
-            (output / "knowledge.txt").write_bytes(data)
-            snapshot = {"file": "knowledge.txt", "sha256": hashlib.sha256(data).hexdigest()}
-        self.record_learned(knowledge.entries)
         (output / "config.json").write_text(json.dumps({
             "format_version": FORMAT_VERSION, "model": model.name,
-            "knowledge": snapshot, "entries_loaded": len(knowledge.entries), "run": dict(run),
+            "facts": _snapshot(output / "facts.md", facts),
+            "rules": _snapshot(output / "rules.md", rules), "run": dict(run),
         }, indent=2) + "\n")
 
     @property
@@ -184,20 +171,28 @@ class RunLog:
         _append(self._output / "orchestrator_calls.jsonl",
                 {"call": self._orchestrations, "input": render(input), "response": response})
 
-    def record_review(self, task: str, result: Review | ReviewError, attempt: int | None) -> None:
+    def record_review(self, task: str, result: Review | ReviewError, attempt: int | None,
+                      responses: Sequence[dict]) -> None:
         """Record the review of a task's turns, or why it failed, with the attempt it follows
-        (None in live, which has no attempts)."""
+        (None in live, which has no attempts) and the tokens of each of its ``responses``."""
+        tokens = [token_usage(response) for response in responses]
         match result:
             case ReviewError(message):
                 self._write("review", {"task": task, "attempt": attempt, "error": message,
-                                       "summary": None, "verdict": None, "evidence": None,
-                                       "findings": None, "shown_turns": None,
-                                       "tool_calls": None})
+                                       "progress": None, "learned": None, "shown_turns": None,
+                                       "tool_calls": None, "tokens": tokens})
             case Review():
                 self._write("review", {"task": task, "attempt": attempt, "error": None,
-                                       **dataclasses.asdict(result)})
+                                       **dataclasses.asdict(result), "tokens": tokens})
             case _:
                 raise TypeError(f"not a review: {result!r}")
+
+    def record_reconcile(self, reconciled: Reconciled, knowledge: str,
+                         response: dict | None) -> None:
+        """Record a reconcile of a review's learned lines with the knowledge base after it:
+        the one reconcile wrote or, when it failed, the one the lines were appended to."""
+        self._write("reconcile", {**dataclasses.asdict(reconciled),
+                                  "tokens": token_usage(response), "knowledge": knowledge})
 
     def record_ram(self, state: RamState, ended: Ending | None) -> None:
         """Record the full RAM state as it is now: ``after_turn`` is the ``turn`` of the run's
@@ -206,12 +201,6 @@ class RunLog:
         _append(self._output / "ram.jsonl", {
             "attempt": self._attempt, "after_turn": self._turns, "ended": ended,
             "state": dataclasses.asdict(state)})
-
-    def record_learned(self, entries: tuple[Entry, ...]) -> None:
-        """Append entries to knowledge.jsonl, creating it even when there are none."""
-        with (self._output / "knowledge.jsonl").open("a") as log:
-            for entry in entries:
-                log.write(json.dumps(to_row(entry)) + "\n")
 
     def _remember(self, row: dict) -> None:
         self._recent_id += 1
@@ -250,6 +239,15 @@ class RunLog:
         return _append(self._output / "turns.jsonl", {
             "event": event, "time": datetime.now().astimezone().isoformat(timespec="seconds"),
             "attempt": self._attempt, **fields})
+
+
+def _snapshot(path: Path, text: str) -> dict | None:
+    """Write ``text`` to ``path`` and name it with its hash, or None when there is none."""
+    if not text:
+        return None
+    data = text.encode("utf-8")
+    path.write_bytes(data)
+    return {"file": path.name, "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def _reply_fields(turn: Turn) -> dict:

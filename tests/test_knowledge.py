@@ -1,70 +1,89 @@
-"""Long-term memory keeps the game facts and the entries learned from reviews."""
+"""Check knowledge reads, rewrites and recovery from failed requests and writes."""
 
-import json
+import os
+from pathlib import Path
 
 import pytest
+from fakes import ScriptedReconciler
 
-from nima.knowledge import Entry, Knowledge, read_learned, to_row
-
-STAIRS = "The stairs look like a barred white tile."
-MENU = "Stepping onto the stairs opens a Stairs menu."
-
-
-def test_findings_become_entries_tagged_with_their_run_task_and_attempt():
-    knowledge = Knowledge("# Game facts")
-    new = knowledge.learn([STAIRS, MENU], run="runs/a", task="Find the stairs", attempt=2)
-    assert new == (Entry(STAIRS, "runs/a", "Find the stairs", 2),
-                   Entry(MENU, "runs/a", "Find the stairs", 2))
-    assert knowledge.entries == new
+from nima import RULES
+from nima.knowledge import KnowledgeBase, Reconciled
+from nima.reconcile import ReconcileInput
 
 
-def test_the_model_reads_the_facts_then_the_learned_entries():
-    knowledge = Knowledge("# Game facts\n- A talks.\n")
-    assert knowledge.text() == "# Game facts\n- A talks."
-    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find the stairs", attempt=1)
-    facts, learned = knowledge.text().split("\n\n")
-    assert facts == "# Game facts\n- A talks."
-    assert learned.splitlines()[0] == "# Learned in play"
-    assert learned.splitlines()[-2:] == [f"- (entry 1) {STAIRS}", f"- (entry 2) {MENU}"]
+def test_learning_rewrites_the_file_with_the_reconciled_knowledge(tmp_path: Path) -> None:
+    path = tmp_path / "knowledge.md"
+    reconciler = ScriptedReconciler("## Doors")
+    base = KnowledgeBase(path, reconciler, "# Game facts\n", "# Rules\n", "## Gate")
+    assert path.read_text() == "## Gate"
+    assert base.learn((" Key ", " ", "Lock"), 2) == Reconciled(("Key", "Lock"), 2, None)
+    assert reconciler.calls == [ReconcileInput("# Game facts", "# Rules", "## Gate",
+                                               ("Key", "Lock"), 2)]
+    assert base.text == path.read_text() == "## Doors"
+    assert base.read() == (
+        "# Game facts\n\n# Rules\n\n# Knowledge base\n"
+        "Learned in play, with attempts cited. It can be wrong. Trust the screen when it disagrees."
+        "\n\n## Doors")
 
 
-def test_no_facts_and_no_entries_read_as_nothing():
-    assert Knowledge().text() == ""
+def test_nothing_learned_makes_no_request_and_empty_parts_are_left_out(tmp_path: Path) -> None:
+    path = tmp_path / "knowledge.md"
+    reconciler = ScriptedReconciler()
+    base = KnowledgeBase(path, reconciler)
+    assert base.learn((), 1) is None
+    assert base.learn((" ", "\n"), None) is None
+    assert reconciler.calls == []
+    assert base.read() == path.read_text() == ""
+    assert KnowledgeBase(path, reconciler, rules="# Rules").read() == "# Rules"
+    assert KnowledgeBase(path, reconciler, "# Facts", "# Rules").read() == "# Facts\n\n# Rules"
+    assert KnowledgeBase(path, reconciler, text="## Keys").read().startswith("# Knowledge base\n")
 
 
-def test_entries_read_back_from_their_rows():
-    knowledge = Knowledge()
-    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find", attempt=None)
-    text = "\n".join(json.dumps(to_row(entry)) for entry in knowledge.entries) + "\n\n"
-    assert read_learned(text) == knowledge.entries
-    assert Knowledge(learned=read_learned(text)).text() == knowledge.text()
+def test_failed_rewrites_reach_the_next_request(tmp_path: Path) -> None:
+    path = tmp_path / "knowledge.md"
+    reconciler = ScriptedReconciler(ValueError("bad answer"), TimeoutError("busy"), "## Keys")
+    base = KnowledgeBase(path, reconciler, text="## Doors")
+    assert base.learn(("Locked", "Key"), 4) == Reconciled(
+        ("Locked", "Key"), 4, "ValueError: bad answer")
+    first = "## Doors\n\n## Unreconciled observations\n- (attempt 4) Locked\n- (attempt 4) Key"
+    assert base.text == path.read_text() == first
+    assert base.learn(("Open",), None) == Reconciled(("Open",), None, "TimeoutError: busy")
+    assert base.text == path.read_text() == first + "\n- Open"
+    assert base.learn(("Closed",), 6) == Reconciled(("Closed",), 6, None)
+    assert reconciler.calls[2].knowledge == first + "\n- Open"
+    assert base.text == path.read_text() == "## Keys"
 
 
-@pytest.mark.parametrize("change", [{"text": " "}, {"attempt": "1"}, {"run": None},
-                                    {"extra": 1}])
-def test_a_row_that_is_not_an_entry_is_refused(change):
-    row = to_row(Entry("A sign.", "runs/a", "Find", 1))
-    with pytest.raises(ValueError, match="line 1 is not a knowledge entry"):
-        read_learned(json.dumps(row | change))
+def test_failed_write_preserves_file_and_memory(tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "knowledge.md"
+    base = KnowledgeBase(path, ScriptedReconciler("## Keys"), text="## Doors")
+
+    def fail(source: str, destination: Path) -> None:
+        assert Path(source).parent == tmp_path
+        assert Path(source).read_text() == "## Keys"
+        assert destination == path
+        raise OSError("write failed")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="write failed"):
+        base.learn(("Key",), 1)
+    assert base.text == path.read_text() == "## Doors"
+    assert list(tmp_path.iterdir()) == [path]
 
 
-def test_a_finding_repeating_an_entry_is_not_learned_again():
-    knowledge = Knowledge(learned=Knowledge().learn([STAIRS], run="runs/a", task="Find",
-                                                    attempt=1))
-    repeat = "the stairs look like a barred white tile"
-    assert knowledge.learn([repeat, MENU, MENU], run="runs/b", task="Find", attempt=2) == (
-        Entry(MENU, "runs/b", "Find", 2),)
-    assert len(knowledge.entries) == 2
+def test_append_stays_under_its_heading(tmp_path: Path) -> None:
+    text = "## Unreconciled observations\n- Key\n\n## Doors\n- Locked"
+    base = KnowledgeBase(tmp_path / "knowledge.md", ScriptedReconciler(OSError()), text=text)
+    base.learn(("Open",), None)
+    assert base.text == "## Unreconciled observations\n- Key\n- Open\n\n## Doors\n- Locked"
 
 
-def test_a_line_that_is_not_json_names_its_line():
-    with pytest.raises(ValueError, match="line 2 is not a knowledge entry"):
-        read_learned("\n{truncated")
+def test_the_actor_reads_the_facts_and_rules_and_not_what_was_learned(tmp_path: Path) -> None:
+    base = KnowledgeBase(tmp_path / "knowledge.md", ScriptedReconciler(), "# Game facts",
+                         "# Rules", "## Doors")
+    assert base.facts_and_rules() == "# Game facts\n\n# Rules"
 
 
-def test_the_model_can_read_only_some_learned_entries_with_their_numbers():
-    knowledge = Knowledge("# Game facts")
-    knowledge.learn([STAIRS, MENU], run="runs/a", task="Find the stairs", attempt=1)
-    assert knowledge.shown((2, 9)) == (2,) and knowledge.shown(()) == ()
-    assert knowledge.text((2,)).splitlines()[-1] == f"- (entry 2) {MENU}"
-    assert knowledge.text(()) == "# Game facts"
+def test_the_rules_let_the_agent_sell_only_what_it_holds_several_of() -> None:
+    assert "sell only an item you hold several of" in RULES.read_text()

@@ -23,6 +23,7 @@ from nima.ram_state import (
     MAIN_LOOP,
     TEAM_POKEMON,
 )
+from nima.reconcile import ReconcileInput
 from nima.review import Review
 from nima.session import HOLD_TICKS, RELEASE_TICKS, GameplaySession, perform
 
@@ -104,6 +105,7 @@ class ScriptedReviewer:
         self.gate = gate
         self.entered = threading.Event()
         self.reviews: list[ReviewInput] = []
+        self.last_responses: list[dict] = []
 
     def review(self, input: ReviewInput) -> Review:
         self.reviews.append(input)
@@ -116,6 +118,26 @@ class ScriptedReviewer:
             raise self.error
         return Review(f"Scripted progress {len(self.reviews)}.", self.learned,
                       tuple(range(1, len(input.turns) + 1)))
+
+
+class ScriptedReconciler:
+    """Answer with ``answers`` in order, raising those that are exceptions; once they run out,
+    return the knowledge base with each learned line appended. Record each input."""
+
+    def __init__(self, *answers: str | Exception) -> None:
+        self.answers = list(answers)
+        self.calls: list[ReconcileInput] = []
+        self.last_response: dict | None = None
+
+    def reconcile(self, input: ReconcileInput) -> str:
+        self.calls.append(input)
+        if not self.answers:
+            lines = [f"- {line} (attempt {input.attempt})" for line in input.learned]
+            return "\n".join([input.knowledge, *lines]).strip()
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 def votes(*answers: bool) -> Callable[[], bool]:

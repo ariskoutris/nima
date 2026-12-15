@@ -9,10 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from fakes import Game, ScriptedModel, ScriptedReviewer, press, rows, votes
+from fakes import Game, ScriptedModel, ScriptedReconciler, ScriptedReviewer, press, rows, votes
 
 from emulator import GbaEmulator
-from nima import attempt, benchmark
+from nima import RULES, attempt, benchmark
 from nima.actions import GAME_ACTIONS, Press
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS
 from nima.benchmark import (
@@ -36,7 +36,6 @@ from nima.benchmark import (
     run_chain,
 )
 from nima.chat import ChatSettings
-from nima.knowledge import Entry, to_row
 from nima.ram_state import GameRam, Inventory
 from nima.run_log import FORMAT_VERSION
 from nima.session import Checkpoint, GameplaySession, read_ss0, restore
@@ -92,8 +91,7 @@ def test_case_is_reachable_by_scripted_play(town, case):
         return earlier_calls == len(route)
 
     model = ScriptedModel(route, stop)
-    result = run_case(game, case, model,
-                      ScriptedReviewer(verdicts=["incomplete", "complete"]),
+    result = run_case(game, case, model, ScriptedReviewer(), ScriptedReconciler(),
                       seeds, output / case.id)
     assert result["reached"], result
     if case.criterion in ("finish", "finish_lombre"):
@@ -142,7 +140,7 @@ def test_multi_talk_criteria_need_every_talk(town, criterion, route):
     game, seeds, output = town
     case = Case(f"partial_{criterion}", "square", "Talk", criterion)
     result = run_case(game, case, ScriptedModel(route, votes(*([False] * len(route)), True)),
-                      ScriptedReviewer(verdicts=["incomplete"]), seeds, output / case.id)
+                      ScriptedReviewer(), ScriptedReconciler(), seeds, output / case.id)
     assert result["status"] == "stopped" and not result["reached"]
 
 
@@ -167,7 +165,7 @@ def test_reopening_granbull_dialogue_does_not_count_as_finished(town):
     case = Case("reopened_granbull", "face-npc", "Finish talking to Granbull", "finish")
 
     result = run_case(game, case, ScriptedModel(["A"], votes(*([False] * 14), True)),
-                      ScriptedReviewer(verdicts=["incomplete"]), seeds, output / case.id)
+                      ScriptedReviewer(), ScriptedReconciler(), seeds, output / case.id)
     assert result["actions"] == 14
     assert result["status"] == "stopped"
     assert not result["reached"]
@@ -287,13 +285,13 @@ def test_dialogue_reach_and_stop_are_separate(town):
     game, seeds, output = town
     case = next(case for case in CASES if case.id == "face_npc_talk")
 
-    early = run_case(game, case, ScriptedModel(["A"], votes(True)),
-                     ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "premature_stop")
+    early = run_case(game, case, ScriptedModel(["A"], votes(True)), ScriptedReviewer(),
+                     ScriptedReconciler(), seeds, output / "premature_stop")
     assert early["claimed_unreached"] and not early["reached"]
     assert {"ended": "stop", "outcome": "complete"}.items() <= (
         rows(output / "premature_stop/turns.jsonl")[-3].items())
     finished = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
-                        ScriptedReviewer(), seeds, output / "correct_stop")
+                        ScriptedReviewer(), ScriptedReconciler(), seeds, output / "correct_stop")
     assert finished["claimed_reached"] and finished["actions"] == 1
 
 
@@ -301,21 +299,20 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     game, seeds, output = town
     case = next(case for case in CASES if case.id == "face_npc_talk")
     reviewer = ScriptedReviewer(["Lombre: 'Hello.'"])
-    result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer, seeds,
-                      output / "reviewed")
+    result = run_case(game, case, ScriptedModel(["A"], votes(False, True)), reviewer,
+                      ScriptedReconciler(), seeds, output / "reviewed")
     [input] = reviewer.reviews
     task, turns, final = input.task, input.turns, input.final
     assert task == case.task and len(turns) == result["turns"] == 2
-    log = rows(output / "reviewed/turns.jsonl")
-    assert final.screenshot == log[-3]["screenshot"]  # the game as the attempt ended
+    *_, ended, reviewed, reconciled, _ = rows(output / "reviewed/turns.jsonl")
+    assert final.screenshot == ended["screenshot"]  # the game as the attempt ended
     assert result["review_error"] is None
-    assert result["verdict"] == "complete" and result["verdict_agrees"]
-    assert {"event": "review", "error": None, "verdict": "complete",
-            "findings": ["Lombre: 'Hello.'"]}.items() <= (
-        log[-2].items())
+    assert {"event": "review", "error": None, "progress": "Scripted progress 1.",
+            "learned": ["Lombre: 'Hello.'"]}.items() <= reviewed.items()
+    assert reconciled["event"] == "reconcile" and "Lombre: 'Hello.'" in reconciled["knowledge"]
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
-                      ScriptedReviewer(error=TimeoutError("timed out")), seeds,
-                      output / "review_failed")
+                      ScriptedReviewer(error=TimeoutError("timed out")), ScriptedReconciler(),
+                      seeds, output / "review_failed")
     assert failed["claimed_reached"] and failed["review_error"] == "TimeoutError: timed out"
 
 
@@ -324,7 +321,7 @@ def test_a_model_error_before_any_turn_leaves_nothing_to_review(town):
     case = next(case for case in CASES if case.id == "face_npc_talk")
     reviewer = ScriptedReviewer()
     result = run_case(game, case, ScriptedModel(error=RuntimeError("model down")), reviewer,
-                      seeds, output / "no_turns")
+                      ScriptedReconciler(), seeds, output / "no_turns")
     assert result["ended"] == "model_error" and result["turns"] == 0
     assert reviewer.reviews == []
     assert result["review_error"] is None
@@ -336,11 +333,11 @@ def test_only_a_complete_stop_claims_the_task(town, outcome):
     game, seeds, output = town
     case = next(case for case in CASES if case.id == "face_npc_talk")
     early = run_case(game, case, ScriptedModel(["A"], votes(True), outcome=outcome),
-                     ScriptedReviewer(), seeds, output / f"early_{outcome}")
+                     ScriptedReviewer(), ScriptedReconciler(), seeds, output / f"early_{outcome}")
     assert early["outcome"] == outcome and not early["reached"]
     assert not early["claimed_unreached"]  # giving up is no false claim
     late = run_case(game, case, ScriptedModel(["A"], votes(False, True), outcome=outcome),
-                    ScriptedReviewer(), seeds, output / f"late_{outcome}")
+                    ScriptedReviewer(), ScriptedReconciler(), seeds, output / f"late_{outcome}")
     assert late["reached"] and late["missed"] and not late["claimed_reached"]
 
 
@@ -354,8 +351,8 @@ def test_the_game_runs_while_the_model_thinks(town):
         return stop()
 
     case = Case("thinking", "square", "Move one tile down", "down")
-    run_case(game, case, ScriptedModel(["DOWN"], thinking), ScriptedReviewer(), seeds,
-             output / "thinking")
+    run_case(game, case, ScriptedModel(["DOWN"], thinking), ScriptedReviewer(),
+             ScriptedReconciler(), seeds, output / "thinking")
     first, second = [row for row in rows(output / "thinking/turns.jsonl")
                      if row["event"] == "action"]
     assert second["tick_before"] - first["tick_after"] >= 0.2 * 60  # idle ticks while thinking
@@ -369,8 +366,8 @@ def test_a_stop_is_graded_and_shown_as_the_game_ended_after_thinking(town):
         return True
 
     case = Case("stop_after_thinking", "square", "Move one tile down", "down")
-    run_case(game, case, ScriptedModel(["DOWN"], thinking), ScriptedReviewer(), seeds,
-             output / "stop_after_thinking")
+    run_case(game, case, ScriptedModel(["DOWN"], thinking), ScriptedReviewer(),
+             ScriptedReconciler(), seeds, output / "stop_after_thinking")
     log = rows(output / "stop_after_thinking/turns.jsonl")
     stop = next(row for row in log if row["event"] == "stop")
     end = next(row for row in log if row["event"] == "attempt_end")
@@ -389,8 +386,9 @@ def test_slow_inference_still_acts_but_action_limit_stops_after_reach(town, monk
     model = ScriptedModel(["WAIT"] * (ATTEMPT_LIMIT - 1) + ["DOWN"], slow_check)
     with monkeypatch.context() as patcher:
         patcher.setattr(attempt, "time", SimpleNamespace(monotonic=clock))  # not the pacer's
-        result = run_case(game, case, model, ScriptedReviewer(), seeds, output / "late_turn")
-    assert result["ended"] == "limit"
+        result = run_case(game, case, model, ScriptedReviewer(), ScriptedReconciler(),
+                          seeds, output / "late_turn")
+    assert (result["ended"], result["status"]) == ("limit", "capped")
     assert result["reached"] and result["missed"]
     assert result["actions"] == result["turns"] == ATTEMPT_LIMIT * MAX_ATTEMPTS
     assert result["seconds"] == 181  # the first turn's wait; the clock stands still after it
@@ -418,8 +416,8 @@ def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, "report", Mock())
     benchmark.main()
     assert [call.args[2] for call in run.call_args_list] == [model, model]
-    assert run.call_args_list[0].args[5] == tmp_path / "run/cases/one"
-    assert run.call_args_list[1].args[5] == tmp_path / "run/cases/two"
+    assert run.call_args_list[0].args[6] == tmp_path / "run/cases/one"
+    assert run.call_args_list[1].args[6] == tmp_path / "run/cases/two"
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["format_version"] == FORMAT_VERSION
     assert config["model"]["name"] == "vendor/model"
@@ -440,6 +438,7 @@ def test_benchmark_loads_the_configured_knowledge_unless_given_another(tmp_path,
     monkeypatch.setattr(benchmark, "build_fixtures", Mock(return_value={}))
     monkeypatch.setattr(benchmark, "ChatModel", Mock(return_value=object()))
     monkeypatch.setattr(benchmark, "ChatReviewer", Mock(return_value=object()))
+    monkeypatch.setattr(benchmark, "ChatReconciler", Mock(return_value=object()))
     run = Mock(return_value={"status": "capped", "actions": 0})
     monkeypatch.setattr(benchmark, "run_case", run)
     monkeypatch.setattr(benchmark, "report", Mock())
@@ -451,7 +450,8 @@ def test_benchmark_loads_the_configured_knowledge_unless_given_another(tmp_path,
         benchmark.main()
         config = json.loads((output / "config.json").read_text())
         assert config["knowledge"] == str(path) and str(path) in config["hashes"]
-        assert run.call_args.args[6] == path.read_text()
+        assert config["rules"] == str(RULES) and str(RULES) in config["hashes"]
+        assert run.call_args.args[7:] == (path.read_text(), RULES.read_text())
 
 
 def by_id(case_id):
@@ -474,9 +474,10 @@ def test_a_chained_case_is_graded_from_where_the_case_before_left_the_game(town)
         return bool(talked) and ram.textbox_type() in (None, 0)
 
     model = ScriptedModel(ROUTES["square_talk_granbull"], stop)  # its last action, A, repeats
-    results = run_chain(game, chain, model, ScriptedReviewer(), seeds, output / "chain_talk")
-    assert [(row["status"], row["reached"]) for row in results] == [("done", True),
-                                                                   ("done", True)]
+    results = run_chain(game, chain, model, ScriptedReviewer(), ScriptedReconciler(),
+                        seeds, output / "chain_talk")
+    assert [(row["status"], row["reached"]) for row in results] == [("stopped", True),
+                                                                   ("stopped", True)]
     assert results[1]["reached_at"] > 0  # the dialogue was still open when the case began
 
 
@@ -491,10 +492,12 @@ def test_chain_reach_counts_turns_across_attempts_within_the_second_case(
     monkeypatch.setattr(GameRam, "player_position", player_position)
     second = Case("down_again", "square", "Move another tile down", "down")
     chain = Chain("down_twice", "square", (by_id("square_down"), second))
-    model = ScriptedModel(["DOWN", "DOWN"] + ["WAIT"] * (2 * ATTEMPT_LIMIT - 3)
-                          + ["DOWN", "DOWN", "WAIT"])
-    reviewer = ScriptedReviewer(verdicts=["complete", "incomplete", "complete"])
-    results = run_chain(game, chain, model, reviewer, {"square": Checkpoint(b"state")},
+    # The first case stops on its third turn; the second presses its second DOWN on the first
+    # turn of its second attempt and stops on the turn after.
+    model = ScriptedModel(["DOWN", "DOWN"] + ["WAIT"] * (ATTEMPT_LIMIT - 1) + ["DOWN", "DOWN"],
+                          votes(False, False, True, *[False] * (ATTEMPT_LIMIT + 1), True))
+    results = run_chain(game, chain, model, ScriptedReviewer(), ScriptedReconciler(),
+                        {"square": Checkpoint(b"state")},
                         tmp_path / "chain")
 
     reach = [(row["case"], row["status"], row["attempts"], row["reached_at"]) for row in results]
@@ -507,19 +510,25 @@ def test_chain_reach_counts_turns_across_attempts_within_the_second_case(
 def test_talking_to_all_five_resumes_at_the_attempt_limit(town):
     game, seeds, output = town
     chain = Chain("five", "square", (by_id("square_talk_five"),))
-    results = run_chain(game, chain, ScriptedModel(ROUTES["square_talk_five"]),
-                        ScriptedReviewer(verdicts=["incomplete", "complete"]), seeds,
-                        output / "chain_five")
-    assert len(ROUTES["square_talk_five"]) > ATTEMPT_LIMIT
-    assert results == [{**results[0], "status": "done", "attempts": 2, "reached": True,
-                        "endings": ["limit", "limit"], "verdicts": ["incomplete", "complete"]}]
+    route = ROUTES["square_talk_five"]
+
+    def stop():
+        earlier_calls = sum(call[0] == "call" for call in model.calls) - 1
+        return earlier_calls == len(route)
+
+    model = ScriptedModel(route, stop)
+    results = run_chain(game, chain, model, ScriptedReviewer(), ScriptedReconciler(),
+                        seeds, output / "chain_five")
+    assert len(route) > ATTEMPT_LIMIT
+    assert results == [{**results[0], "status": "stopped", "attempts": 2, "reached": True,
+                        "endings": ["limit", "stop"]}]
 
 
 def test_the_impossible_case_is_capped(town):
     game, seeds, output = town
     chain = Chain("mew", "square", (MEW,))
-    capped = run_chain(game, chain, ScriptedModel(["WAIT"]),
-                       ScriptedReviewer(verdicts=["incomplete"]), seeds, output / "chain_mew")
+    capped = run_chain(game, chain, ScriptedModel(["WAIT"]), ScriptedReviewer(),
+                       ScriptedReconciler(), seeds, output / "chain_mew")
     assert (capped[0]["status"], capped[0]["attempts"], capped[0]["reached"]) == (
         "capped", MAX_ATTEMPTS, False)
     assert "| square_talk_mew | capped | False | limit, limit, limit |" in (
@@ -545,7 +554,7 @@ def test_main_plays_a_chain_instead_of_the_cases(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, "run_case", case)
     benchmark.main()
     assert chain.call_args.args[1] == CHAINS[0] and not case.called
-    assert chain.call_args.args[5] == tmp_path / "run/chain"
+    assert chain.call_args.args[6] == tmp_path / "run/chain"
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["chain"] == "square" and len(config["cases"]) == len(CHAINS[0].cases)
     assert config["max_attempts"] == MAX_ATTEMPTS and not (tmp_path / "run/cases").exists()
@@ -591,8 +600,8 @@ def test_a_chain_stops_with_an_error_row_when_a_case_cannot_be_graded(town, monk
         raise ValueError("player position unavailable")
 
     monkeypatch.setattr(benchmark, "Grader", fail)
-    results = run_chain(game, chain, ScriptedModel(), ScriptedReviewer(), seeds,
-                        output / "chain_broken")
+    results = run_chain(game, chain, ScriptedModel(), ScriptedReviewer(), ScriptedReconciler(),
+                        seeds, output / "chain_broken")
     assert results == [{"case": "square_down", "task": "Move one tile down", "status": "error",
                         "error": "player position unavailable"}]
 
@@ -602,8 +611,9 @@ def test_run_case_reviews_each_attempt_and_caps_after_the_normal_budget(tmp_path
     case = Case("unreachable", "square", "Find Mew", "impossible")
     output = tmp_path / "case"
     model = ScriptedModel(["WAIT"])
-    reviewer = ScriptedReviewer(verdicts=["incomplete"])
-    result = run_case(Game(), case, model, reviewer, {"square": Checkpoint(b"state")}, output)
+    reviewer = ScriptedReviewer()
+    result = run_case(Game(), case, model, reviewer, ScriptedReconciler(),
+                      {"square": Checkpoint(b"state")}, output)
     assert result["status"] == "capped"
     assert result["attempts"] == MAX_ATTEMPTS
     assert result["actions"] == ATTEMPT_LIMIT * MAX_ATTEMPTS
@@ -633,45 +643,29 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
         assert (reach.turn, reach.first) == (expected, first)
 
 
-def test_each_case_starts_from_the_loaded_entries_alone(tmp_path, monkeypatch):
+def test_each_case_starts_with_an_empty_knowledge_base(tmp_path, monkeypatch):
     monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
     case = Case("unreachable", "square", "Find Mew", "impossible")
-    loaded = Entry("A opens doors.", "runs/earlier", "Open", 1)
     learned = "Mew isn't in the square."
-    models = []
+    reviewers = []
     for name in ("one", "two"):
-        models.append(model := ScriptedModel(stop=lambda: True))
-        run_case(Game(), case, model, ScriptedReviewer([learned]),
-                 {"square": Checkpoint(b"state")}, tmp_path / name, "", (loaded,))
-    for model in models:
-        knowledge = model.calls[0][1].knowledge
-        assert "A opens doors." in knowledge and learned not in knowledge
-    assert len(rows(tmp_path / "two/knowledge.jsonl")) == 2
+        reviewers.append(reviewer := ScriptedReviewer([learned]))
+        run_case(Game(), case, ScriptedModel(stop=lambda: True), reviewer, ScriptedReconciler(),
+                 {"square": Checkpoint(b"state")}, tmp_path / name, "# Game facts")
+    assert [reviewer.reviews[0].knowledge for reviewer in reviewers] == ["# Game facts"] * 2
+    assert learned in (tmp_path / "two/knowledge.md").read_text()
 
 
-def test_benchmark_loads_entries_from_an_earlier_run(tmp_path, monkeypatch):
-    rom, core, entries = tmp_path / "game.gba", tmp_path / "core", tmp_path / "knowledge.jsonl"
-    entry = Entry("A opens doors.", "runs/earlier", "Open", 1)
-    entries.write_text(json.dumps(to_row(entry)) + "\n")
-    for path in (rom, core, *(tmp_path / f"{name}.ss0" for name in benchmark.CHECKPOINT_NAMES)):
-        path.write_bytes(b"test")
-    monkeypatch.setattr(benchmark, "CHECKPOINTS", tmp_path)
-    monkeypatch.setattr(benchmark, "CASES", (Case("one", "square", "Move", "down"),))
-    monkeypatch.setattr(benchmark, "GbaEmulator", MagicMock())
-    monkeypatch.setattr(benchmark, "check_rom", Mock())
-    monkeypatch.setattr(benchmark, "build_fixtures", Mock(return_value={}))
-    monkeypatch.setattr(benchmark, "ChatModel", Mock(return_value=object()))
-    monkeypatch.setattr(benchmark, "ChatReviewer", Mock(return_value=object()))
-    run = Mock(return_value={"status": "capped", "actions": 0})
-    monkeypatch.setattr(benchmark, "run_case", run)
-    monkeypatch.setattr(benchmark, "report", Mock())
-    monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
-                                      "--output", str(tmp_path / "run"),
-                                      "--learned", str(entries)])
-    benchmark.main()
-    assert run.call_args.args[7] == (entry,)
-    config = json.loads((tmp_path / "run/config.json").read_text())
-    assert config["learned"] == str(entries) and str(entries) in config["hashes"]
+def test_a_chain_s_cases_share_one_knowledge_base(tmp_path, monkeypatch):
+    monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
+    chain = Chain("mew_twice", "square", (Case("one", "square", "Find Mew", "impossible"),
+                                          Case("two", "square", "Find Mew again", "impossible")))
+    learned = "Mew isn't in the square."
+    reviewer = ScriptedReviewer([learned])
+    run_chain(Game(), chain, ScriptedModel(stop=lambda: True), reviewer, ScriptedReconciler(),
+              {"square": Checkpoint(b"state")}, tmp_path / "chain")
+    first, second = reviewer.reviews
+    assert learned not in first.knowledge and learned in second.knowledge
 
 
 @pytest.mark.parametrize("criterion,item", [("buy_cheri", CHERI_BERRY), ("buy_oran", ORAN_BERRY)])

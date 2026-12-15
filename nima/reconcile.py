@@ -7,7 +7,7 @@ from nima import chat
 from nima.chat import ChatSettings, InvalidAnswer
 
 # Like the review and orchestrator. A whole rewrite can approach this limit:
-# the live run's 144 entries took 25.7k characters, about 6,400 tokens.
+# the live run's 144 learned lines took 25.7k characters, about 6,400 tokens.
 RECONCILE_MAX_TOKENS = 8192
 
 RECONCILE_INSTRUCTIONS = """\

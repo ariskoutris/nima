@@ -11,16 +11,17 @@ from datetime import datetime
 from pathlib import Path
 
 from emulator import GbaEmulator
-from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM
+from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM, RULES
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
-from nima.knowledge import Entry, Knowledge, read_learned
+from nima.knowledge import KnowledgeBase
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model
 from nima.prompts import INSTRUCTIONS
 from nima.ram_state import RamState, check_rom
-from nima.review import ChatReviewer, Review, Reviewer, ReviewError
+from nima.reconcile import ChatReconciler, Reconciler
+from nima.review import ChatReviewer, Reviewer, ReviewError
 from nima.run_log import FORMAT_VERSION, RunLog
 from nima.session import (
     HOLD_TICKS,
@@ -267,24 +268,24 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 
 
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
-             checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
-             learned: tuple[Entry, ...] = ()) -> dict:
-    """Play the case as a normal task and grade it across all attempts. The actor starts with
-    ``learned`` and learns from the case's reviews only."""
-    known = Knowledge(knowledge, learned)
+             reconciler: Reconciler, checkpoints: dict[str, Checkpoint], output: Path,
+             knowledge: str = "", rules: str = "") -> dict:
+    """Play the case as a normal task and grade it across all attempts. Its knowledge base
+    starts empty and learns from the case's reviews only."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_case", "case": case.id, "start": case.start,
                   "criterion": case.criterion, "attempt_limit": ATTEMPT_LIMIT,
                   "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
-                 known)
-    actor = Actor(log.model, known)
+                 knowledge, rules)
+    known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+    actor = Actor(log.model, known.facts_and_rules())
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     initial = session.ram_state()
     reach = Reach(case, Grader(case, initial), session)
-    played = play_task(actor, session, log, reviewer, case.task, itertools.count(1),
+    played = play_task(actor, session, log, reviewer, known, case.task, itertools.count(1),
                        between_turns=reach)
     hand_off = played.hand_offs[-1]
     attempt, reviewed = hand_off.attempt, hand_off.review
@@ -322,20 +323,20 @@ def _inventory_change(before: RamState, after: RamState) -> dict | None:
 
 
 def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
-              checkpoints: dict[str, Checkpoint], output: Path, knowledge: str = "",
-              learned: tuple[Entry, ...] = ()) -> list[dict]:
+              reconciler: Reconciler, checkpoints: dict[str, Checkpoint], output: Path,
+              knowledge: str = "", rules: str = "") -> list[dict]:
     """Play the chain's cases in order in one session, grading each from wherever the
-    case before left the game, until all are played or one ends in an error. Entries learned
-    in a case carry to the cases after it."""
-    known = Knowledge(knowledge, learned)
+    case before left the game, until all are played or one ends in an error. The cases share
+    one knowledge base, which starts empty."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_chain", "chain": chain.id, "start": chain.start,
                   "cases": [case.id for case in chain.cases], "attempt_limit": ATTEMPT_LIMIT,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
-                 known)
-    actor = Actor(log.model, known)
+                 knowledge, rules)
+    known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+    actor = Actor(log.model, known.facts_and_rules())
     session = GameplaySession(game, output)
     session.load(checkpoints[chain.start])
     numbers = itertools.count(1)
@@ -352,7 +353,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             report_chain(results, output)
             break
         reach = Reach(case, grader, session)
-        played = play_task(actor, session, log, reviewer, case.task, numbers,
+        played = play_task(actor, session, log, reviewer, known, case.task, numbers,
                            between_turns=reach)
         heard |= grader.spoke
         results.append({
@@ -412,9 +413,6 @@ def main() -> None:
                         help="run directory (default: timestamped directory in runs/benchmarks)")
     parser.add_argument("--knowledge", type=Path, default=KNOWLEDGE,
                         help="text the agent starts out knowing")
-    parser.add_argument("--learned", type=Path,
-                        help="knowledge.jsonl of an earlier run: the entries the agent starts "
-                             "with")
     played = parser.add_mutually_exclusive_group()
     played.add_argument("--case", action="append", choices=[case.id for case in CASES])
     played.add_argument("--chain", choices=[chain.id for chain in CHAINS],
@@ -423,18 +421,17 @@ def main() -> None:
     check_rom(args.rom)
     settings = read_settings()
     model = ChatModel(settings)  # fails on a missing key before any output exists
-    reviewer = ChatReviewer(settings)
+    reviewer, reconciler = ChatReviewer(settings), ChatReconciler(settings)
     chain = next((chain for chain in CHAINS if chain.id == args.chain), None)
     selected = (list(chain.cases) if chain else
                 [case for case in CASES if args.case is None or case.id in args.case])
     knowledge = args.knowledge.read_text() if args.knowledge else ""
-    learned = read_learned(args.learned.read_text()) if args.learned else ()
+    rules = RULES.read_text()
     args.output.mkdir(parents=True, exist_ok=False)
     if chain is None:
         (args.output / "cases").mkdir()
     files = (args.rom, args.core, *(CHECKPOINTS / f"{name}.ss0" for name in CHECKPOINT_NAMES),
-             *((args.knowledge,) if args.knowledge else ()),
-             *((args.learned,) if args.learned else ()))
+             *((args.knowledge,) if args.knowledge else ()), RULES)
     hashes = {str(path): sha256(path) for path in files}
     (args.output / "config.json").write_text(json.dumps({
         "format_version": FORMAT_VERSION, "layout": "benchmark", "grader": "pmd-red-ram-v1",
@@ -443,21 +440,21 @@ def main() -> None:
         "chain": args.chain, "cases": [asdict(c) for c in selected],
         "attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS,
         "hashes": hashes, "knowledge": str(args.knowledge) if args.knowledge else None,
-        "learned": str(args.learned) if args.learned else None,
+        "rules": str(RULES),
         "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS,
         "realtime_tick_seconds": TICK_SECONDS,  # the game runs on while the model thinks
     }, indent=2) + "\n")
     with GbaEmulator(args.rom, args.core) as game:
         checkpoints = build_fixtures(game, args.output)
         if chain:
-            run_chain(game, chain, model, reviewer, checkpoints, args.output / "chain",
-                      knowledge, learned)
+            run_chain(game, chain, model, reviewer, reconciler, checkpoints,
+                      args.output / "chain", knowledge, rules)
             return
         results = []
         for case in selected:
             print(case.id, flush=True)
-            result = run_case(game, case, model, reviewer, checkpoints,
-                              args.output / "cases" / case.id, knowledge, learned)
+            result = run_case(game, case, model, reviewer, reconciler, checkpoints,
+                              args.output / "cases" / case.id, knowledge, rules)
             results.append(result)
             report(results, args.output)
             print(f"  {result['status']} after {result['actions']} actions", flush=True)
