@@ -17,7 +17,7 @@ from nima import CORE, KNOWLEDGE, ROM, RULES, STATE
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, BetweenTurns, HandOff, play_hand_off
 from nima.chat import read_settings
-from nima.knowledge import KnowledgeBase
+from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.memory import Progress
 from nima.model import ChatModel
 from nima.orchestrator import (
@@ -155,7 +155,7 @@ def play_tasks(game: GbaEmulator, texts: tuple[str, ...], model: Model, reviewer
                                  "start_sha256": hashlib.sha256(checkpoint.state).hexdigest(),
                                  "attempt_limit": limit, "max_run_attempts": max_run_attempts},
                  knowledge, rules)
-    known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
     session = GameplaySession(game, output)
     session.load(checkpoint)
     run = TaskRun(TaskList(texts), Actor(log.model, known.facts_and_rules()), known, log,

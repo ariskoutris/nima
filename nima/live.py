@@ -22,7 +22,7 @@ from nima.actions import GAME_ACTIONS, GameAction
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, Attempt, Ending, HandOff, Interrupted
 from nima.chat import read_settings
-from nima.knowledge import KnowledgeBase
+from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.memory import ReviewInput
 from nima.model import ChatModel, Model
 from nima.orchestrator import ChatOrchestrator, Orchestrator, OrchestratorError, TaskList
@@ -136,7 +136,7 @@ class LiveRun:
                             "initial_state": str(state), "hold_ticks": hold_ticks,
                             "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT},
                            facts=knowledge, rules=rules)
-        self._known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+        self._known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
         self._actor = Actor(self._log.model, self._known.facts_and_rules())
         self._reviewer = _ReviewerPhase(reviewer, self)
         self._orchestrator = orchestrator

@@ -15,7 +15,7 @@ from nima import CHECKPOINTS, CORE, KNOWLEDGE, ROM, RULES
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
-from nima.knowledge import KnowledgeBase
+from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model
 from nima.prompts import INSTRUCTIONS
@@ -279,7 +279,7 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
                  knowledge, rules)
-    known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
     actor = Actor(log.model, known.facts_and_rules())
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
@@ -335,7 +335,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
                  knowledge, rules)
-    known = KnowledgeBase(output / "knowledge.md", reconciler, knowledge, rules)
+    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, knowledge, rules)
     actor = Actor(log.model, known.facts_and_rules())
     session = GameplaySession(game, output)
     session.load(checkpoints[chain.start])

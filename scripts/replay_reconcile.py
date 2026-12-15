@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from nima import KNOWLEDGE, RULES, chat
-from nima.knowledge import KnowledgeBase
+from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.reconcile import ChatReconciler, Reconciler
 
 
@@ -38,7 +38,7 @@ def replay(run_dir: Path, output: Path, reconciler: Reconciler, facts: str = "",
     output.mkdir(parents=True)
     rewrites = output / "rewrites"
     rewrites.mkdir()
-    base = KnowledgeBase(output / "knowledge.md", reconciler, facts, rules)
+    base = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, facts, rules)
     index = 0
     with (output / "replay.jsonl").open("a", encoding="utf-8") as log:
         for attempt, lines in reviews(run_dir):

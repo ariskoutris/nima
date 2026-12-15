@@ -1,5 +1,4 @@
-"""Long-term memory: the game facts and rules the agent starts with and the knowledge base it
-learns in play."""
+"""Long-term memory: the game facts, the rules and the knowledge base learned in play."""
 
 from __future__ import annotations
 
@@ -10,6 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from nima.reconcile import ReconcileInput, Reconciler
 
+KNOWLEDGE_FILE = "knowledge.md"  # the knowledge base, in its run directory
 UNRECONCILED_HEADING = "## Unreconciled observations"
 KNOWLEDGE_HEADING = """\
 # Knowledge base
