@@ -163,9 +163,9 @@ def test_scaled_repeats_each_pixel_across_and_down():
 
 def test_game_state_follows_each_screenshot_it_belongs_to(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Blocked.", "note": "", "action": "DOWN"}))
-    memory = (RecentTurn(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
+    recent_turns = (RecentTurn(Observation(FRAME, "before.png", GameState((120, 88), None, "west")),
                           Press("LEFT"), "Step left.", "Find the exit"),)
-    context = Context("Find the exit", "", memory, GameState(None, (4, 7), "west"))
+    context = Context("Find the exit", "", recent_turns, GameState(None, (4, 7), "west"))
     ChatModel(SETTINGS).call(context, FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     texts = [part.get("text") for part in user[1:]]
@@ -193,14 +193,14 @@ def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
 def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the_task(
         monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Go back.", "note": "", "action": "DOWN"}))
-    memory = (RecentTurn(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
+    recent_turns = (RecentTurn(Observation(FRAME, "exit.png", UNKNOWN), Press("UP"), "Leave.",
                           "Leave north"),
               RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None,
                           "Leave north"),
               RecentTurn(Observation(FRAME, "back.png", UNKNOWN), Press("DOWN"), "Go back.",
                           "Talk to Mew"))
     previous = Progress("Leave north", "Walked off the north edge.")
-    ChatModel(SETTINGS).call(Context("Talk to Mew", "", memory, UNKNOWN,
+    ChatModel(SETTINGS).call(Context("Talk to Mew", "", recent_turns, UNKNOWN,
                                      previous_task=previous), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert user[0]["text"].startswith(
@@ -213,8 +213,8 @@ def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the
 
 def test_operator_turns_from_before_any_task_are_labelled(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "Go.", "note": "", "action": "UP"}))
-    memory = (RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
-    ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
+    recent_turns = (RecentTurn(Observation(FRAME, "manual.png", UNKNOWN), Press("B"), None, ""),)
+    ChatModel(SETTINGS).call(Context("Find the exit", "", recent_turns, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert "## Turn -1 (operator, no task)" in [part.get("text") for part in user]
 
@@ -260,9 +260,9 @@ def test_guidance_follows_the_task(monkeypatch):
 
 def test_an_action_the_session_did_not_send_says_so(monkeypatch):
     sent = answering(monkeypatch, reply({"reasoning": "A menu.", "note": "", "action": "B"}))
-    memory = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
+    recent_turns = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"), "Step up.",
                           "Find the exit", sent=False),)
-    ChatModel(SETTINGS).call(Context("Find the exit", "", memory, UNKNOWN), FRAME)
+    ChatModel(SETTINGS).call(Context("Find the exit", "", recent_turns, UNKNOWN), FRAME)
     user = json.loads(sent[0].data)["messages"][1]["content"]
     assert ("Action: UP (not sent: the screen changed before it arrived)"
             in user[3]["text"])

@@ -65,7 +65,7 @@ def test_a_task_at_its_limit_resumes_with_its_memory_and_progress(tmp_path):
     assert result.status == "stopped"
     assert [hand_off.attempt.number for hand_off in result.hand_offs] == [1, 2]
     _, context, _ = model.calls[2]  # the first turn of attempt 2
-    assert len(context.memory) == 2
+    assert len(context.recent_turns) == 2
     assert context.progress == Progress("Find exit", "Scripted progress 1.")
 
 
@@ -260,7 +260,7 @@ def test_a_press_the_session_did_not_send_spends_none_of_the_limit(tmp_path):
     assert [row["sent"] for row in rows(tmp_path / "run/turns.jsonl")
             if row["event"] == "action"] == [False, True, True]
     assert [buttons for _, buttons in game.steps if buttons] == [("UP",), ("UP",)]
-    first = actor.memory[0]
+    first = actor.recent_turns[0]
     assert not first.sent
 
 

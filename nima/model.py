@@ -96,10 +96,11 @@ def _content(context: Context, frame: Frame) -> list[dict]:
     text.append("# Actions\n" + "\n".join(
         f"- {action}: {description}"
         for action, description in prompts.ACTION_DESCRIPTIONS.items()))
-    if context.memory:
+    if context.recent_turns:
         text.append("# Earlier turns (oldest first)")
     content = [{"type": "text", "text": "\n\n".join(text)}]
-    for age, recent in zip(range(len(context.memory), 0, -1), context.memory, strict=True):
+    turns = context.recent_turns
+    for age, recent in zip(range(len(turns), 0, -1), turns, strict=True):
         after = [f"Game state: {prompts.describe(recent.observation.game_state)}"]
         labels = []
         if recent.reasoning is None:

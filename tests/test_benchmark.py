@@ -421,7 +421,7 @@ def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
     config = json.loads((tmp_path / "run/config.json").read_text())
     assert config["format_version"] == FORMAT_VERSION
     assert config["model"]["name"] == "vendor/model"
-    assert config["memory_turns"] == benchmark.MEMORY_TURNS and config["actor_prompt_sha256"]
+    assert config["recent_turns"] == benchmark.RECENT_TURNS and config["actor_prompt_sha256"]
     assert config["realtime_tick_seconds"] == benchmark.TICK_SECONDS
     assert config["hashes"][str(rom)] == benchmark.sha256(rom)
 

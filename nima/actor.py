@@ -32,8 +32,8 @@ class Actor:
         self._memory = ShortTermMemory()
 
     @property
-    def memory(self) -> tuple[RecentTurn, ...]:
-        return self._memory.recent
+    def recent_turns(self) -> tuple[RecentTurn, ...]:
+        return self._memory.recent_turns
 
     @property
     def progress(self) -> Progress | None:

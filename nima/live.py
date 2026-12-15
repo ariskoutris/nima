@@ -74,8 +74,8 @@ class RemoveTask:
 
 @dataclass(frozen=True)
 class Published:
-    """What the view shows of the log and the actor's memory, copied by the worker when
-    neither is changing."""
+    """What the view shows of the log, copied by the worker when the log and the game
+    aren't changing."""
 
     history: list[dict]
 
@@ -146,7 +146,7 @@ class LiveRun:
         self._played = 0  # attempts of the current list
         self._playing: int | None = None  # the task whose attempt is in progress
         self._learned: list[str] = []  # from the last review
-        self._published_memory = Published([])
+        self._published_turns = Published([])
         self._condition = threading.Condition()
         self._mode = "paused"  # paused | running | one_turn
         self._idle = False  # the orchestrator chose no task since the list last changed
@@ -180,7 +180,7 @@ class LiveRun:
                     "pending": [self._describe(request) for request in self._requests
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
-                    "history": self._published_memory.history,
+                    "history": self._published_turns.history,
                     "learned": list(self._learned),
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
@@ -464,7 +464,7 @@ class LiveRun:
         return self._tasks is not None and bool(self._tasks.tasks.tasks)
 
     def _after_step(self) -> None:
-        """Publish the log and memory, and save and publish the session's state if the game
+        """Publish the log, and save and publish the session's state if the game
         ran since the last call. Called on the worker when neither is changing.
 
         The live screen shows only streamed ticks; screenshots appear with their action.
@@ -472,7 +472,7 @@ class LiveRun:
         session = self._session
         assert session is not None
         with self._condition:
-            self._published_memory = Published(self._log.recent())
+            self._published_turns = Published(self._log.recent())
         # The tick alone repeats after a reset; the image index alone misses idle ticks.
         if (session.image_index, session.tick) == self._published:
             return

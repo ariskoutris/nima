@@ -203,7 +203,7 @@ def test_pause_lands_after_the_turn_and_resume_continues_the_attempt(start_run):
     stop.set()
     run.control({"command": "start"})
     wait_until(run, lambda state: state["status"] == "idle")
-    assert model.calls[1][1].memory[-1].action.button == "RIGHT"
+    assert model.calls[1][1].recent_turns[-1].action.button == "RIGHT"
     events = [row["event"] for row in rows(run.output / "turns.jsonl")]
     assert events.count("attempt_start") == 1
 

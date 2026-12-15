@@ -1,11 +1,11 @@
-"""Actor acting and memory through its public API."""
+"""Actor acting and recent turns through its public API."""
 
 import pytest
 from fakes import Game, ScriptedModel, start, votes
 
 from nima.actions import Press, Stop, Wait
 from nima.actor import Actor
-from nima.memory import MEMORY_TURNS, Context, ModelError
+from nima.memory import RECENT_TURNS, Context, ModelError
 from nima.session import GameState
 
 
@@ -21,9 +21,9 @@ def test_turns_act_on_the_task_knowledge_and_memory(tmp_path):
     session = start(tmp_path)
     actor.act(session)
     turn, _ = actor.act(session)
-    assert turn.context == Context("Find exit", "Use the map.", turn.context.memory,
+    assert turn.context == Context("Find exit", "Use the map.", turn.context.recent_turns,
                                    GameState(None, None, None))
-    assert [entry.action for entry in turn.context.memory] == [Press("A")]
+    assert [entry.action for entry in turn.context.recent_turns] == [Press("A")]
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
 
 
@@ -47,20 +47,20 @@ def test_the_first_task_keeps_earlier_manual_actions(tmp_path):
     session = start(tmp_path)
     actor.manual(session, Press("RIGHT"))
     actor.set_task("Find exit")
-    assert [entry.action for entry in actor.memory] == [Press("RIGHT")]
+    assert [entry.action for entry in actor.recent_turns] == [Press("RIGHT")]
 
 
 def test_memory_keeps_the_latest_turns_with_their_reasoning(tmp_path):
     model = ScriptedModel(["UP", "DOWN"], reasoning="Head for the door.")
     actor = actor_with(model)
     session = start(tmp_path)
-    for _ in range(MEMORY_TURNS + 2):
+    for _ in range(RECENT_TURNS + 2):
         turn, _ = actor.act(session)
     assert turn.reasoning == "Head for the door."
-    assert len(actor.memory) == MEMORY_TURNS
-    assert actor.memory[-1].observation.screenshot == f"frames/{MEMORY_TURNS + 1:06d}.png"
-    assert all(entry.reasoning == "Head for the door." for entry in actor.memory)
-    assert model.calls[-1][1].memory == turn.context.memory
+    assert len(actor.recent_turns) == RECENT_TURNS
+    assert actor.recent_turns[-1].observation.screenshot == f"frames/{RECENT_TURNS + 1:06d}.png"
+    assert all(entry.reasoning == "Head for the door." for entry in actor.recent_turns)
+    assert model.calls[-1][1].recent_turns == turn.context.recent_turns
 
 
 def test_manual_actions_enter_memory_without_reasoning(tmp_path):
@@ -68,7 +68,7 @@ def test_manual_actions_enter_memory_without_reasoning(tmp_path):
     session = start(tmp_path)
     actor.act(session)
     actor.manual(session, Press("B"))
-    assert [(entry.action, entry.reasoning) for entry in actor.memory] == [
+    assert [(entry.action, entry.reasoning) for entry in actor.recent_turns] == [
         (Press("A"), "Press A."), (Press("B"), None)]
 
 
@@ -77,12 +77,12 @@ def test_manual_actions_enter_memory_until_cleared(tmp_path):
     actor = actor_with(model)
     session = start(tmp_path)
     actor.manual(session, Press("RIGHT"))
-    assert [entry.action for entry in actor.memory] == [Press("RIGHT")]
-    assert actor.memory[0].observation.screenshot == "frames/000000.png"
+    assert [entry.action for entry in actor.recent_turns] == [Press("RIGHT")]
+    assert actor.recent_turns[0].observation.screenshot == "frames/000000.png"
     actor.act(session)
-    assert model.calls[-1][1].memory[0].action == Press("RIGHT")
+    assert model.calls[-1][1].recent_turns[0].action == Press("RIGHT")
     actor.reset()
-    assert actor.memory == ()
+    assert actor.recent_turns == ()
 
 
 def test_stop_applies_nothing(tmp_path):

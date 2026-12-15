@@ -16,7 +16,7 @@ from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
 from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
-from nima.memory import MEMORY_TURNS
+from nima.memory import RECENT_TURNS
 from nima.model import ChatModel, Model
 from nima.prompts import ACTOR_PROMPT
 from nima.ram_state import RamState, check_rom
@@ -435,7 +435,7 @@ def main() -> None:
     hashes = {str(path): sha256(path) for path in files}
     (args.output / "config.json").write_text(json.dumps({
         "format_version": FORMAT_VERSION, "layout": "benchmark", "grader": "pmd-red-ram-v1",
-        "model": asdict(settings), "memory_turns": MEMORY_TURNS,
+        "model": asdict(settings), "recent_turns": RECENT_TURNS,
         "actor_prompt_sha256": hashlib.sha256(ACTOR_PROMPT.encode()).hexdigest(),
         "chain": args.chain, "cases": [asdict(c) for c in selected],
         "attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS,

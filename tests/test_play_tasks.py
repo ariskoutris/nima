@@ -56,7 +56,7 @@ def test_tasks_play_in_one_session_carrying_memory_and_the_previous_progress(tmp
     assert result.ended == "none_chosen" and result.attempts == 2
     _, first_of_second_task, _ = model.calls[2]
     assert first_of_second_task.progress is None
-    assert [recent.task for recent in first_of_second_task.memory] == ["Find exit"]
+    assert [recent.task for recent in first_of_second_task.recent_turns] == ["Find exit"]
     previous = Progress("Find exit", "Scripted progress 1.")
     assert first_of_second_task.previous_task == previous
     assert [input.previous_task for input in reviewer.reviews] == [None, previous]

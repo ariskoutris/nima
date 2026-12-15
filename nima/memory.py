@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from nima.actions import Action, GameAction
     from nima.session import GameState, Observation, Transition
 
-MEMORY_TURNS = 5  # not yet tuned
+RECENT_TURNS = 5  # not yet tuned
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class Context:
 
     task: str
     knowledge: str  # the game facts and rules
-    memory: tuple[RecentTurn, ...]
+    recent_turns: tuple[RecentTurn, ...]
     game_state: GameState  # with the current frame
     progress: Progress | None = None  # of the current task
     previous_task: Progress | None = None
@@ -93,7 +93,7 @@ class ShortTermMemory:
     def __init__(self) -> None:
         self._task_id = 0
         self._task = ""
-        self._recent: deque[RecentTurn] = deque(maxlen=MEMORY_TURNS)
+        self._recent_turns: deque[RecentTurn] = deque(maxlen=RECENT_TURNS)
         self._pending: list[Turn] = []
         self._progress: Progress | None = None
         self._previous_task: Progress | None = None
@@ -106,8 +106,8 @@ class ShortTermMemory:
         return self._task
 
     @property
-    def recent(self) -> tuple[RecentTurn, ...]:
-        return tuple(self._recent)
+    def recent_turns(self) -> tuple[RecentTurn, ...]:
+        return tuple(self._recent_turns)
 
     @property
     def progress(self) -> Progress | None:
@@ -149,7 +149,7 @@ class ShortTermMemory:
 
     def reset(self) -> None:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""
-        self._recent.clear()
+        self._recent_turns.clear()
         self._previous_task = None
         self._clear_task()
 
@@ -167,20 +167,20 @@ class ShortTermMemory:
 
     def context(self, knowledge: str, game_state: GameState) -> Context:
         notes = tuple(turn.note for turn in self._pending if turn.note)
-        return Context(self._task, knowledge, self.recent, game_state, self._progress,
+        return Context(self._task, knowledge, self.recent_turns, game_state, self._progress,
                        self._previous_task, self._guidance, notes)
 
     def record_turn(self, turn: Turn, transition: Transition | None) -> None:
         self._pending.append(turn)
         if transition is not None:
             action = cast("GameAction", turn.action)  # Only a game action has a transition.
-            self._recent.append(RecentTurn(transition.before, action, turn.reasoning,
+            self._recent_turns.append(RecentTurn(transition.before, action, turn.reasoning,
                                              self._task, transition.sent))
         self._last_was_review = False
         self._turn_number += 1
 
     def record_manual(self, action: GameAction, transition: Transition) -> None:
-        self._recent.append(RecentTurn(transition.before, action, None, self._task))
+        self._recent_turns.append(RecentTurn(transition.before, action, None, self._task))
         self._last_was_review = False
 
     def review_input(self, final: Observation, knowledge: str) -> ReviewInput:

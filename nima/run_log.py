@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 48  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 49  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -209,12 +209,12 @@ class RunLog:
         model_input = {"task": context.task, "guidance": context.guidance,
                        "screenshot": observation.screenshot,
                        "game_state": dataclasses.asdict(context.game_state),
-                       "memory": [{"screenshot": recent.observation.screenshot,
+                       "recent_turns": [{"screenshot": recent.observation.screenshot,
                                    "game_state": dataclasses.asdict(recent.observation.game_state),
                                    "action": to_json(recent.action),
                                    "reasoning": recent.reasoning,
                                    "task": recent.task, "sent": recent.sent}
-                                  for recent in context.memory],
+                                  for recent in context.recent_turns],
                        "progress": (dataclasses.asdict(context.progress)
                                     if context.progress else None),
                        "previous_task": (dataclasses.asdict(context.previous_task)
