@@ -217,3 +217,36 @@ def test_review_rows_log_every_tool_call_with_why_a_rejected_one_failed(tmp_path
          "error": "invalid screenshots arguments"},
         {"name": "screenshots", "arguments": {"turns": [2, 12]}, "error": None}]
     assert failed["tool_calls"] is None
+
+
+def test_reconcile_rows_carry_the_knowledge_base_after_it_and_its_tokens(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    log.record_reconcile(Reconciled(("The door is north.",), 3, None), "## Doors", USAGE)
+    log.record_reconcile(Reconciled(("Locked.",), 4, "TimeoutError: busy"),
+                         "## Doors\n\n## Unreconciled observations\n- (attempt 4) Locked.", None)
+    reconciled, failed = turns(tmp_path)
+    assert {"event": "reconcile", "attempt": 3, "learned": ["The door is north."], "error": None,
+            "tokens": TOKENS, "knowledge": "## Doors"}.items() <= reconciled.items()
+    assert {"attempt": 4, "error": "TimeoutError: busy", "tokens": None}.items() <= (
+        failed.items())
+    assert failed["knowledge"].endswith("- (attempt 4) Locked.")
+
+
+def test_orchestrator_rows_carry_the_choice_and_calls_what_it_was_shown(tmp_path):
+    log, _, session = setup(tmp_path, ScriptedModel())
+    screen = session.last_observation
+    input = OrchestratorInput(TaskList(("Find exit",)).tasks, "# Game facts", screen)
+    log.record_orchestration(input, Choice("New.", NewTask("Talk to Lombre"), "North."), USAGE)
+    log.record_orchestration(input, Choice("Done.", 1, ""), None)
+    log.record_orchestration(input, Choice("Nothing left.", None, ""), None)
+    log.record_orchestration(input, OrchestratorError("InvalidAnswer: cut off"), None)
+    new, listed, end, failed = (row for row in turns(tmp_path) if row["event"] == "orchestrator")
+    assert new["choice"] == {"reasoning": "New.", "next": "new", "new": "Talk to Lombre",
+                             "guidance": "North."}
+    assert (listed["choice"]["next"], end["choice"]["next"]) == (1, None)
+    assert {"call": 4, "error": "InvalidAnswer: cut off", "choice": None}.items() <= (
+        failed.items())
+    calls = rows(tmp_path / "run/orchestrator_calls.jsonl")
+    assert [call["call"] for call in calls] == [1, 2, 3, 4]
+    assert calls[0] == {"call": 1, "input": render(input), "screenshot": screen.screenshot,
+                        "response": USAGE}

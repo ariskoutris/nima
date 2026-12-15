@@ -52,8 +52,8 @@ class LoggedModel:
 
 
 class RunLog:
-    """Write config.json once, then append rows to turns.jsonl, model_calls.jsonl,
-    orchestrator_calls.jsonl, ram.jsonl and knowledge.jsonl.
+    """Write config.json once, with copies of the game facts and rules it names, then append
+    rows to turns.jsonl, model_calls.jsonl, orchestrator_calls.jsonl and ram.jsonl.
 
     turns.jsonl holds what happened in the game, with each review and the knowledge base each
     reconcile wrote; model_calls.jsonl holds what the model saw and answered, linked to its
@@ -147,29 +147,24 @@ class RunLog:
     def record_orchestration(self, input: OrchestratorInput, result: Choice | OrchestratorError,
                              response: dict | None) -> None:
         """Record the orchestrator's choice, or why it failed, in turns.jsonl, and what it was
-        shown and answered in orchestrator_calls.jsonl; reopened says whether next chose a
-        task set aside before."""
+        shown and answered in orchestrator_calls.jsonl. ``next`` is the chosen task's id,
+        "new" for a new task or None for the end."""
         match result:
             case OrchestratorError(message):
                 fields = {"error": message, "choice": None}
             case Choice(next=chosen):
-                reopened = isinstance(chosen, int) and any(
-                    task.id == chosen and task.state == "set_aside" for task in input.tasks)
                 fields = {"error": None, "choice": {
                     "reasoning": result.reasoning,
-                    "set_aside": [dataclasses.asdict(item) for item in result.set_aside],
-                    "next": ("explore" if isinstance(chosen, Explore) else
-                             "new" if isinstance(chosen, NewTask) else chosen),
+                    "next": "new" if isinstance(chosen, NewTask) else chosen,
                     "new": chosen.text if isinstance(chosen, NewTask) else None,
-                    "reopened": reopened,
-                    "guidance": result.guidance,
-                    "entries": None if result.entries is None else list(result.entries)}}
+                    "guidance": result.guidance}}
             case _:
                 raise TypeError(f"not an orchestrator result: {result!r}")
         self._orchestrations += 1
         self._write("orchestrator", {"call": self._orchestrations, **fields})
         _append(self._output / "orchestrator_calls.jsonl",
-                {"call": self._orchestrations, "input": render(input), "response": response})
+                {"call": self._orchestrations, "input": render(input),
+                 "screenshot": input.screen.screenshot, "response": response})
 
     def record_review(self, task: str, result: Review | ReviewError, attempt: int | None,
                       responses: Sequence[dict]) -> None:
