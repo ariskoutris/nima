@@ -27,14 +27,14 @@ def test_turns_act_on_the_task_game_instructions_and_recent_turns(tmp_path):
     assert model.calls[-1] == ("call", turn.context, turn.observation.frame)
 
 
-def test_a_review_reads_the_actor_s_game_instructions_and_the_knowledge_it_is_given(tmp_path):
+def test_a_review_reads_the_actor_s_game_instructions_and_the_memory_it_is_given(tmp_path):
     actor = actor_with(ScriptedModel(), game_instructions="# Game instructions")
     session = start(tmp_path)
     turn, _ = actor.act(session)
-    knowledge = "# Knowledge base\n\n## Doors"
+    memory = "# Memory\n\n## Doors"
     assert turn.context.game_instructions == "# Game instructions"
-    input = actor.review_input(session.last_observation, knowledge)
-    assert (input.game_instructions, input.knowledge) == ("# Game instructions", knowledge)
+    input = actor.review_input(session.last_observation, memory)
+    assert (input.game_instructions, input.memory) == ("# Game instructions", memory)
 
 
 def test_a_model_error_is_no_turn_of_the_task(tmp_path):

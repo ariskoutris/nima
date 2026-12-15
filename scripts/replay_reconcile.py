@@ -1,4 +1,4 @@
-"""Replay what a run's reviews learned, in order, and save each knowledge base rewrite."""
+"""Replay what a run's reviews learned, in order, and save each rewrite of the memory."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from nima import GAME_INSTRUCTIONS, chat
-from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
+from nima.memory import MEMORY_FILE, Memory
 from nima.reconcile import ChatReconciler, Reconciler
 
 
@@ -38,21 +38,21 @@ def replay(run_dir: Path, output: Path, reconciler: Reconciler,
     output.mkdir(parents=True)
     rewrites = output / "rewrites"
     rewrites.mkdir()
-    base = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
+    memory = Memory(output / MEMORY_FILE, reconciler, game_instructions)
     index = 0
     with (output / "replay.jsonl").open("a", encoding="utf-8") as log:
         for attempt, lines in reviews(run_dir):
             started = time.perf_counter()
-            result = base.learn(lines, attempt)
+            result = memory.learn(lines, attempt)
             ms = round((time.perf_counter() - started) * 1000)
             if result is None:
                 continue
             index += 1
             row = {"index": index, **asdict(result), "ms": ms,
-                   "tokens": chat.token_usage(reconciler.last_response), "chars": len(base.text)}
-            (rewrites / f"{index:03}.md").write_text(base.text, encoding="utf-8")
+                   "tokens": chat.token_usage(reconciler.last_response), "chars": len(memory.text)}
+            (rewrites / f"{index:03}.md").write_text(memory.text, encoding="utf-8")
             print(json.dumps(row, ensure_ascii=False), file=log, flush=True)
-            print(f"{index:03} attempt {attempt} | {ms} ms | {len(base.text)} chars | "
+            print(f"{index:03} attempt {attempt} | {ms} ms | {len(memory.text)} chars | "
                   f"{result.error or 'ok'}", flush=True)
 
 

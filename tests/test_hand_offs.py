@@ -9,8 +9,7 @@ from fakes import Dungeon, Game, ScriptedModel, ScriptedReconciler, ScriptedRevi
 
 from nima.actor import Actor
 from nima.attempt import MAX_ATTEMPTS, Attempt, next_step, play_attempt, play_task
-from nima.knowledge import KnowledgeBase
-from nima.memory import Progress, ReviewInput
+from nima.memory import Memory, Progress, ReviewInput
 from nima.ram_state import DUNGEON_MENU_WINDOWS, DUNGEON_WINDOW_KIND
 from nima.review import Review, ReviewError
 from nima.run_log import RunLog
@@ -24,15 +23,15 @@ def setup(tmp_path, model, game=None):
     return game, log, Actor(log.model), session
 
 
-def knowledge(tmp_path, reconciler=None):
-    """A knowledge base in the run directory ``setup`` made, starting empty."""
-    return KnowledgeBase(tmp_path / "run/knowledge.md", reconciler or ScriptedReconciler())
+def memory(tmp_path, reconciler=None):
+    """A memory in the run directory ``setup`` made, starting empty."""
+    return Memory(tmp_path / "run/memory.md", reconciler or ScriptedReconciler())
 
 
 def play(tmp_path, model, reviewer, limit=2, game=None, max_attempts=MAX_ATTEMPTS,
          reconciler=None):
     game, log, actor, session = setup(tmp_path, model, game)
-    result = play_task(actor, session, log, reviewer, knowledge(tmp_path, reconciler),
+    result = play_task(actor, session, log, reviewer, memory(tmp_path, reconciler),
                        "Find exit", itertools.count(1), limit, max_attempts)
     return result, actor
 
@@ -110,7 +109,7 @@ def test_a_model_error_after_new_turns_reviews_them_and_ends_the_task(tmp_path):
         return original(context, frame)
 
     model.call = failing
-    result = play_task(actor, session, log, reviewer, knowledge(tmp_path), "Find exit", numbers,
+    result = play_task(actor, session, log, reviewer, memory(tmp_path), "Find exit", numbers,
                        2)
     assert result.status == "error"
     assert [len(input.turns) for input in reviewer.reviews] == [2, 1]
@@ -137,7 +136,7 @@ def test_a_resume_gets_the_progress_and_its_review_only_the_new_turns(tmp_path):
 
 def test_reviews_record_the_attempt_they_follow(tmp_path: Path) -> None:
     _, log, actor, session = setup(tmp_path, ScriptedModel(["A"]))
-    play_task(actor, session, log, ScriptedReviewer(), knowledge(tmp_path), "Find exit",
+    play_task(actor, session, log, ScriptedReviewer(), memory(tmp_path), "Find exit",
               iter([4, 9]), limit=2, max_attempts=2)
     assert [row["attempt"] for row in logged(tmp_path) if row["event"] == "review"] == [4, 9]
 
@@ -190,12 +189,12 @@ def test_reset_removes_the_previous_task_from_the_next_review_and_context(
     _, log, actor, session = setup(tmp_path, model)
     numbers = itertools.count(1)
 
-    known = knowledge(tmp_path)
-    assert play_task(actor, session, log, reviewer, known, "Find exit",
+    run_memory = memory(tmp_path)
+    assert play_task(actor, session, log, reviewer, run_memory, "Find exit",
                      numbers).status == "stopped"
     assert actor.progress == Progress("Find exit", "Scripted progress 1.")
     actor.reset()
-    assert play_task(actor, session, log, reviewer, known, "Talk to Granbull",
+    assert play_task(actor, session, log, reviewer, run_memory, "Talk to Granbull",
                      numbers).status == "stopped"
 
     _, context, _ = model.calls[1]
@@ -214,16 +213,16 @@ def test_what_a_review_learned_reaches_the_next_review_and_never_the_actor(tmp_p
     learned = f"- {STAIRS} (attempt 1)"
     assert not any(STAIRS in repr(context) for _, context, _ in model.calls)
     first, second = reviewer.reviews
-    assert learned not in first.knowledge
-    assert learned in second.knowledge
+    assert learned not in first.memory
+    assert learned in second.memory
 
 
-def test_each_reconcile_is_logged_with_the_knowledge_base_it_wrote(tmp_path):
+def test_each_reconcile_is_logged_with_the_memory_it_wrote(tmp_path):
     play(tmp_path, ScriptedModel(["A"]), ScriptedReviewer([STAIRS]), max_attempts=2)
     reconciles = [row for row in logged(tmp_path) if row["event"] == "reconcile"]
     assert [(row["attempt"], row["learned"], row["error"]) for row in reconciles] == [
         (1, [STAIRS], None), (2, [STAIRS], None)]
-    assert reconciles[-1]["knowledge"] == (tmp_path / "run/knowledge.md").read_text()
+    assert reconciles[-1]["memory"] == (tmp_path / "run/memory.md").read_text()
 
 
 def test_a_review_that_learned_nothing_reconciles_nothing(tmp_path):
@@ -238,7 +237,7 @@ def test_a_failed_reconcile_keeps_its_lines_for_the_next_review_and_play_goes_on
     result, _ = play(tmp_path, ScriptedModel(["A"]), reviewer, max_attempts=2,
                      reconciler=ScriptedReconciler(TimeoutError("busy")))
     assert result.status == "capped"
-    assert f"## Unreconciled observations\n- (attempt 1) {STAIRS}" in reviewer.reviews[1].knowledge
+    assert f"## Unreconciled lines\n- (attempt 1) {STAIRS}" in reviewer.reviews[1].memory
     first, second = (row for row in logged(tmp_path) if row["event"] == "reconcile")
     assert (first["error"], second["error"]) == ("TimeoutError: busy", None)
 

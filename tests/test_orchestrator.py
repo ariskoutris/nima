@@ -100,9 +100,9 @@ def test_task_lines_show_endings_and_only_the_latest_progress(outcome: str) -> N
                            "It rained. The road is wet."))
     tasks.record(2, Played(Attempt(3, "Leave", "model_error", None, 0, 1, "bad", 1.0, None),
                            None))
-    text = render(OrchestratorInput(tasks.tasks, "# Game instructions", "# Knowledge base",
+    text = render(OrchestratorInput(tasks.tasks, "# Game instructions", "# Memory",
                                     SCREEN))
-    assert text.startswith("# Game instructions\n\n# Knowledge base\n\n# Task list")
+    assert text.startswith("# Game instructions\n\n# Memory\n\n# Task list")
     assert (f"Task 1: Wait\nAttempt 1 stopped as {outcome} after 1 action.\n"
             "Attempt 2 reached its limit after 3 actions.\nIt rained. The road is wet.") in text
     assert ("Task 2: Leave\nAttempt 3 ended in a model error after 0 actions.\n"

@@ -122,7 +122,7 @@ class ScriptedReviewer:
 
 class ScriptedReconciler:
     """Answer with ``answers`` in order, raising those that are exceptions; once they run out,
-    return the knowledge base with each learned line appended. Record each input."""
+    return the memory with each learned line appended. Record each input."""
 
     def __init__(self, *answers: str | Exception) -> None:
         self.answers = list(answers)
@@ -133,7 +133,7 @@ class ScriptedReconciler:
         self.calls.append(input)
         if not self.answers:
             lines = [f"- {line} (attempt {input.attempt})" for line in input.learned]
-            return "\n".join([input.knowledge, *lines]).strip()
+            return "\n".join([input.memory, *lines]).strip()
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer

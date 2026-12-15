@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Mapping, Sequence
 
 from nima.actions import GameAction, Stop, to_json
 from nima.chat import internal_reasoning, token_usage
-from nima.knowledge import Reconciled
 from nima.orchestrator import Choice, NewTask, OrchestratorError, OrchestratorInput, render
 from nima.review import Review, ReviewError
 
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
     from emulator import Frame
     from nima.actions import Outcome
     from nima.attempt import Ending, TaskStatus
-    from nima.memory import Context, ModelError, Turn
+    from nima.memory import Context, ModelError, Reconciled, Turn
     from nima.model import Model, Reply
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
@@ -55,10 +54,9 @@ class RunLog:
     """Write config.json once, with a copy of the game instructions it names, then append
     rows to turns.jsonl, model_calls.jsonl, orchestrator_calls.jsonl and ram.jsonl.
 
-    turns.jsonl holds what happened in the game, with each review and the knowledge base each
-    reconcile wrote; model_calls.jsonl holds what the model saw and answered, linked to its
-    turn row by ``turn``; ram.jsonl holds the full RAM state between turns, for grading after
-    the run.
+    turns.jsonl holds what happened in the game, with each review and the memory each reconcile
+    wrote; model_calls.jsonl holds what the model saw and answered, linked to its turn row by
+    ``turn``; ram.jsonl holds the full RAM state between turns, for grading after the run.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
@@ -182,12 +180,12 @@ class RunLog:
             case _:
                 raise TypeError(f"not a review: {result!r}")
 
-    def record_reconcile(self, reconciled: Reconciled, knowledge: str,
+    def record_reconcile(self, reconciled: Reconciled, memory: str,
                          response: dict | None) -> None:
-        """Record a reconcile of a review's learned lines with the knowledge base after it:
+        """Record a reconcile of a review's learned lines with the memory after it:
         the one reconcile wrote or, when it failed, the one the lines were appended to."""
         self._write("reconcile", {**dataclasses.asdict(reconciled),
-                                  "tokens": token_usage(response), "knowledge": knowledge})
+                                  "tokens": token_usage(response), "memory": memory})
 
     def record_ram(self, state: RamState, ended: Ending | None) -> None:
         """Record the full RAM state as it is now: ``after_turn`` is the ``turn`` of the run's

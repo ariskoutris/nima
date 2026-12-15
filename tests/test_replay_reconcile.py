@@ -42,7 +42,7 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
     output = tmp_path / "replay"
     reconciler = ScriptedReconciler()
     replay(tmp_path, output, reconciler, "instructions")
-    fallback = ("## Café\n\n## Unreconciled observations\n"
+    fallback = ("## Café\n\n## Unreconciled lines\n"
                 "- (attempt 2) Closed\n- (attempt 2) At night")
     assert reconciler.calls == [
         ReconcileInput("instructions", "", ("Open",), 8),
@@ -52,7 +52,7 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
     rewrites = sorted((output / "rewrites").iterdir())
     assert [p.name for p in rewrites] == ["001.md", "002.md", "003.md"]
     assert [p.read_text() for p in rewrites] == ["## Café", fallback, "## Café"]
-    assert (output / "knowledge.md").read_text() == "## Café"
+    assert (output / "memory.md").read_text() == "## Café"
     log = [json.loads(line) for line in (output / "replay.jsonl").read_text().splitlines()]
     for row in log:
         assert row.pop("ms") >= 0

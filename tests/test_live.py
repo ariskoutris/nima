@@ -162,7 +162,7 @@ def test_an_edit_to_the_same_text_starts_the_task_afresh(start_run):
 
 
 @pytest.mark.parametrize("command", ["reset", "upload"])
-def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, command):
+def test_review_reconciles_memory_and_the_next_list_keeps_it(start_run, command):
     reviewer = ScriptedReviewer(learned=["The exit is north."])
     reconciler = ScriptedReconciler("North exit (attempt 1).")
     orchestrator = ScriptedOrchestrator()
@@ -175,7 +175,7 @@ def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, comma
     assert state["learned"] == ["The exit is north."]
     assert len(reconciler.calls) == 1
     assert reconciler.calls[0].learned == ("The exit is north.",)
-    assert (run.output / "knowledge.md").read_text() == "North exit (attempt 1)."
+    assert (run.output / "memory.md").read_text() == "North exit (attempt 1)."
     review, = [row for row in rows(run.output / "turns.jsonl") if row["event"] == "review"]
     assert review["tokens"] == [{"prompt": 23, "output": 5, "reasoning": None}]
 
@@ -187,7 +187,7 @@ def test_review_reconciles_knowledge_and_the_next_list_keeps_it(start_run, comma
     run.control({"command": "give", "text": "Leave"})
     run.control({"command": "turn"})
     wait_until(run, lambda state: state["learned"])
-    assert "North exit (attempt 1)." in orchestrator.inputs[1].knowledge
+    assert "North exit (attempt 1)." in orchestrator.inputs[1].memory
     assert model.calls[1][1].game_instructions == "# Game instructions"
 
 

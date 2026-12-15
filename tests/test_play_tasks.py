@@ -156,11 +156,11 @@ def test_what_reviews_learn_reaches_the_orchestrator_and_later_reviews_but_never
     reviewer = ScriptedReviewer([STAIRS])
     run(tmp_path, model, reviewer, orchestrator)
     assert not any(STAIRS in repr(context) for _, context, _ in model.calls)
-    assert STAIRS not in orchestrator.inputs[0].knowledge
-    assert STAIRS in orchestrator.inputs[1].knowledge
-    assert (STAIRS not in reviewer.reviews[0].knowledge
-            and STAIRS in reviewer.reviews[1].knowledge)
-    assert STAIRS in (tmp_path / "run/knowledge.md").read_text()
+    assert STAIRS not in orchestrator.inputs[0].memory
+    assert STAIRS in orchestrator.inputs[1].memory
+    assert (STAIRS not in reviewer.reviews[0].memory
+            and STAIRS in reviewer.reviews[1].memory)
+    assert STAIRS in (tmp_path / "run/memory.md").read_text()
 
 
 def test_every_request_reads_the_same_game_instructions(tmp_path):

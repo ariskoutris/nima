@@ -1,4 +1,4 @@
-"""Rewrite the knowledge base from one review's observations."""
+"""Rewrite the memory from one review's learned lines."""
 
 from dataclasses import dataclass, replace
 from typing import Protocol
@@ -11,40 +11,39 @@ from nima.chat import ChatSettings, InvalidAnswer
 RECONCILE_MAX_TOKENS = 8192
 
 RECONCILE_PROMPT = """\
-You maintain the knowledge base of an agent that plays a video game. It records what the agent
-has learned in play. You get the game instructions, the knowledge base and the lines a review
-learned from one attempt. Each line says what was seen that supports it and may confirm or
-correct a claim in the knowledge base. Never copy the game instructions into it.
+You maintain the memory of an agent that plays a video game: what it has learned in play. You
+get the game instructions, the memory and the lines a review learned from one attempt. Each
+line says what was seen that supports it and may confirm or correct a claim in the memory.
+Never copy the game instructions into it.
 
-Write the whole knowledge base again in Markdown under ## headings by subject.
-- Fold any "## Unreconciled observations" section into the relevant subjects. Merge repeats.
-- Combine facts that together show something neither shows alone. Mark the result as an
-  inference and name the facts it rests on.
+Write the whole memory again in Markdown under ## headings by subject.
+- Fold any "## Unreconciled lines" section into the relevant subjects. Merge repeats.
+- Combine claims that together show something neither shows alone. Mark the result as an
+  inference and name the claims it rests on.
 - Resolve contradictions by weighing what the observations on each side show. Give no weight
   to recency alone. Keep unresolved questions open and say what each side shows.
 - Wherever an interpretation could be wrong, keep the observation behind it too.
 - Cite the attempts behind every substantive claim as "(attempt N)". Never invent a number.
-- Drop a fact only when a later observation shows it wrong. Leave out what held only for one
+- Drop a claim only when a later observation shows it wrong. Leave out what held only for one
   visit, such as a floor's layout, positions or which moves were blocked. There is no size limit.
 
 Then answer with a JSON object of these fields:
-- knowledge: the whole knowledge base."""
+- memory: the whole memory."""
 
 RECONCILE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["knowledge"],
-    "properties": {"knowledge": {"type": "string"}},
+    "required": ["memory"],
+    "properties": {"memory": {"type": "string"}},
 }
 
 
 @dataclass(frozen=True)
 class ReconcileInput:
-    """The knowledge base with the game instructions, and what a review learned in one
-    attempt."""
+    """The memory with the game instructions, and what a review learned in one attempt."""
 
     game_instructions: str
-    knowledge: str
+    memory: str
     learned: tuple[str, ...]
     attempt: int | None
 
@@ -53,7 +52,7 @@ class Reconciler(Protocol):
     last_response: dict | None
 
     def reconcile(self, input: ReconcileInput) -> str:
-        """Return the whole knowledge base or raise if the request or answer fails."""
+        """Return the whole memory or raise if the request or answer fails."""
         ...
 
 
@@ -61,7 +60,7 @@ def _render(input: ReconcileInput) -> str:
     attempt = "" if input.attempt is None else f" in attempt {input.attempt}"
     lines = "\n".join(f"- {line}" for line in input.learned)
     parts = [input.game_instructions.strip(),
-             f"# Knowledge base\n{input.knowledge.strip() or '(empty)'}",
+             f"# Memory\n{input.memory.strip() or '(empty)'}",
              f"# Learned{attempt}\n{lines}"]
     return "\n\n".join(part for part in parts if part)
 
@@ -83,9 +82,9 @@ class ChatReconciler:
         answer = chat.decode(self.last_response, self._settings.name)
         if not isinstance(answer, dict):
             raise InvalidAnswer("expected a JSON object")
-        if answer.keys() != {"knowledge"}:
-            raise InvalidAnswer("expected only the knowledge field")
-        knowledge = answer["knowledge"]
-        if not isinstance(knowledge, str) or not knowledge.strip():
-            raise InvalidAnswer("knowledge must be a non-empty string")
-        return knowledge.strip()
+        if answer.keys() != {"memory"}:
+            raise InvalidAnswer("expected only the memory field")
+        memory = answer["memory"]
+        if not isinstance(memory, str) or not memory.strip():
+            raise InvalidAnswer("memory must be a non-empty string")
+        return memory.strip()

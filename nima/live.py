@@ -22,8 +22,7 @@ from nima.actions import GAME_ACTIONS, GameAction
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, Attempt, Ending, HandOff, Interrupted
 from nima.chat import read_settings
-from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
-from nima.memory import ReviewInput
+from nima.memory import MEMORY_FILE, Memory, ReviewInput
 from nima.model import ChatModel, Model
 from nima.orchestrator import ChatOrchestrator, Orchestrator, OrchestratorError, TaskList
 from nima.play_tasks import RunResult, TaskRun, report
@@ -119,7 +118,7 @@ class LiveRun:
     operator gives or edits one. Pause takes effect after the turn in progress; manual moves
     and task changes made while paused apply at once, except an edit or removal of the task
     being played, which waits for its attempt to end. Loading a state (or reset) interrupts
-    the attempt in progress and starts a fresh task list; knowledge is kept.
+    the attempt in progress and starts a fresh task list; memory is kept.
     """
 
     def __init__(self, rom: Path, core: Path, state: Path, output: Path, model: Model,
@@ -137,7 +136,7 @@ class LiveRun:
                             "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT},
                            game_instructions)
         self._game_instructions = game_instructions
-        self._known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
+        self._memory = Memory(output / MEMORY_FILE, reconciler, game_instructions)
         self._actor = Actor(self._log.model, game_instructions)
         self._reviewer = _ReviewerPhase(reviewer, self)
         self._orchestrator = orchestrator
@@ -452,7 +451,7 @@ class LiveRun:
 
     def _new_list(self) -> None:
         assert self._session is not None
-        self._tasks = TaskRun(TaskList(), self._actor, self._game_instructions, self._known,
+        self._tasks = TaskRun(TaskList(), self._actor, self._game_instructions, self._memory,
                               self._log, self._session, self._orchestrator, self._reviewer,
                               self._attempts)
         self._played, self._idle, self._learned = 0, False, []

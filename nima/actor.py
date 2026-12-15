@@ -29,53 +29,53 @@ class Actor:
     def __init__(self, model: Model, game_instructions: str = "") -> None:
         self._model = model
         self._game_instructions = game_instructions
-        self._memory = ShortTermMemory()
+        self._short_term = ShortTermMemory()
 
     @property
     def recent_turns(self) -> tuple[RecentTurn, ...]:
-        return self._memory.recent_turns
+        return self._short_term.recent_turns
 
     @property
     def progress(self) -> Progress | None:
-        return self._memory.progress
+        return self._short_term.progress
 
     @property
     def previous_task(self) -> Progress | None:
-        return self._memory.previous_task
+        return self._short_term.previous_task
 
     @property
     def turns(self) -> tuple[Turn, ...]:
-        return self._memory.turns
+        return self._short_term.turns
 
     @property
     def turn_number(self) -> int:
-        return self._memory.turn_number
+        return self._short_term.turn_number
 
     def set_task(self, task: str) -> None:
         """Start ``task`` unless it is already the current task."""
-        self._memory.set_task(task)
+        self._short_term.set_task(task)
 
     def start_task(self, task: str, progress: Progress | None = None) -> None:
         """Start ``task`` afresh, keeping recent turns and any review recorded last, with the
         progress of a task played before."""
-        self._memory.start_task(task, progress)
+        self._short_term.start_task(task, progress)
 
     def set_guidance(self, guidance: str) -> None:
         """Give the current task the orchestrator's guidance, replacing any before."""
-        self._memory.set_guidance(guidance)
+        self._short_term.set_guidance(guidance)
 
     def reset(self) -> None:
         """Forget recent turns, the task's turns and reviews; the task text is kept."""
-        self._memory.reset()
+        self._short_term.reset()
 
-    def review_input(self, final: Observation, knowledge: str) -> ReviewInput:
+    def review_input(self, final: Observation, memory: str) -> ReviewInput:
         """The current task's turns since its last review, for a review of them that reads
-        the actor's game instructions and ``knowledge``, the knowledge base.
+        the actor's game instructions and ``memory``.
 
         Raises:
             ValueError: when there are no such turns.
         """
-        return self._memory.review_input(final, self._game_instructions, knowledge)
+        return self._short_term.review_input(final, self._game_instructions, memory)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
         """Keep ``progress`` in place of the turns ``input`` covered.
@@ -83,14 +83,14 @@ class Actor:
         Raises:
             ValueError: when ``input`` is not of the current task's first pending turns.
         """
-        self._memory.accept_review(input, progress)
+        self._short_term.accept_review(input, progress)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
         """Take one turn: observe, ask the model and apply its action."""
-        if not self._memory.task:
+        if not self._short_term.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
-        context = self._memory.context(self._game_instructions, observation.game_state)
+        context = self._short_term.context(self._game_instructions, observation.game_state)
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
@@ -102,11 +102,11 @@ class Actor:
                 transition = session.apply(action)
         sent = transition is None or transition.sent
         turn = Turn(observation, context, reply.action, reply.reasoning, sent, reply.note)
-        self._memory.record_turn(turn, transition)
+        self._short_term.record_turn(turn, transition)
         return turn, transition
 
     def manual(self, session: Session, action: GameAction) -> Transition:
         """Apply an operator's action."""
         transition = session.apply(action)
-        self._memory.record_manual(action, transition)
+        self._short_term.record_manual(action, transition)
         return transition

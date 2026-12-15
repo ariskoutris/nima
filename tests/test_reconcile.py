@@ -17,7 +17,7 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests = []
-    response = {"choices": [{"message": {"content": '{"knowledge":"  ## Keys  "}'}}]}
+    response = {"choices": [{"message": {"content": '{"memory":"  ## Keys  "}'}}]}
 
     def urlopen(request: Request, timeout: int) -> io.BytesIO:
         requests.append(json.loads(request.data))
@@ -33,31 +33,31 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     assert payload["messages"] == [
         {"role": "system", "content": RECONCILE_PROMPT},
         {"role": "user", "content": [{"type": "text", "text": (
-            "# Game instructions\n\n# Knowledge base\n## Gate\n\n"
+            "# Game instructions\n\n# Memory\n## Gate\n\n"
             "# Learned in attempt 7\n- Locked\n- Needs key")}]},
     ]
     assert RECONCILE_PROMPT.endswith(
-        "Then answer with a JSON object of these fields:\n- knowledge: the whole knowledge base.")
+        "Then answer with a JSON object of these fields:\n- memory: the whole memory.")
     schema = payload["response_format"]["json_schema"]
     assert schema["strict"] is True
     assert schema["schema"] == {
-        "type": "object", "additionalProperties": False, "required": ["knowledge"],
-        "properties": {"knowledge": {"type": "string"}},
+        "type": "object", "additionalProperties": False, "required": ["memory"],
+        "properties": {"memory": {"type": "string"}},
     }
     reconciler.reconcile(ReconcileInput("", "", ("Open",), None))
     assert requests[1]["messages"][1]["content"][0]["text"] == (
-        "# Knowledge base\n(empty)\n\n# Learned\n- Open")
+        "# Memory\n(empty)\n\n# Learned\n- Open")
 
 
 @pytest.mark.parametrize(("choice", "message"), [
     ({"finish_reason": "length"}, "max_tokens"),
     ({"message": {"content": "{"}}, "invalid answer"),
     ({"message": {"content": "[]"}}, "object"),
-    ({"message": {"content": "{}"}}, "knowledge"),
-    ({"message": {"content": '{"knowledge":"text","extra":0}'}}, "knowledge"),
-    ({"message": {"content": '{"knowledge":null}'}}, "non-empty string"),
-    ({"message": {"content": '{"knowledge":""}'}}, "non-empty string"),
-    ({"message": {"content": '{"knowledge":"  "}'}}, "non-empty string"),
+    ({"message": {"content": "{}"}}, "memory"),
+    ({"message": {"content": '{"memory":"text","extra":0}'}}, "memory"),
+    ({"message": {"content": '{"memory":null}'}}, "non-empty string"),
+    ({"message": {"content": '{"memory":""}'}}, "non-empty string"),
+    ({"message": {"content": '{"memory":"  "}'}}, "non-empty string"),
 ])
 def test_an_invalid_answer_raises_after_one_request(monkeypatch: pytest.MonkeyPatch, choice: dict,
                                                     message: str) -> None:

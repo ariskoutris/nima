@@ -309,7 +309,7 @@ def test_each_case_reviews_its_turns_after_the_attempt(town):
     assert result["review_error"] is None
     assert {"event": "review", "error": None, "progress": "Scripted progress 1.",
             "learned": ["Lombre: 'Hello.'"]}.items() <= reviewed.items()
-    assert reconciled["event"] == "reconcile" and "Lombre: 'Hello.'" in reconciled["knowledge"]
+    assert reconciled["event"] == "reconcile" and "Lombre: 'Hello.'" in reconciled["memory"]
     failed = run_case(game, case, ScriptedModel(["A"], votes(False, True)),
                       ScriptedReviewer(error=TimeoutError("timed out")), ScriptedReconciler(),
                       seeds, output / "review_failed")
@@ -645,7 +645,7 @@ def test_reach_keeps_the_first_turn_number_and_forgets_a_reopened_finish(tmp_pat
         assert (reach.turn, reach.first) == (expected, first)
 
 
-def test_each_case_starts_with_an_empty_knowledge_base(tmp_path, monkeypatch):
+def test_each_case_starts_with_an_empty_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
     case = Case("unreachable", "square", "Find Mew", "impossible")
     learned = "Mew isn't in the square."
@@ -654,13 +654,13 @@ def test_each_case_starts_with_an_empty_knowledge_base(tmp_path, monkeypatch):
         reviewers.append(reviewer := ScriptedReviewer([learned]))
         run_case(Game(), case, ScriptedModel(stop=lambda: True), reviewer, ScriptedReconciler(),
                  {"square": Checkpoint(b"state")}, tmp_path / name, "# Game instructions")
-    assert [reviewer.reviews[0].knowledge for reviewer in reviewers] == [""] * 2
+    assert [reviewer.reviews[0].memory for reviewer in reviewers] == [""] * 2
     assert [reviewer.reviews[0].game_instructions for reviewer in reviewers] == [
         "# Game instructions"] * 2
-    assert learned in (tmp_path / "two/knowledge.md").read_text()
+    assert learned in (tmp_path / "two/memory.md").read_text()
 
 
-def test_a_chain_s_cases_share_one_knowledge_base(tmp_path, monkeypatch):
+def test_a_chain_s_cases_share_one_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(GameRam, "player_position", lambda _: (0, 0))
     chain = Chain("mew_twice", "square", (Case("one", "square", "Find Mew", "impossible"),
                                           Case("two", "square", "Find Mew again", "impossible")))
@@ -669,7 +669,7 @@ def test_a_chain_s_cases_share_one_knowledge_base(tmp_path, monkeypatch):
     run_chain(Game(), chain, ScriptedModel(stop=lambda: True), reviewer, ScriptedReconciler(),
               {"square": Checkpoint(b"state")}, tmp_path / "chain")
     first, second = reviewer.reviews
-    assert learned not in first.knowledge and learned in second.knowledge
+    assert learned not in first.memory and learned in second.memory
 
 
 @pytest.mark.parametrize("criterion,item", [("buy_cheri", CHERI_BERRY), ("buy_oran", ORAN_BERRY)])

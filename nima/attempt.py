@@ -9,13 +9,12 @@ from typing import TYPE_CHECKING, Literal
 
 from nima.actions import Stop
 from nima.actor import Actor
-from nima.memory import ModelError, Progress, Turn
+from nima.memory import Memory, ModelError, Progress, Turn
 from nima.review import Review, ReviewError, review
 from nima.session import RealtimeSession
 
 if TYPE_CHECKING:
     from nima.actions import Outcome
-    from nima.knowledge import KnowledgeBase
     from nima.review import Reviewer
     from nima.run_log import RunLog
     from nima.session import GameplaySession, Observation, Transition
@@ -138,18 +137,18 @@ def play_attempt(actor: Actor, session: GameplaySession, log: RunLog, *, number:
                    round(time.monotonic() - started, 2), reasoning)
 
 
-def review_turns(actor: Actor, reviewer: Reviewer, knowledge: KnowledgeBase, log: RunLog,
+def review_turns(actor: Actor, reviewer: Reviewer, memory: Memory, log: RunLog,
                  final: Observation, attempt: int | None) -> Review | ReviewError:
-    """Review the actor's turns since its last review with what ``knowledge`` holds, and log
+    """Review the actor's turns since its last review with what ``memory`` holds, and log
     the result. On success, keep its progress as the task's, which the actor reads from its
-    next turn, and reconcile what it learned into the knowledge base."""
-    input = actor.review_input(final, knowledge.read())
+    next turn, and reconcile what it learned into ``memory``."""
+    input = actor.review_input(final, memory.read())
     result = review(reviewer, input)
     log.record_review(input.task, result, attempt, reviewer.last_responses)
     if isinstance(result, Review):
         actor.accept_review(input, Progress(input.task, result.progress))
-        if (reconciled := knowledge.learn(result.learned, attempt)) is not None:
-            log.record_reconcile(reconciled, knowledge.text, knowledge.last_response)
+        if (reconciled := memory.learn(result.learned, attempt)) is not None:
+            log.record_reconcile(reconciled, memory.text, memory.last_response)
     return result
 
 
@@ -170,7 +169,7 @@ def next_step(attempt: Attempt, attempts: int, max_attempts: int) -> Step:
 
 
 def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Reviewer,
-              knowledge: KnowledgeBase, task: str, numbers: Iterator[int],
+              memory: Memory, task: str, numbers: Iterator[int],
               limit: int = ATTEMPT_LIMIT, max_attempts: int = MAX_ATTEMPTS,
               between_turns: BetweenTurns = lambda _turn, _ended: None) -> TaskResult:
     """Play ``task`` from wherever the game is, starting it afresh in the actor, until a
@@ -186,7 +185,7 @@ def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Rev
     actor.start_task(task)
     hand_offs: list[HandOff] = []
     while True:
-        hand_offs.append(play_hand_off(actor, session, log, reviewer, knowledge, task,
+        hand_offs.append(play_hand_off(actor, session, log, reviewer, memory, task,
                                        next(numbers), limit, between_turns))
         attempt, reviewed = hand_offs[-1].attempt, hand_offs[-1].review
         if attempt.ended == "model_error" or isinstance(reviewed, ReviewError):
@@ -197,7 +196,7 @@ def play_task(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Rev
 
 
 def play_hand_off(actor: Actor, session: GameplaySession, log: RunLog, reviewer: Reviewer,
-                  knowledge: KnowledgeBase, task: str, number: int, limit: int = ATTEMPT_LIMIT,
+                  memory: Memory, task: str, number: int, limit: int = ATTEMPT_LIMIT,
                   between_turns: BetweenTurns = lambda _turn, _ended: None) -> HandOff:
     """Play attempt ``number`` of ``task``, save the game as it ended and review the attempt's
     turns; a model error on its first turn leaves nothing to review, and an interrupted
@@ -207,7 +206,7 @@ def play_hand_off(actor: Actor, session: GameplaySession, log: RunLog, reviewer:
     session.save_state(f"attempt-{attempt.number:04d}.state")
     reviewed = None
     if attempt.turns and attempt.ended != "interrupted":
-        reviewed = review_turns(actor, reviewer, knowledge, log, session.last_observation,
+        reviewed = review_turns(actor, reviewer, memory, log, session.last_observation,
                                 attempt.number)
     return HandOff(attempt, reviewed)
 

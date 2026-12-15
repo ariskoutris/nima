@@ -8,7 +8,7 @@ from fakes import ScriptedModel, rows, start, votes
 
 from nima.actions import Press
 from nima.actor import Actor
-from nima.knowledge import Reconciled
+from nima.memory import Reconciled
 from nima.orchestrator import (
     Choice,
     NewTask,
@@ -217,17 +217,17 @@ def test_review_rows_log_every_tool_call_with_why_a_rejected_one_failed(tmp_path
     assert failed["tool_calls"] is None
 
 
-def test_reconcile_rows_carry_the_knowledge_base_after_it_and_its_tokens(tmp_path):
+def test_reconcile_rows_carry_the_memory_after_it_and_its_tokens(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
     log.record_reconcile(Reconciled(("The door is north.",), 3, None), "## Doors", USAGE)
     log.record_reconcile(Reconciled(("Locked.",), 4, "TimeoutError: busy"),
-                         "## Doors\n\n## Unreconciled observations\n- (attempt 4) Locked.", None)
+                         "## Doors\n\n## Unreconciled lines\n- (attempt 4) Locked.", None)
     reconciled, failed = turns(tmp_path)
     assert {"event": "reconcile", "attempt": 3, "learned": ["The door is north."], "error": None,
-            "tokens": TOKENS, "knowledge": "## Doors"}.items() <= reconciled.items()
+            "tokens": TOKENS, "memory": "## Doors"}.items() <= reconciled.items()
     assert {"attempt": 4, "error": "TimeoutError: busy", "tokens": None}.items() <= (
         failed.items())
-    assert failed["knowledge"].endswith("- (attempt 4) Locked.")
+    assert failed["memory"].endswith("- (attempt 4) Locked.")
 
 
 def test_orchestrator_rows_carry_the_choice_and_calls_what_it_was_shown(tmp_path):

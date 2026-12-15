@@ -15,8 +15,7 @@ from nima import CHECKPOINTS, CORE, GAME_INSTRUCTIONS, ROM
 from nima.actor import Actor
 from nima.attempt import ATTEMPT_LIMIT, MAX_ATTEMPTS, Ending, play_task
 from nima.chat import read_settings
-from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
-from nima.memory import RECENT_TURNS
+from nima.memory import MEMORY_FILE, RECENT_TURNS, Memory
 from nima.model import ChatModel, Model
 from nima.prompts import ACTOR_PROMPT
 from nima.ram_state import RamState, check_rom
@@ -270,8 +269,8 @@ def build_fixtures(game: GbaEmulator, output: Path) -> dict[str, Checkpoint]:
 def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
              reconciler: Reconciler, checkpoints: dict[str, Checkpoint], output: Path,
              game_instructions: str = "") -> dict:
-    """Play the case as a normal task and grade it across all attempts. Its knowledge base
-    starts empty and learns from the case's reviews only."""
+    """Play the case as a normal task and grade it across all attempts. Its memory starts
+    empty and learns from the case's reviews only."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_case", "case": case.id, "start": case.start,
@@ -279,13 +278,13 @@ def run_case(game: GbaEmulator, case: Case, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS,
                   "hold_ticks": HOLD_TICKS, "release_ticks": RELEASE_TICKS},
                  game_instructions)
-    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
+    memory = Memory(output / MEMORY_FILE, reconciler, game_instructions)
     actor = Actor(log.model, game_instructions)
     session = GameplaySession(game, output)
     session.load(checkpoints[case.start])
     initial = session.ram_state()
     reach = Reach(case, Grader(case, initial), session)
-    played = play_task(actor, session, log, reviewer, known, case.task, itertools.count(1),
+    played = play_task(actor, session, log, reviewer, memory, case.task, itertools.count(1),
                        between_turns=reach)
     hand_off = played.hand_offs[-1]
     attempt, reviewed = hand_off.attempt, hand_off.review
@@ -327,7 +326,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
               game_instructions: str = "") -> list[dict]:
     """Play the chain's cases in order in one session, grading each from wherever the
     case before left the game, until all are played or one ends in an error. The cases share
-    one knowledge base, which starts empty."""
+    one memory, which starts empty."""
     output.mkdir(parents=True, exist_ok=False)
     log = RunLog(output, model,
                  {"kind": "benchmark_chain", "chain": chain.id, "start": chain.start,
@@ -335,7 +334,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
                   "max_attempts": MAX_ATTEMPTS, "hold_ticks": HOLD_TICKS,
                   "release_ticks": RELEASE_TICKS},
                  game_instructions)
-    known = KnowledgeBase(output / KNOWLEDGE_FILE, reconciler, game_instructions)
+    memory = Memory(output / MEMORY_FILE, reconciler, game_instructions)
     actor = Actor(log.model, game_instructions)
     session = GameplaySession(game, output)
     session.load(checkpoints[chain.start])
@@ -353,7 +352,7 @@ def run_chain(game: GbaEmulator, chain: Chain, model: Model, reviewer: Reviewer,
             report_chain(results, output)
             break
         reach = Reach(case, grader, session)
-        played = play_task(actor, session, log, reviewer, known, case.task, numbers,
+        played = play_task(actor, session, log, reviewer, memory, case.task, numbers,
                            between_turns=reach)
         heard |= grader.spoke
         results.append({

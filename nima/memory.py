@@ -1,16 +1,27 @@
-"""Short-term memory of the actor's current task and recent turns."""
+"""Short-term memory of the actor's current task and recent turns, and the memory of what the
+agent learned in play."""
 
 from __future__ import annotations
 
+import os
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, cast
+
+from nima.reconcile import ReconcileInput, Reconciler
 
 if TYPE_CHECKING:
     from nima.actions import Action, GameAction
     from nima.session import GameState, Observation, Transition
 
 RECENT_TURNS = 5  # not yet tuned
+MEMORY_FILE = "memory.md"  # in its run directory
+UNRECONCILED_HEADING = "## Unreconciled lines"
+MEMORY_HEADING = """\
+# Memory
+Learned in play, with attempts cited. It can be wrong. Trust the screen when it disagrees."""
 
 
 @dataclass(frozen=True)
@@ -43,7 +54,7 @@ class Context:
     game_state: GameState  # with the current frame
     progress: Progress | None = None  # of the current task
     previous_task: Progress | None = None
-    guidance: str = ""  # what the orchestrator drew for the task from its attempts and knowledge
+    guidance: str = ""  # what the orchestrator drew for the task from its attempts and memory
     notes: tuple[str, ...] = ()  # the actor's notes from the turns its progress doesn't cover
 
 
@@ -77,7 +88,7 @@ class ReviewInput:
     previous_task: Progress | None
     final: Observation
     game_instructions: str
-    knowledge: str  # the knowledge base under its heading; "" when empty
+    memory: str  # under its heading; "" when empty
     guidance: str  # what the turns were played with; "" for none
 
 
@@ -185,7 +196,7 @@ class ShortTermMemory:
         self._last_was_review = False
 
     def review_input(self, final: Observation, game_instructions: str,
-                     knowledge: str) -> ReviewInput:
+                     memory: str) -> ReviewInput:
         """Capture the pending turns and their context for a review.
 
         Raises:
@@ -194,7 +205,7 @@ class ShortTermMemory:
         if not self._pending:
             raise ValueError("no turns to review")
         return ReviewInput(self._task_id, self._task, self.turns, self._progress,
-                           self._previous_task, final, game_instructions, knowledge,
+                           self._previous_task, final, game_instructions, memory,
                            self._guidance)
 
     def accept_review(self, input: ReviewInput, progress: Progress) -> None:
@@ -213,3 +224,77 @@ class ShortTermMemory:
         del self._pending[:count]
         self._progress = progress
         self._last_was_review = not self._pending  # turns recorded meanwhile came after it
+
+
+@dataclass(frozen=True)
+class Reconciled:
+    """One review's learned lines and attempt, with the error when reconcile failed and the
+    lines were appended unreconciled."""
+
+    learned: tuple[str, ...]
+    attempt: int | None
+    error: str | None
+
+
+class Memory:
+    """What the agent learned in play, kept in one Markdown file that only this object writes.
+    Reconcile rewrites it with ``game_instructions`` in view."""
+
+    def __init__(self, path: Path, reconciler: Reconciler, game_instructions: str = "",
+                 text: str = "") -> None:
+        self._path = path
+        self._reconciler = reconciler
+        self._game_instructions = game_instructions
+        self._write(text)
+
+    @property
+    def text(self) -> str:
+        return self._text
+
+    @property
+    def last_response(self) -> dict | None:
+        """The raw response to the latest reconcile request, for the run log."""
+        return self._reconciler.last_response
+
+    def read(self) -> str:
+        """Return the text under its heading for the review and orchestrator, or "" when
+        empty."""
+        return f"{MEMORY_HEADING}\n\n{self.text}" if self.text.strip() else ""
+
+    def learn(self, learned: tuple[str, ...], attempt: int | None) -> Reconciled | None:
+        """Reconcile nonblank lines, keeping them with their source if the request fails."""
+        lines = tuple(line.strip() for line in learned if line.strip())
+        if not lines:
+            return None
+        input = ReconcileInput(self._game_instructions, self.text, lines, attempt)
+        error = None
+        try:
+            text = self._reconciler.reconcile(input)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            text = self._append(lines, attempt)
+        self._write(text)
+        return Reconciled(lines, attempt, error)
+
+    def _append(self, lines: tuple[str, ...], attempt: int | None) -> str:
+        source = "" if attempt is None else f"(attempt {attempt}) "
+        bullets = "\n".join(f"- {source}{line}" for line in lines)
+        sections = self.text.rstrip().splitlines()
+        if UNRECONCILED_HEADING not in sections:
+            prefix = f"{self.text.rstrip()}\n\n" if self.text.strip() else ""
+            return f"{prefix}{UNRECONCILED_HEADING}\n{bullets}"
+        end = sections.index(UNRECONCILED_HEADING) + 1
+        while end < len(sections) and not sections[end].startswith(("## ", "# ")):
+            end += 1
+        while not sections[end - 1].strip():
+            end -= 1
+        sections.insert(end, bullets)
+        return "\n".join(sections)
+
+    def _write(self, text: str) -> None:
+        with NamedTemporaryFile("w", dir=self._path.parent, encoding="utf-8",
+                                delete_on_close=False) as temporary:
+            temporary.write(text)
+            temporary.close()
+            os.replace(temporary.name, self._path)
+        self._text = text
