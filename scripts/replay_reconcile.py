@@ -7,7 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from nima import KNOWLEDGE, chat
+from nima import KNOWLEDGE, RULES, chat
 from nima.knowledge import KnowledgeBase
 from nima.reconcile import ChatReconciler, Reconciler
 
@@ -61,12 +61,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--facts", type=Path, default=KNOWLEDGE)
-    parser.add_argument("--rules", type=Path)
+    parser.add_argument("--rules", type=Path, default=RULES)
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error(f"output already exists: {args.output}")
     facts = args.facts.read_text(encoding="utf-8")
-    rules = args.rules.read_text(encoding="utf-8") if args.rules else ""
+    rules = args.rules.read_text(encoding="utf-8")
     replay(args.run_dir, args.output, ChatReconciler(chat.read_settings()), facts, rules)
 
 

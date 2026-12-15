@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from nima import KNOWLEDGE, RULES
 from nima.reconcile import ReconcileInput
+from scripts import replay_reconcile
 from scripts.replay_reconcile import main, replay
 
 
@@ -71,3 +73,13 @@ def test_replay_refuses_an_existing_output(tmp_path: Path) -> None:
         main([str(tmp_path), "--output", str(tmp_path)])
     assert error.value.code == 2
     assert list(tmp_path.iterdir()) == []
+
+
+def test_replay_reads_the_configured_facts_and_rules_by_default(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    replayed = []
+    monkeypatch.setattr(replay_reconcile, "ChatReconciler", lambda settings: None)
+    monkeypatch.setattr(replay_reconcile, "replay", lambda *args: replayed.append(args))
+    main([str(tmp_path), "--output", str(tmp_path / "replay")])
+    *_, facts, rules = replayed[0]
+    assert (facts, rules) == (KNOWLEDGE.read_text(), RULES.read_text())
