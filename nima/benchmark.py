@@ -18,7 +18,7 @@ from nima.chat import read_settings
 from nima.knowledge import KNOWLEDGE_FILE, KnowledgeBase
 from nima.memory import MEMORY_TURNS
 from nima.model import ChatModel, Model
-from nima.prompts import INSTRUCTIONS
+from nima.prompts import ACTOR_PROMPT
 from nima.ram_state import RamState, check_rom
 from nima.reconcile import ChatReconciler, Reconciler
 from nima.review import ChatReviewer, Reviewer, ReviewError
@@ -436,7 +436,7 @@ def main() -> None:
     (args.output / "config.json").write_text(json.dumps({
         "format_version": FORMAT_VERSION, "layout": "benchmark", "grader": "pmd-red-ram-v1",
         "model": asdict(settings), "memory_turns": MEMORY_TURNS,
-        "instructions_sha256": hashlib.sha256(INSTRUCTIONS.encode()).hexdigest(),
+        "actor_prompt_sha256": hashlib.sha256(ACTOR_PROMPT.encode()).hexdigest(),
         "chain": args.chain, "cases": [asdict(c) for c in selected],
         "attempt_limit": ATTEMPT_LIMIT, "max_attempts": MAX_ATTEMPTS,
         "hashes": hashes, "knowledge": str(args.knowledge) if args.knowledge else None,

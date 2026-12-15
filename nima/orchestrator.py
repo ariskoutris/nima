@@ -21,7 +21,7 @@ NEW_LABEL, END_LABEL = "new task", "end"
 ABBREVIATIONS = frozenset({"mt.", "mr.", "mrs.", "ms.", "dr.", "st.", "e.g.", "i.e.", "vs."})
 FIELDS = ("reasoning", "next", "new", "guidance")
 
-INSTRUCTIONS = f"""You keep the task list of an agent that plays a video game and choose what
+ORCHESTRATOR_PROMPT = f"""You keep the task list of an agent that plays a video game and choose what
 it plays next. An actor plays one task at a time. Each task is a simple, direct command.
 The actor reads the game facts, the rules, its task, the task's progress and your guidance.
 Your guidance is its only source of information from the knowledge base.
@@ -311,7 +311,7 @@ class ChatOrchestrator:
         content = [{"type": "text", "text": _through_screen(input)}, chat.image(input.screen.frame)]
         if rejection := _rejection(input):
             content.append({"type": "text", "text": rejection})
-        self.last_response = chat.post(self._settings, self._api_key,
-                                       chat.conversation(INSTRUCTIONS, content), _schema(input))
+        messages = chat.conversation(ORCHESTRATOR_PROMPT, content)
+        self.last_response = chat.post(self._settings, self._api_key, messages, _schema(input))
         model = self._settings.name
         return parse(chat.decode(self.last_response, model), model, input)

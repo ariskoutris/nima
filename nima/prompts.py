@@ -1,4 +1,4 @@
-"""Model-facing instructions, action descriptions and game state wording."""
+"""The actor's prompt, action descriptions and game state wording."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from nima.session import GameState
 
-INSTRUCTIONS = """\
+ACTOR_PROMPT = """\
 You play a video game. Each turn you get a task; sometimes guidance on it, drawn from \
 earlier attempts and knowledge; once your earlier turns on it have been reviewed, its progress \
 so far as the review judged it; your notes since that review; the previous task with its \

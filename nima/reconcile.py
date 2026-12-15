@@ -10,7 +10,7 @@ from nima.chat import ChatSettings, InvalidAnswer
 # the live run's 144 learned lines took 25.7k characters, about 6,400 tokens.
 RECONCILE_MAX_TOKENS = 8192
 
-RECONCILE_INSTRUCTIONS = """\
+RECONCILE_PROMPT = """\
 You maintain the knowledge base of an agent that plays a video game. It records what the agent
 has learned in play. You get the game facts and rules, the knowledge base and the lines a review
 learned from one attempt. Each line says what was seen that supports it and may confirm or
@@ -78,7 +78,7 @@ class ChatReconciler:
         self.last_response = None
         content = [{"type": "text", "text": _render(input)}]
         self.last_response = chat.post(self._settings, self._api_key,
-                                       chat.conversation(RECONCILE_INSTRUCTIONS, content),
+                                       chat.conversation(RECONCILE_PROMPT, content),
                                        RECONCILE_SCHEMA)
         answer = chat.decode(self.last_response, self._settings.name)
         if not isinstance(answer, dict):

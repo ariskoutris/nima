@@ -28,9 +28,9 @@ VARIANTS = {"baseline": None, "facts": GAME_FACTS, "no-notes": GAME_FACTS}
 
 def benchmark_without_notes() -> None:
     """Run the benchmark with a two-field actor answer and an empty note on each turn."""
-    instructions = prompts.INSTRUCTIONS.replace(" your notes since that review;", "")
-    start = instructions.index("- note:")
-    instructions = instructions[:start] + instructions[instructions.index("- action:", start):]
+    prompt = prompts.ACTOR_PROMPT.replace(" your notes since that review;", "")
+    start = prompt.index("- note:")
+    prompt = prompt[:start] + prompt[prompt.index("- action:", start):]
     schema = deepcopy(model.ANSWER_SCHEMA)
     del schema["properties"]["note"]
     schema["required"].remove("note")
@@ -45,8 +45,8 @@ def benchmark_without_notes() -> None:
     actor_chat = SimpleNamespace(**vars(chat))
     actor_chat.decode = decode
     with (
-        patch.object(prompts, "INSTRUCTIONS", instructions),
-        patch.object(benchmark, "INSTRUCTIONS", instructions),
+        patch.object(prompts, "ACTOR_PROMPT", prompt),
+        patch.object(benchmark, "ACTOR_PROMPT", prompt),
         patch.object(model, "ANSWER_SCHEMA", schema),
         patch.object(model, "chat", actor_chat),
     ):

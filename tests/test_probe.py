@@ -73,15 +73,15 @@ def test_probe_stops_after_model_error(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_no_notes_actor(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = prompts.INSTRUCTIONS
+    original = prompts.ACTOR_PROMPT
     schema = deepcopy(model.ANSWER_SCHEMA)
     answer = {"reasoning": "Let the scene finish.", "action": "WAIT"}
 
     def post(settings, key, messages, request_schema):
-        instructions = messages[0]["content"]
-        assert "note" not in instructions.lower()
-        assert "- reasoning:" in instructions and "- action:" in instructions
-        assert instructions == benchmark.INSTRUCTIONS
+        prompt = messages[0]["content"]
+        assert "note" not in prompt.lower()
+        assert "- reasoning:" in prompt and "- action:" in prompt
+        assert prompt == benchmark.ACTOR_PROMPT
         assert list(request_schema["properties"]) == request_schema["required"] == [
             "reasoning", "action"]
         assert request_schema["properties"]["action"] == schema["properties"]["action"]
@@ -98,7 +98,7 @@ def test_no_notes_actor(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(chat, "post", post)
     monkeypatch.setattr(benchmark, "main", play)
     probe.benchmark_without_notes()
-    assert prompts.INSTRUCTIONS == benchmark.INSTRUCTIONS == original
+    assert prompts.ACTOR_PROMPT == benchmark.ACTOR_PROMPT == original
     assert model.ANSWER_SCHEMA == schema
     assert model.chat is chat
 

@@ -63,7 +63,7 @@ class ChatModel:
         self.last_response = None
         self.last_response = chat.post(
             self._settings, self._api_key,
-            chat.conversation(prompts.INSTRUCTIONS, _content(context, frame)), ANSWER_SCHEMA)
+            chat.conversation(prompts.ACTOR_PROMPT, _content(context, frame)), ANSWER_SCHEMA)
         answer = chat.decode(self.last_response, self.name)
         if not isinstance(answer, dict) or answer.keys() != ANSWER_SCHEMA["properties"].keys():
             raise ValueError(f"{self.name} returned an invalid answer: {answer!r}")

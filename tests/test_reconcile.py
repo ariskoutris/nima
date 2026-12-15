@@ -7,7 +7,7 @@ from urllib.request import Request
 import pytest
 
 from nima import chat
-from nima.reconcile import RECONCILE_INSTRUCTIONS, ChatReconciler, ReconcileInput
+from nima.reconcile import RECONCILE_PROMPT, ChatReconciler, ReconcileInput
 
 SETTINGS = chat.ChatSettings("https://example.invalid", "test")
 INPUT = ReconcileInput("# Game facts", "# Rules", "## Gate", ("Locked", "Needs key"), 7)
@@ -31,12 +31,12 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     assert payload["max_tokens"] == 8192
     assert "tools" not in payload
     assert payload["messages"] == [
-        {"role": "system", "content": RECONCILE_INSTRUCTIONS},
+        {"role": "system", "content": RECONCILE_PROMPT},
         {"role": "user", "content": [{"type": "text", "text": (
             "# Game facts\n\n# Rules\n\n# Knowledge base\n## Gate\n\n"
             "# Learned in attempt 7\n- Locked\n- Needs key")}]},
     ]
-    assert RECONCILE_INSTRUCTIONS.endswith(
+    assert RECONCILE_PROMPT.endswith(
         "Then answer with a JSON object of these fields:\n- knowledge: the whole knowledge base.")
     schema = payload["response_format"]["json_schema"]
     assert schema["strict"] is True

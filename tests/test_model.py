@@ -1,4 +1,4 @@
-"""The chat model sends the instructions with ordered screenshots and reads typed answers."""
+"""The chat model sends the actor's prompt with ordered screenshots and reads typed answers."""
 
 import io
 import json
@@ -12,7 +12,7 @@ from nima.actions import Press, Stop, Wait
 from nima.chat import ChatSettings, internal_reasoning, read_settings, scaled, token_usage
 from nima.memory import Context, Progress, RecentTurn
 from nima.model import ChatModel, Reply
-from nima.prompts import INSTRUCTIONS
+from nima.prompts import ACTOR_PROMPT
 from nima.session import Character, GameState, Observation
 
 UNKNOWN = GameState(None, None, None)
@@ -44,7 +44,7 @@ def reply(answer, finish_reason="stop"):
         "usage": {"completion_tokens": 50}}
 
 
-def test_request_carries_instructions_settings_and_memory(monkeypatch):
+def test_request_carries_the_prompt_settings_and_memory(monkeypatch):
     sent = answering(monkeypatch, reply({
         "reasoning": " The door is ahead. ", "note": "", "action": "DOWN"}))
     chat_model = ChatModel(SETTINGS)
@@ -59,7 +59,7 @@ def test_request_carries_instructions_settings_and_memory(monkeypatch):
     assert payload["model"] == "vendor/model" and payload["max_tokens"] == 512
     assert payload["reasoning"]["effort"] == "low"  # the settings' request extras
     system, user = payload["messages"]
-    assert system["content"] == INSTRUCTIONS
+    assert system["content"] == ACTOR_PROMPT
     assert "# Task\nFind the exit" in user["content"][0]["text"]
     assert "# Knowledge\nAvoid walls\n\n# Actions" in user["content"][0]["text"]
     assert user["content"][0]["text"].endswith("# Earlier turns (oldest first)")

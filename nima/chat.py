@@ -49,7 +49,7 @@ def api_key(settings: ChatSettings) -> str | None:
 
 
 def conversation(system: str, content: list[dict]) -> list[dict]:
-    """The messages that open a request: the instructions, then the first user message."""
+    """The messages that open a request: the system prompt, then the first user message."""
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 

@@ -17,8 +17,8 @@ from nima.memory import Context, Progress, ReviewInput, Turn
 from nima.review import (
     MAX_SCREENSHOTS_PER_CALL,
     MAX_SCREENSHOTS_PER_REVIEW,
-    REVIEW_INSTRUCTIONS,
     REVIEW_MAX_TOKENS,
+    REVIEW_PROMPT,
     ChatReviewer,
     Review,
     ReviewError,
@@ -108,7 +108,7 @@ def test_one_request_reads_every_turn_and_sees_key_screens(monkeypatch):
     assert result == Review("Talked to Lombre.", ("Lombre by the pond: 'Hello there.'",),
                             (1, 5))
     [payload] = sent
-    assert payload["messages"][0]["content"] == REVIEW_INSTRUCTIONS
+    assert payload["messages"][0]["content"] == REVIEW_PROMPT
     [tool] = payload["tools"]
     assert tool["function"]["name"] == "screenshots"
     assert "turns 1 to 5" in tool["function"]["description"]
@@ -343,7 +343,7 @@ def test_the_review_reads_a_turn_with_its_note(monkeypatch):
             in "\n".join(texts))
 
 
-def test_the_instructions_say_how_to_answer_before_the_fields():
+def test_the_prompt_says_how_to_answer_before_the_fields():
     # Without it glm-5.3-flash called tools until it had to answer, and that answer was
     # sometimes not JSON.
-    assert "Then answer with a JSON object of these fields:" in REVIEW_INSTRUCTIONS
+    assert "Then answer with a JSON object of these fields:" in REVIEW_PROMPT

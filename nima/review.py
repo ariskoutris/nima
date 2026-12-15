@@ -34,7 +34,7 @@ REVIEW_SCHEMA = {
 # The game state's names keep the review from inventing characters it misreads on screen.
 # Keeping earlier progress stopped searches the actor had forgotten (2026-12-08). The first
 # sentence of progress is what the orchestrator sees of each recent attempt.
-REVIEW_INSTRUCTIONS = """\
+REVIEW_PROMPT = """\
 You review a player's turns on a task in a video game. You get the task; the previous task with \
 its progress, when there is one; the game facts, the rules and the knowledge base; guidance the \
 player was given (a claim to check, not evidence); the task's progress so far, when there is one; \
@@ -189,7 +189,7 @@ class ChatReviewer:
         screenshots = _Screenshots(turns, key_turns)
         # With every turn shown, a call could only waste a round.
         tools = [screenshots.tool()] if len(key_turns) < len(turns) else []
-        asked = ask(self._settings, self._api_key, REVIEW_INSTRUCTIONS,
+        asked = ask(self._settings, self._api_key, REVIEW_PROMPT,
                     _content(input, key_turns), REVIEW_SCHEMA, tools, self.last_responses)
         answer = asked.answer
         model = self._settings.name
