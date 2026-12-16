@@ -141,15 +141,17 @@ def test_internal_reasoning_reads_either_provider_field(message, expected):
     assert internal_reasoning(None) is None
 
 
-def test_token_usage_splits_reasoning_out_of_output():
-    usage = {"prompt_tokens": 900, "completion_tokens": 60,
+def test_token_usage_splits_reasoning_out_of_output_and_keeps_cost():
+    usage = {"prompt_tokens": 900, "completion_tokens": 60, "cost": 0.0002,
              "completion_tokens_details": {"reasoning_tokens": 20}}
-    assert token_usage({"usage": usage}) == {"prompt": 900, "output": 40, "reasoning": 20}
+    assert token_usage({"usage": usage}) == {"prompt": 900, "output": 40, "reasoning": 20,
+                                             "cost": 0.0002}
 
 
-def test_token_usage_without_reasoning_or_usage():
+def test_token_usage_without_reasoning_cost_or_usage():
     usage = {"prompt_tokens": 900, "completion_tokens": 60}
-    assert token_usage({"usage": usage}) == {"prompt": 900, "output": 60, "reasoning": None}
+    assert token_usage({"usage": usage}) == {"prompt": 900, "output": 60, "reasoning": None,
+                                             "cost": None}
     assert token_usage({"choices": []}) is None
     assert token_usage(None) is None
 

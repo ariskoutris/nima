@@ -177,7 +177,7 @@ def test_review_reconciles_memory_and_the_next_list_keeps_it(start_run, command)
     assert reconciler.calls[0].learned == ("The exit is north.",)
     assert (run.output / "memory.md").read_text() == "North exit (attempt 1)."
     review, = [row for row in rows(run.output / "turns.jsonl") if row["event"] == "review"]
-    assert review["tokens"] == [{"prompt": 23, "output": 5, "reasoning": None}]
+    assert review["tokens"] == [{"prompt": 23, "output": 5, "reasoning": None, "cost": None}]
 
     if command == "reset":
         run.control({"command": "reset"})

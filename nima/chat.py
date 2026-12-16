@@ -123,10 +123,11 @@ def internal_reasoning(response: dict | None) -> str | None:
 
 
 def token_usage(response: dict | None) -> dict | None:
-    """Return a response's tokens as prompt, output and reasoning, or None if unreported.
+    """Return a response's tokens as prompt, output and reasoning with its cost in USD, or None
+    if unreported.
 
-    Output excludes reasoning, so the three sum to the total. Reasoning is None when the
-    endpoint doesn't report it.
+    Output excludes reasoning, so the three sum to the total. Reasoning and cost are None when
+    the endpoint doesn't report them; OpenRouter reports the cost it charged.
     """
     usage = (response or {}).get("usage")
     if not usage:
@@ -134,7 +135,7 @@ def token_usage(response: dict | None) -> dict | None:
     reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
     return {"prompt": usage["prompt_tokens"],
             "output": usage["completion_tokens"] - (reasoning or 0),
-            "reasoning": reasoning}
+            "reasoning": reasoning, "cost": usage.get("cost")}
 
 
 def image(frame: Frame) -> dict:

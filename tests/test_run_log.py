@@ -33,7 +33,7 @@ def model_calls(tmp_path):
 # A response's usage, and the tokens the log reads from it.
 USAGE = {"usage": {"prompt_tokens": 900, "completion_tokens": 60,
                    "completion_tokens_details": {"reasoning_tokens": 20}}}
-TOKENS = {"prompt": 900, "output": 40, "reasoning": 20}
+TOKENS = {"prompt": 900, "output": 40, "reasoning": 20, "cost": None}
 
 
 def setup(tmp_path, model, game_instructions=""):
@@ -88,7 +88,7 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
     assert [first["turn"], second["turn"]] == [1, 2]
     assert second["ms"] >= 0 and second["response"] == response
     assert second["internal_reasoning"] == "Thinking."
-    assert second["tokens"] == {"prompt": 900, "output": 40, "reasoning": 20}
+    assert second["tokens"] == {"prompt": 900, "output": 40, "reasoning": 20, "cost": None}
     unknown = {"position": None, "tile": None, "direction": None, "characters": [],
                "species": None}
     assert second["input"] == {

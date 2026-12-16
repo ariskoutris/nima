@@ -56,7 +56,7 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
     log = [json.loads(line) for line in (output / "replay.jsonl").read_text().splitlines()]
     for row in log:
         assert row.pop("ms") >= 0
-    tokens = {"prompt": 12, "output": 4, "reasoning": None}
+    tokens = {"prompt": 12, "output": 4, "reasoning": None, "cost": None}
     assert log == [
         {"index": 1, "attempt": 8, "learned": ["Open"], "error": None,
          "tokens": tokens, "chars": 7},
