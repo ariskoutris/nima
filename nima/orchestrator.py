@@ -171,7 +171,8 @@ Recorder = Callable[[OrchestratorInput, Choice | OrchestratorError], None]
 
 def orchestrate(orchestrator: Orchestrator, input: OrchestratorInput,
                 record: Recorder = lambda _input, _result: None) -> Choice | OrchestratorError:
-    """Record every call and give the orchestrator a chance to correct an invalid answer."""
+    """Record every call and ask again once after an invalid answer, saying why, or after an
+    endpoint error worth retrying."""
     rejections = 0
     while True:
         result: Choice | OrchestratorError
@@ -179,9 +180,10 @@ def orchestrate(orchestrator: Orchestrator, input: OrchestratorInput,
             result = orchestrator.choose(input)
         except Exception as exc:
             result = OrchestratorError(f"{type(exc).__name__}: {exc}")
-            if isinstance(exc, chat.InvalidAnswer) and rejections < MAX_REJECTED_CHOICES:
+            if chat.worth_retrying(exc) and rejections < MAX_REJECTED_CHOICES:
                 record(input, result)
-                input = replace(input, rejected=str(exc)[:REJECTION_SHOWN])
+                if isinstance(exc, chat.InvalidAnswer):
+                    input = replace(input, rejected=str(exc)[:REJECTION_SHOWN])
                 rejections += 1
                 continue
         record(input, result)

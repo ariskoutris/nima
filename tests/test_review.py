@@ -227,10 +227,32 @@ def test_invalid_reviews_raise(monkeypatch, change):
 
 
 def test_a_failed_review_becomes_a_review_error():
+    reviewer = ScriptedReviewer(error=RuntimeError("broken"))
+    input = review_input([turn()])
+    assert review(reviewer, input) == ReviewError("RuntimeError: broken")
+    assert reviewer.reviews == [input]
+
+
+def test_a_review_that_failed_in_a_way_worth_retrying_is_asked_once_more():
     reviewer = ScriptedReviewer(error=TimeoutError("timed out"))
     input = review_input([turn()])
     assert review(reviewer, input) == ReviewError("TimeoutError: timed out")
-    assert reviewer.reviews == [input]
+    assert reviewer.reviews == [input, input]
+
+
+def test_a_retried_review_keeps_the_responses_of_both_asks():
+    class FailingFirst(ScriptedReviewer):
+        def review(self, input):
+            self.last_responses = [{"ask": len(self.reviews) + 1}]
+            if not self.reviews:
+                self.reviews.append(input)
+                raise chat.InvalidAnswer("cut off")
+            return super().review(input)
+
+    reviewer = FailingFirst()
+    result = review(reviewer, review_input([turn()]))
+    assert result.progress == "Scripted progress 2."
+    assert reviewer.last_responses == [{"ask": 1}, {"ask": 2}]
 
 
 def test_the_reviewer_keeps_the_raw_responses_of_its_latest_review(monkeypatch):

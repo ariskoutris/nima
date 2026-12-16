@@ -56,6 +56,7 @@ class Context:
     previous_task: Progress | None = None
     guidance: str = ""  # what the orchestrator drew for the task from its attempts and memory
     notes: tuple[str, ...] = ()  # the actor's notes from the turns its progress doesn't cover
+    rejected: str = ""  # why the model's last answer this turn was rejected; "" for none
 
 
 @dataclass(frozen=True)

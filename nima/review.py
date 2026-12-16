@@ -7,8 +7,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
+from nima import chat
 from nima.actions import name
-from nima.chat import ChatSettings, api_key, image
+from nima.chat import ChatSettings, InvalidAnswer, api_key, image
 from nima.memory import ReviewInput, Turn
 from nima.prompts import NOT_SENT, describe, nearby, one_line
 from nima.tools import Tool, ToolCall, ToolResult, ask
@@ -99,11 +100,21 @@ class Reviewer(Protocol):
 
 
 def review(reviewer: Reviewer, input: ReviewInput) -> Review | ReviewError:
-    """Review the turns since the task's progress, converting a failure into a ReviewError."""
+    """Review the turns since the task's progress, converting a failure into a ReviewError.
+    After an invalid answer or an endpoint error the review is asked once more; the responses
+    of both asks are kept."""
+    try:
+        return reviewer.review(input)
+    except Exception as exc:
+        if not chat.worth_retrying(exc):
+            return ReviewError(f"{type(exc).__name__}: {exc}")
+    first = list(reviewer.last_responses)
     try:
         return reviewer.review(input)
     except Exception as exc:
         return ReviewError(f"{type(exc).__name__}: {exc}")
+    finally:
+        reviewer.last_responses = first + reviewer.last_responses
 
 
 def _key_turns(turns: Sequence[Turn]) -> list[int]:
@@ -195,18 +206,18 @@ class ChatReviewer:
         answer = asked.answer
         model = self._settings.name
         if not isinstance(answer, dict) or answer.keys() != REVIEW_SCHEMA["properties"].keys():
-            raise ValueError(f"{model} returned an invalid review: {answer!r}")
+            raise InvalidAnswer(f"{model} returned an invalid review: {answer!r}")
         progress = _text(answer["progress"], "progress", model)
         learned = answer["learned"]
         if not isinstance(learned, list) or not all(isinstance(line, str) for line in learned):
-            raise ValueError(f"{model} returned invalid learned lines: {learned!r}")
+            raise InvalidAnswer(f"{model} returned invalid learned lines: {learned!r}")
         return Review(progress, tuple(one_line(line) for line in learned if line.strip()),
                       screenshots.shown, asked.calls)
 
 
 def _text(value: object, field: str, model: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{model} returned an invalid {field}: {value!r}")
+        raise InvalidAnswer(f"{model} returned an invalid {field}: {value!r}")
     return value.strip()
 
 

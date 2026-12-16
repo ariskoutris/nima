@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 51  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 52  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -222,7 +222,7 @@ class RunLog:
                                     if context.progress else None),
                        "previous_task": (dataclasses.asdict(context.previous_task)
                                          if context.previous_task else None),
-                       "notes": list(context.notes)}
+                       "notes": list(context.notes), "rejected": context.rejected}
         for call in calls:
             _append(self._output / "model_calls.jsonl", {
                 "turn": self._turns, "ms": call["ms"], "tokens": token_usage(call["response"]),

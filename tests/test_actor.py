@@ -3,6 +3,7 @@
 import pytest
 from fakes import Game, ScriptedModel, start, votes
 
+from nima import chat
 from nima.actions import Press, Stop, Wait
 from nima.actor import Actor
 from nima.memory import RECENT_TURNS, Context, ModelError
@@ -112,6 +113,59 @@ def test_model_failures_become_model_errors(tmp_path):
     assert error.message == "RuntimeError: model down"
     assert error.context.task == "Find exit"
     assert transition is None and game.steps == []
+
+
+class FailingFirst(ScriptedModel):
+    """Raise ``errors`` on the first calls, then answer as scripted."""
+
+    def __init__(self, *errors: Exception) -> None:
+        super().__init__()
+        self.errors = list(errors)
+
+    def call(self, context, frame):
+        if self.errors:
+            self.calls.append(("call", context, frame))
+            raise self.errors.pop(0)
+        return super().call(context, frame)
+
+
+def test_an_invalid_answer_is_asked_again_once_with_why_on_a_new_observation(tmp_path):
+    model = FailingFirst(chat.InvalidAnswer("m returned an invalid answer"))
+    session = start(tmp_path)
+    observed = []
+
+    class Counting:
+        def observe(self):
+            observed.append(session.observe())
+            return observed[-1]
+
+        def apply(self, action):
+            return session.apply(action)
+
+    turn, transition = actor_with(model).act(Counting())
+    (_, first, _), (_, second, _) = model.calls
+    assert first.rejected == "" and second.rejected == "m returned an invalid answer"
+    assert turn.context == second and turn.action == Press("A") and transition is not None
+    assert len(observed) == 2 and turn.observation is observed[1]
+
+
+def test_an_endpoint_error_is_asked_again_without_a_rejection(tmp_path):
+    model = FailingFirst(TimeoutError("timed out"))
+    turn, _ = actor_with(model).act(start(tmp_path))
+    assert [context.rejected for _, context, _ in model.calls] == ["", ""]
+    assert turn.action == Press("A")
+
+
+@pytest.mark.parametrize("errors, message", [
+    ((chat.InvalidAnswer("bad"), TimeoutError("timed out")),
+     "InvalidAnswer: bad; asked again: TimeoutError: timed out"),
+    ((RuntimeError("model down"),), "RuntimeError: model down"),
+])
+def test_a_second_failure_or_one_not_worth_retrying_is_a_model_error(tmp_path, errors, message):
+    model = FailingFirst(*errors)
+    error, transition = actor_with(model).act(start(tmp_path))
+    assert isinstance(error, ModelError) and error.message == message
+    assert len(model.calls) == len(errors) and transition is None
 
 
 def test_each_turn_makes_one_model_call(tmp_path):

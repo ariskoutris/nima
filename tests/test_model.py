@@ -2,6 +2,8 @@
 
 import io
 import json
+from http.client import IncompleteRead
+from urllib.error import HTTPError, URLError
 
 import pytest
 from fakes import FRAME
@@ -108,6 +110,35 @@ def test_settings_come_from_the_model_table(tmp_path):
     config.write_text('[model]\nurl = "http://x"\nname = "m"\ntemperature = 0\n')
     with pytest.raises(TypeError):
         read_settings(config)
+
+
+@pytest.mark.parametrize("exc, worth", [
+    (chat.InvalidAnswer("cut off"), True),
+    (chat.NoChoices("no choices: {'code': 502}"), True),
+    (HTTPError("u", 404, "Not Found", {}, None), True),
+    (HTTPError("u", 429, "Too Many Requests", {}, None), True),
+    (HTTPError("u", 502, "Bad Gateway", {}, None), True),
+    (HTTPError("u", 400, "Bad Request", {}, None), False),
+    (HTTPError("u", 402, "Payment Required", {}, None), False),
+    (URLError("refused"), True),
+    (TimeoutError("timed out"), True),
+    (ConnectionResetError("reset"), True),
+    (IncompleteRead(b""), True),
+    (json.JSONDecodeError("truncated", "{", 1), True),
+    (RuntimeError("bug"), False),
+])
+def test_passing_failures_are_worth_retrying_and_permanent_ones_are_not(exc, worth):
+    assert chat.worth_retrying(exc) is worth
+
+
+def test_a_rejected_answer_is_named_after_the_game_state(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Press A.", "note": "", "action": "A"}))
+    context = Context("Talk", "", (), UNKNOWN, rejected="m returned an invalid answer")
+    ChatModel(SETTINGS).call(context, FRAME)
+    last = json.loads(sent[0].data)["messages"][1]["content"][-1]
+    assert last == {"type": "text", "text": (
+        "Your last answer was rejected. m returned an invalid answer\n"
+        "Answer again with only the JSON object.")}
 
 
 @pytest.mark.parametrize("response,message", [

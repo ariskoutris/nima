@@ -76,7 +76,7 @@ One term per concept in code, prompts, log fields, flags and docs:
   shows it done. Its answer format names every task by its label ("task 3"). Code rejects a
   label that names no listed task, a new task without text, and text for a new task with any
   other choice. A rejected choice, or an answer cut off or out of format, is asked again once
-  with why, then ends the run as an error.
+  with why, and a passing endpoint error once more, then ends the run as an error.
 - guidance: at most `GUIDANCE_LENGTH` characters the orchestrator writes for the task it chooses,
   drawn from memory and the attempts (where things are, what failed and why, what worked), citing
   the attempts behind each claim. It is the actor's only source from memory. The actor sees it
@@ -147,7 +147,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   orchestrator chooses what follows: the same task resumes with its short-term memory, another
   task starts with its last progress. A benchmark case or chain follows `next_step`: a Stop ends
   the case as stopped; reaching the limit resumes it until the cap of `MAX_ATTEMPTS` marks it
-  capped. A model error or failed review ends the run or task as error.
+  capped. A model error or failed review ends the run or task as error. Before that, an
+  invalid answer or passing endpoint error is asked again once: the actor on a new observation
+  and told why its answer was rejected, the review whole.
 - task file: one task per line, the task list a run starts with, played in one session from a
   save state (`play_tasks.play_tasks`). The run ends when the orchestrator chooses the end, after
   `MAX_RUN_ATTEMPTS` attempts, or at the first error. A task has no attempt cap of its own.

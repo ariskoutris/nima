@@ -7,7 +7,9 @@ import os
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from emulator import Frame
@@ -84,15 +86,33 @@ class InvalidAnswer(ValueError):
     endpoint failure: asking again may get a valid one."""
 
 
+class NoChoices(ValueError):
+    """A response without an answer, as when the endpoint reports a provider error in it."""
+
+
+# Statuses a second ask can get past; a bad request, key or balance fails the same way again.
+PASSING_STATUSES = frozenset({404, 408, 429})
+
+
+def worth_retrying(exc: Exception) -> bool:
+    """Whether asking once more may succeed: an invalid or missing answer, or a connection
+    failure, timeout or passing status such as a provider's 404 (measured on 2026-12-16, 1 in
+    about 200 reviews)."""
+    if isinstance(exc, HTTPError):
+        return exc.code in PASSING_STATUSES or exc.code >= 500
+    return isinstance(exc, (InvalidAnswer, NoChoices, URLError, TimeoutError, ConnectionError,
+                            HTTPException, json.JSONDecodeError))
+
+
 def first_choice(response: dict, model: str) -> dict:
     """Return a chat response's first choice.
 
     Raises:
-        ValueError: when it has none, as with an endpoint error, which the message quotes.
+        NoChoices: when it has none, as with an endpoint error, which the message quotes.
     """
     choices = response.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError(f"{model} returned no choices: {response.get('error')!r}")
+        raise NoChoices(f"{model} returned no choices: {response.get('error')!r}")
     return choices[0]
 
 

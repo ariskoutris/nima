@@ -253,6 +253,12 @@ def test_two_invalid_answers_end_in_error() -> None:
     assert results == [result, result]
 
 
+def test_an_endpoint_error_is_asked_again_without_a_rejection() -> None:
+    scripted = ScriptedOrchestrator(error=TimeoutError("timed out"))
+    assert orchestrate(scripted, INPUT) == OrchestratorError("TimeoutError: timed out")
+    assert scripted.inputs == [INPUT, INPUT]
+
+
 def test_other_exceptions_end_the_run_at_once() -> None:
     scripted = ScriptedOrchestrator(error=RuntimeError("offline"))
     assert orchestrate(scripted, INPUT) == OrchestratorError("RuntimeError: offline")

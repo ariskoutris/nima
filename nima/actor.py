@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
+from nima import chat
 from nima.actions import Stop
 from nima.memory import ModelError, ShortTermMemory, Turn
 
@@ -12,6 +14,9 @@ if TYPE_CHECKING:
     from nima.memory import Progress, RecentTurn, ReviewInput
     from nima.model import Model
     from nima.session import Observation, Transition
+
+
+REJECTION_SHOWN = 300  # characters of why an answer was rejected, as the model is told
 
 
 class Session(Protocol):
@@ -86,7 +91,9 @@ class Actor:
         self._short_term.accept_review(input, progress)
 
     def act(self, session: Session) -> tuple[Turn | ModelError, Transition | None]:
-        """Take one turn: observe, ask the model and apply its action."""
+        """Take one turn: observe, ask the model and apply its action. After an invalid answer
+        or an endpoint error, observe again and ask once more, saying why an answer was
+        rejected."""
         if not self._short_term.task:
             raise ValueError("give the actor a task before it acts")
         observation = session.observe()
@@ -94,7 +101,18 @@ class Actor:
         try:
             reply = self._model.call(context, observation.frame)
         except Exception as exc:
-            return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
+            if not chat.worth_retrying(exc):
+                return ModelError(observation, context, f"{type(exc).__name__}: {exc}"), None
+            # The game ran on while the model answered, so the second ask sees the screen now.
+            observation = session.observe()
+            context = self._short_term.context(self._game_instructions, observation.game_state)
+            if isinstance(exc, chat.InvalidAnswer):
+                context = replace(context, rejected=str(exc)[:REJECTION_SHOWN])
+            try:
+                reply = self._model.call(context, observation.frame)
+            except Exception as again:
+                return ModelError(observation, context, f"{type(exc).__name__}: {exc}; asked "
+                                  f"again: {type(again).__name__}: {again}"), None
         match reply.action:
             case Stop():
                 transition = None

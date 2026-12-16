@@ -97,7 +97,7 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
         "recent_turns": [{"screenshot": "frames/000000.png", "game_state": unknown,
                     "action": {"type": "press", "button": "A"}, "reasoning": "Scripted.",
                     "task": "Find exit", "sent": True}],
-        "progress": None, "previous_task": None, "notes": ["The exit is north."]}
+        "progress": None, "previous_task": None, "notes": ["The exit is north."], "rejected": ""}
 
 
 def test_actor_rows_carry_the_model_reasoning_and_note(tmp_path):

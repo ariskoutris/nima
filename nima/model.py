@@ -66,20 +66,24 @@ class ChatModel:
             chat.conversation(prompts.ACTOR_PROMPT, _content(context, frame)), ANSWER_SCHEMA)
         answer = chat.decode(self.last_response, self.name)
         if not isinstance(answer, dict) or answer.keys() != ANSWER_SCHEMA["properties"].keys():
-            raise ValueError(f"{self.name} returned an invalid answer: {answer!r}")
+            raise chat.InvalidAnswer(f"{self.name} returned an invalid answer: {answer!r}")
         if not isinstance(answer["action"], str) or answer["action"] not in ACTION_NAMES:
-            raise ValueError(f"{self.name} returned an unknown action: {answer['action']!r}")
+            raise chat.InvalidAnswer(
+                f"{self.name} returned an unknown action: {answer['action']!r}")
         if not isinstance(answer["reasoning"], str) or not answer["reasoning"].strip():
-            raise ValueError(f"{self.name} returned no reasoning: {answer['reasoning']!r}")
+            raise chat.InvalidAnswer(
+                f"{self.name} returned no reasoning: {answer['reasoning']!r}")
         if not isinstance(answer["note"], str):
-            raise ValueError(f"{self.name} returned an invalid note: {answer['note']!r}")
+            raise chat.InvalidAnswer(
+                f"{self.name} returned an invalid note: {answer['note']!r}")
         return Reply(ACTIONS[answer["action"]], answer["reasoning"].strip(),
                      prompts.one_line(answer["note"]))
 
 
 def _content(context: Context, frame: Frame) -> list[dict]:
     """Build the user message: task, its guidance, progress and notes, previous task, game
-    instructions and actions, earlier turns, current frame."""
+    instructions and actions, earlier turns, current frame, and why the last answer this turn
+    was rejected."""
     text = [f"# Task\n{context.task}"]
     if context.guidance:
         text.append(f"# Guidance\n{context.guidance}")
@@ -121,4 +125,8 @@ def _content(context: Context, frame: Frame) -> list[dict]:
     you = [] if state.species is None else [f"You play as {state.species}."]
     current.append({"type": "text", "text": "# Game state\n" + "\n".join(
         [*you, prompts.describe(state), *prompts.nearby(state)])})
+    if context.rejected:
+        current.append({"type": "text", "text": (
+            f"Your last answer was rejected. {context.rejected}\n"
+            "Answer again with only the JSON object.")})
     return content + current
