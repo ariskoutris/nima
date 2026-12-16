@@ -6,9 +6,15 @@ from typing import Protocol
 from nima import chat
 from nima.chat import ChatSettings, InvalidAnswer
 
-# Like the review and orchestrator. A whole rewrite can approach this limit:
-# the live run's 144 learned lines took 25.7k characters, about 6,400 tokens.
-RECONCILE_MAX_TOKENS = 8192
+# A whole rewrite grows with memory: task list runs reached 27k characters, about 7,000
+# tokens, by attempt 36, and another model's rewrites passed 8,192 tokens at 32k.
+RECONCILE_MAX_TOKENS = 16384
+# Across 393 reconciles of past runs, a valid rewrite kept at least 67% of the memory. On
+# 2026-12-16 a model twice answered a few characters for memories of 8k and 15k characters
+# with no error.
+MIN_KEPT_SHARE = 0.5
+# A short memory, or one mostly unreconciled near-duplicates, may rightly shrink further.
+GUARDED_LENGTH = 2000
 
 RECONCILE_PROMPT = """\
 You maintain the memory of an agent that plays a video game: what it has learned in play. You
@@ -52,7 +58,8 @@ class Reconciler(Protocol):
     last_response: dict | None
 
     def reconcile(self, input: ReconcileInput) -> str:
-        """Return the whole memory or raise if the request or answer fails."""
+        """Return the whole memory or raise if the request or answer fails, including a
+        rewrite shorter than MIN_KEPT_SHARE of a memory of GUARDED_LENGTH characters or more."""
         ...
 
 
@@ -87,4 +94,7 @@ class ChatReconciler:
         memory = answer["memory"]
         if not isinstance(memory, str) or not memory.strip():
             raise InvalidAnswer("memory must be a non-empty string")
+        kept, before = len(memory.strip()), len(input.memory.strip())
+        if before >= GUARDED_LENGTH and kept < MIN_KEPT_SHARE * before:
+            raise InvalidAnswer(f"the rewrite kept {kept} of {before} characters of the memory")
         return memory.strip()

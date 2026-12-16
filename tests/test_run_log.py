@@ -217,16 +217,18 @@ def test_review_rows_log_every_tool_call_with_why_a_rejected_one_failed(tmp_path
     assert failed["tool_calls"] is None
 
 
-def test_reconcile_rows_carry_the_memory_after_it_and_its_tokens(tmp_path):
+def test_reconcile_rows_carry_the_memory_after_it_its_tokens_and_who_served_it(tmp_path):
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
-    log.record_reconcile(Reconciled(("The door is north.",), 3, None), "## Doors", USAGE)
+    served = {**USAGE, "provider": "Novita", "choices": [{"finish_reason": "stop"}]}
+    log.record_reconcile(Reconciled(("The door is north.",), 3, None), "## Doors", served)
     log.record_reconcile(Reconciled(("Locked.",), 4, "TimeoutError: busy"),
                          "## Doors\n\n## Unreconciled lines\n- (attempt 4) Locked.", None)
     reconciled, failed = turns(tmp_path)
     assert {"event": "reconcile", "attempt": 3, "learned": ["The door is north."], "error": None,
-            "tokens": TOKENS, "memory": "## Doors"}.items() <= reconciled.items()
-    assert {"attempt": 4, "error": "TimeoutError: busy", "tokens": None}.items() <= (
-        failed.items())
+            "tokens": TOKENS, "provider": "Novita", "finish_reason": "stop",
+            "memory": "## Doors"}.items() <= reconciled.items()
+    assert {"attempt": 4, "error": "TimeoutError: busy", "tokens": None, "provider": None,
+            "finish_reason": None}.items() <= failed.items()
     assert failed["memory"].endswith("- (attempt 4) Locked.")
 
 

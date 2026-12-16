@@ -28,7 +28,7 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     assert reconciler.reconcile(INPUT) == "## Keys"
     assert reconciler.last_response == response
     [payload] = requests
-    assert payload["max_tokens"] == 8192
+    assert payload["max_tokens"] == 16384
     assert "tools" not in payload
     assert payload["messages"] == [
         {"role": "system", "content": RECONCILE_PROMPT},
@@ -74,6 +74,29 @@ def test_an_invalid_answer_raises_after_one_request(monkeypatch: pytest.MonkeyPa
         reconciler.reconcile(INPUT)
     assert len(calls) == 1
     assert reconciler.last_response == response
+
+
+def answer(memory: str) -> dict:
+    return {"choices": [{"message": {"content": json.dumps({"memory": memory})}}]}
+
+
+def test_a_rewrite_that_drops_most_of_a_long_memory_raises(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    memory = "## Gate\n" + "- Locked until the key is found (attempt 3).\n" * 60
+    reconciler = ChatReconciler(SETTINGS)
+    monkeypatch.setattr(chat, "post", lambda *args: answer("## Gate"))
+    with pytest.raises(chat.InvalidAnswer, match=f"kept 7 of {len(memory.strip())} characters"):
+        reconciler.reconcile(ReconcileInput("", memory, ("Open",), 8))
+    most = memory.strip()[:len(memory.strip()) * 3 // 5]
+    monkeypatch.setattr(chat, "post", lambda *args: answer(most))
+    assert reconciler.reconcile(ReconcileInput("", memory, ("Open",), 8)) == most.strip()
+
+
+def test_a_short_memory_may_shrink_further(monkeypatch: pytest.MonkeyPatch) -> None:
+    memory = "## Unreconciled lines\n- (attempt 3) Locked.\n- (attempt 4) Locked."
+    monkeypatch.setattr(chat, "post", lambda *args: answer("## Gate\n- Locked."))
+    assert ChatReconciler(SETTINGS).reconcile(ReconcileInput("", memory, ("Open",), 8)) == (
+        "## Gate\n- Locked.")
 
 
 def test_endpoint_errors_raise_and_keep_the_response(monkeypatch: pytest.MonkeyPatch) -> None:
