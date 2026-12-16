@@ -72,11 +72,12 @@ One term per concept in code, prompts, log fields, flags and docs:
   next (a listed task, a new task with its text, or the end) and guidance (`Orchestrator`,
   `ChatOrchestrator`). Its prompt asks it to choose from what the game has shown (requests,
   dialogue, clues and the progress), including what they imply without asking for it, to keep
-  choosing a task while its attempts make progress, and never to choose a task whose progress
-  shows it done. Its answer format names every task by its label ("task 3"). Code rejects a
-  label that names no listed task, a new task without text, and text for a new task with any
-  other choice. A rejected choice, or an answer cut off or out of format, is asked again once
-  with why, and a passing endpoint error once more, then ends the run as an error.
+  choosing a task while its attempts make progress, to change the approach when recent
+  attempts repeat a failure, and never to choose a task whose progress shows it done. Its
+  answer format names every task by its label ("task 3"). Code rejects a label that names no
+  listed task, a new task without text, and text for a new task with any other choice. A
+  rejected choice, or an answer cut off or out of format, is asked again once with why, and a
+  passing endpoint error once more, then ends the run as an error.
 - guidance: at most `GUIDANCE_LENGTH` characters the orchestrator writes for the task it chooses,
   drawn from memory and the attempts (where things are, what failed and why, what worked), citing
   the attempts behind each claim. It is the actor's only source from memory. The actor sees it

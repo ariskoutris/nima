@@ -35,11 +35,15 @@ Choose from what the game has shown through requests, dialogue, clues and the pr
 Consider what they imply even when the game hasn't asked for it.
 
 Then answer with a JSON object of these fields:
-- reasoning: Say what the progress and recent attempts show, then explain your choice.
+- reasoning: Say what the progress and recent attempts show, including whether they made new
+  progress, then explain your choice.
 - next: Choose "task N" to play a listed task. Keep choosing the same task while its attempts
-  make progress. Don't choose a task whose progress shows it is done. Choose "{NEW_LABEL}"
-  to add and play the task in new. Choose "{END_LABEL}" when no task is left to do and
-  nothing the game shows is worth adding.
+  make progress. When recent attempts repeat a failure or search places already searched,
+  change the approach: choose or add a task that tries something different, or keep the task
+  and say in the guidance what to stop repeating and what to try instead. Don't choose a
+  task whose progress shows it is done. Choose "{NEW_LABEL}" to add and play the task in
+  new. Choose "{END_LABEL}" when no task is left to do and nothing the game shows is worth
+  adding.
 - new: When next is "{NEW_LABEL}", give one direct command for what should be done next
   that no listed task covers. Otherwise write "".
 - guidance: Give the actor what it needs from past play for the next task, in at most
