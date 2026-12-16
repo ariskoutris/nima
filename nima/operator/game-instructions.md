@@ -17,6 +17,13 @@
   meets the floor. The leader and its teammates always stand on floor, so the ground under
   them shows what floor looks like here: ground that looks different, even flat and open, is
   wall.
+- A dungeon's floors are generated anew each time you enter it: the layout of rooms,
+  corridors, stairs and items holds only until you leave the floor.
+- In a dungeon, if the leader or its partner faints, the outing ends and the team is sent
+  back to base. HP recovers gradually as you walk. A healing item such as an Oran Berry
+  restores it at once: open the menu with B, choose Items, then the item and Eat. Healing
+  items are scarce, so weigh walking away to recover against eating one when a fight could
+  make someone faint.
 - In a dungeon, stepping toward a teammate swaps places with it. Stepping toward an enemy
   doesn't move you or spend a turn: it only turns you to face the enemy. A attacks the Pokémon
   you face, and the enemy can attack back on its turn.
