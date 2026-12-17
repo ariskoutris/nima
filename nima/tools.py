@@ -16,9 +16,8 @@ if TYPE_CHECKING:
 # MAX_TOOL_ROUNDS + 1 responses.
 MAX_TOOL_ROUNDS = 3
 # Rejected tool calls a request may follow with another call; after more, the model is told to
-# answer without tools. glm-5.3-flash sometimes sent the screenshots tool's turn numbers as one
-# string, such as "2, 12, 16", against the schema (seen in 2 reviews on 2026-12-09); the error
-# lets it call again.
+# answer without tools. A model may send the screenshots tool's turn numbers as one string,
+# such as "2, 12, 16", against the schema; the error lets it call again.
 MAX_REJECTED_CALLS = 1
 
 
@@ -65,8 +64,8 @@ def ask(settings: ChatSettings, key: str | None, system: str, content: list[dict
         schema: dict, tools: Sequence[Tool], responses: list[dict]) -> ToolAnswer:
     """Send a request in which the model may call ``tools`` before it answers in ``schema``.
 
-    ``system`` or ``content`` must say how to answer: without that, glm-5.3-flash kept calling
-    tools until it had to answer (measured on 2026-12-04, 2 of 2 requests on Crusoe).
+    ``system`` or ``content`` must say how to answer: without that, a model may keep calling
+    tools until it must answer.
 
     Each raw response is appended to ``responses`` as it arrives, so the rounds before a
     failure are kept. After MAX_TOOL_ROUNDS responses with tool calls, the model must answer.

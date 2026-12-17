@@ -45,11 +45,11 @@ class Variant:
 
 
 VARIED_ROLES = ("actor", "review", "orchestrator")
-# Model variants keep the rest of each role's table. Providers chosen on 2026-12-15 among OpenRouter
-# endpoints that take images, tools and structured outputs, preferring the model's maker;
-# "openai" names OpenAI's standard tier, not its flex or priority tier. Measured that day:
-# Parasail's MiniMax endpoint filled max_tokens with whitespace, and DeepSeek's own endpoint is
-# excluded by the account's privacy setting against providers that train on paid requests.
+# Model variants keep the rest of each role's table. Providers are OpenRouter endpoints that
+# take images, tools and structured outputs, preferring the model's maker; "openai" names
+# OpenAI's standard tier, not its flex or priority tier. Parasail's MiniMax endpoint filled
+# max_tokens with whitespace, and DeepSeek's own endpoint is excluded by the account's privacy
+# setting against providers that train on paid requests.
 VARIANTS = {
     "baseline": Variant(None),
     "game-instructions": Variant(GAME_INSTRUCTIONS),

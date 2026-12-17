@@ -314,8 +314,7 @@ class GameplaySession:
         mode = self._ram.mode()
         if mode == "dungeon":
             # Other dungeon windows, such as the battle message log, take no input and close
-            # on their own: in Normal Maze the log closed while the model decided before all
-            # 13 presses held back in 2 runs on 2026-12-09.
+            # on their own, often while the model decides.
             return mode, self._ram.dungeon_window() if self._ram.menu_open() else 0
         return mode, self._ram.textbox_type()
 

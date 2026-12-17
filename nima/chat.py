@@ -97,8 +97,7 @@ PASSING_STATUSES = frozenset({404, 408, 429})
 
 def worth_retrying(exc: Exception) -> bool:
     """Whether asking once more may succeed: an invalid or missing answer, or a connection
-    failure, timeout or passing status such as a provider's 404 (measured on 2026-12-16, 1 in
-    about 200 reviews)."""
+    failure, timeout or passing status such as a provider's 404."""
     if isinstance(exc, HTTPError):
         return exc.code in PASSING_STATUSES or exc.code >= 500
     return isinstance(exc, (InvalidAnswer, NoChoices, URLError, TimeoutError, ConnectionError,

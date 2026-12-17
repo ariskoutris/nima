@@ -33,7 +33,7 @@ REVIEW_SCHEMA = {
     "additionalProperties": False,
 }
 # The game state's names keep the review from inventing characters it misreads on screen.
-# Keeping earlier progress stopped searches the actor had forgotten (2026-12-08). The first
+# Earlier progress keeps the actor from repeating searches it has forgotten. The first
 # sentence of progress is what the orchestrator sees of each recent attempt.
 REVIEW_PROMPT = """\
 You review a player's turns on a task in a video game. You get the task; the previous task with \

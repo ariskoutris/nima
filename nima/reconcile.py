@@ -6,12 +6,10 @@ from typing import Protocol
 from nima import chat
 from nima.chat import ChatSettings, InvalidAnswer
 
-# A whole rewrite grows with memory: task list runs reached 27k characters, about 7,000
-# tokens, by attempt 36, and another model's rewrites passed 8,192 tokens at 32k.
+# A whole rewrite grows with memory and passed 8,192 tokens on long memories.
 RECONCILE_MAX_TOKENS = 16384
-# Across 393 reconciles of past runs, a valid rewrite kept at least 67% of the memory. On
-# 2026-12-16 a model twice answered a few characters for memories of 8k and 15k characters
-# with no error.
+# A valid rewrite keeps most of the memory; a model sometimes answers a few characters
+# without an error.
 MIN_KEPT_SHARE = 0.5
 # A short memory may rightly shrink further. Unreconciled lines don't count toward either
 # length: merging their near-duplicates may rightly leave little of them.

@@ -368,6 +368,5 @@ def test_the_review_reads_a_turn_with_its_note(monkeypatch):
 
 
 def test_the_prompt_says_how_to_answer_before_the_fields():
-    # Without it glm-5.3-flash called tools until it had to answer, and that answer was
-    # sometimes not JSON.
+    # Without it a model may call tools until it must answer, and that answer may not be JSON.
     assert "Then answer with a JSON object of these fields:" in REVIEW_PROMPT
