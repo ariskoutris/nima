@@ -96,6 +96,18 @@ def test_a_rewrite_that_drops_most_of_a_long_memory_raises(
     assert reconciler.reconcile(ReconcileInput("", memory, ("Open",), 8)) == most.strip()
 
 
+def test_unreconciled_lines_may_shrink_to_little(monkeypatch: pytest.MonkeyPatch) -> None:
+    subjects = "## Gate\n" + "- Locked until the key is found (attempt 3).\n" * 50
+    repeats = "## Unreconciled lines\n" + "- (attempt 5) The key is in the shed.\n" * 80
+    merged = subjects + "## Key\n- The key is in the shed (attempt 5)."
+    monkeypatch.setattr(chat, "post", lambda *args: answer(merged))
+    reconciler = ChatReconciler(SETTINGS)
+    assert reconciler.reconcile(ReconcileInput("", subjects + repeats, ("Open",), 8)) == merged
+    monkeypatch.setattr(chat, "post", lambda *args: answer("## Key\n- In the shed."))
+    with pytest.raises(chat.InvalidAnswer, match=f"of {len(subjects.strip())} characters"):
+        reconciler.reconcile(ReconcileInput("", subjects + repeats, ("Open",), 8))
+
+
 def test_a_short_memory_may_shrink_further(monkeypatch: pytest.MonkeyPatch) -> None:
     memory = "## Unreconciled lines\n- (attempt 3) Locked.\n- (attempt 4) Locked."
     monkeypatch.setattr(chat, "post", lambda *args: answer("## Gate\n- Locked."))

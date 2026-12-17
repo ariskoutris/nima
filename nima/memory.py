@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, cast
 
 from nima import chat
-from nima.reconcile import ReconcileInput, Reconciler
+from nima.reconcile import UNRECONCILED_HEADING, ReconcileInput, Reconciler
 
 if TYPE_CHECKING:
     from nima.actions import Action, GameAction
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 
 RECENT_TURNS = 5  # not yet tuned
 MEMORY_FILE = "memory.md"  # in its run directory
-UNRECONCILED_HEADING = "## Unreconciled lines"
 MEMORY_HEADING = """\
 # Memory
 Learned in play, with attempts cited. It can be wrong. Trust the screen when it disagrees."""
