@@ -52,6 +52,7 @@ class ReconcileInput:
     memory: str
     learned: tuple[str, ...]
     attempt: int | None
+    rejected: str = ""  # why the model's last answer to this input was rejected; "" for none
 
 
 class Reconciler(Protocol):
@@ -69,6 +70,8 @@ def _render(input: ReconcileInput) -> str:
     parts = [input.game_instructions.strip(),
              f"# Memory\n{input.memory.strip() or '(empty)'}",
              f"# Learned{attempt}\n{lines}"]
+    if input.rejected:
+        parts.append(f"Your last answer was rejected. {input.rejected}\nAnswer again.")
     return "\n\n".join(part for part in parts if part)
 
 

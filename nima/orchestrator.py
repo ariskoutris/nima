@@ -15,7 +15,6 @@ GUIDANCE_LENGTH = 1200
 RECENT_ATTEMPTS = 5
 ORCHESTRATOR_MAX_TOKENS = 8192
 MAX_REJECTED_CHOICES = 1
-REJECTION_SHOWN = 300
 NEW_LABEL, END_LABEL = "new task", "end"
 # Abbreviations a sentence doesn't end at; the game's place names include Mt. Thunder.
 ABBREVIATIONS = frozenset({"mt.", "mr.", "mrs.", "ms.", "dr.", "st.", "e.g.", "i.e.", "vs."})
@@ -187,7 +186,7 @@ def orchestrate(orchestrator: Orchestrator, input: OrchestratorInput,
             if chat.worth_retrying(exc) and rejections < MAX_REJECTED_CHOICES:
                 record(input, result)
                 if isinstance(exc, chat.InvalidAnswer):
-                    input = replace(input, rejected=str(exc)[:REJECTION_SHOWN])
+                    input = replace(input, rejected=str(exc)[:chat.REJECTION_SHOWN])
                 rejections += 1
                 continue
         record(input, result)

@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import os
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, cast
 
+from nima import chat
 from nima.reconcile import ReconcileInput, Reconciler
 
 if TYPE_CHECKING:
@@ -230,11 +231,12 @@ class ShortTermMemory:
 @dataclass(frozen=True)
 class Reconciled:
     """One review's learned lines and attempt, with the error when reconcile failed and the
-    lines were appended unreconciled."""
+    lines were appended unreconciled, and the first failure when reconcile was asked again."""
 
     learned: tuple[str, ...]
     attempt: int | None
     error: str | None
+    retried: str | None = None
 
 
 class Memory:
@@ -246,6 +248,7 @@ class Memory:
         self._path = path
         self._reconciler = reconciler
         self._game_instructions = game_instructions
+        self._last_responses: tuple[dict | None, ...] = ()
         self._write(text)
 
     @property
@@ -253,9 +256,10 @@ class Memory:
         return self._text
 
     @property
-    def last_response(self) -> dict | None:
-        """The raw response to the latest reconcile request, for the run log."""
-        return self._reconciler.last_response
+    def last_responses(self) -> tuple[dict | None, ...]:
+        """The raw response to each reconcile request of the latest ``learn``, for the run
+        log; None for a request that got none."""
+        return self._last_responses
 
     def read(self) -> str:
         """Return the text under its heading for the review and orchestrator, or "" when
@@ -263,19 +267,40 @@ class Memory:
         return f"{MEMORY_HEADING}\n\n{self.text}" if self.text.strip() else ""
 
     def learn(self, learned: tuple[str, ...], attempt: int | None) -> Reconciled | None:
-        """Reconcile nonblank lines, keeping them with their source if the request fails."""
+        """Reconcile nonblank lines, keeping them with their source if the request fails.
+        After an invalid answer or an endpoint error, ask once more, saying why an answer was
+        rejected."""
         lines = tuple(line.strip() for line in learned if line.strip())
         if not lines:
             return None
         input = ReconcileInput(self._game_instructions, self.text, lines, attempt)
-        error = None
+        self._last_responses = ()
+        retried = None
         try:
-            text = self._reconciler.reconcile(input)
+            text = self._ask(input)
         except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"
-            text = self._append(lines, attempt)
+            if not chat.worth_retrying(exc):
+                return self._keep_unreconciled(lines, attempt, _failure(exc), None)
+            retried = _failure(exc)
+            if isinstance(exc, chat.InvalidAnswer):
+                input = replace(input, rejected=str(exc)[:chat.REJECTION_SHOWN])
+            try:
+                text = self._ask(input)
+            except Exception as again:
+                return self._keep_unreconciled(lines, attempt, _failure(again), retried)
         self._write(text)
-        return Reconciled(lines, attempt, error)
+        return Reconciled(lines, attempt, None, retried)
+
+    def _ask(self, input: ReconcileInput) -> str:
+        try:
+            return self._reconciler.reconcile(input)
+        finally:
+            self._last_responses += (self._reconciler.last_response,)
+
+    def _keep_unreconciled(self, lines: tuple[str, ...], attempt: int | None, error: str,
+                           retried: str | None) -> Reconciled:
+        self._write(self._append(lines, attempt))
+        return Reconciled(lines, attempt, error, retried)
 
     def _append(self, lines: tuple[str, ...], attempt: int | None) -> str:
         source = "" if attempt is None else f"(attempt {attempt}) "
@@ -299,3 +324,7 @@ class Memory:
             temporary.close()
             os.replace(temporary.name, self._path)
         self._text = text
+
+
+def _failure(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"

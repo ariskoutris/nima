@@ -20,7 +20,7 @@ class ScriptedReconciler:
         self.calls.append(input)
         if len(self.calls) == 2:
             self.last_response = None
-            raise TimeoutError("busy")
+            raise ValueError("bad answer")
         self.last_response = {"usage": {"prompt_tokens": 12, "completion_tokens": 4}}
         return "## Café"
 
@@ -58,12 +58,13 @@ def test_replay_reconciles_each_review_in_order_and_saves_every_rewrite(
         assert row.pop("ms") >= 0
     tokens = {"prompt": 12, "output": 4, "reasoning": None, "cost": None}
     assert log == [
-        {"index": 1, "attempt": 8, "learned": ["Open"], "error": None,
-         "tokens": tokens, "chars": 7},
+        {"index": 1, "attempt": 8, "learned": ["Open"], "error": None, "retried": None,
+         "tokens": [tokens], "chars": 7},
         {"index": 2, "attempt": 2, "learned": ["Closed", "At night"],
-         "error": "TimeoutError: busy", "tokens": None, "chars": len(fallback)},
-        {"index": 3, "attempt": 3, "learned": ["Morning"], "error": None,
-         "tokens": tokens, "chars": 7},
+         "error": "ValueError: bad answer", "retried": None, "tokens": [None],
+         "chars": len(fallback)},
+        {"index": 3, "attempt": 3, "learned": ["Morning"], "error": None, "retried": None,
+         "tokens": [tokens], "chars": 7},
     ]
     assert len(capsys.readouterr().out.splitlines()) == 3
 

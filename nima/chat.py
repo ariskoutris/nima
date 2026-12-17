@@ -90,6 +90,7 @@ class NoChoices(ValueError):
     """A response without an answer, as when the endpoint reports a provider error in it."""
 
 
+REJECTION_SHOWN = 300  # characters of why an answer was rejected, as the model is told
 # Statuses a second ask can get past; a bad request, key or balance fails the same way again.
 PASSING_STATUSES = frozenset({404, 408, 429})
 

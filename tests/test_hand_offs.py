@@ -235,11 +235,12 @@ def test_a_review_that_learned_nothing_reconciles_nothing(tmp_path):
 def test_a_failed_reconcile_keeps_its_lines_for_the_next_review_and_play_goes_on(tmp_path):
     reviewer = ScriptedReviewer([STAIRS])
     result, _ = play(tmp_path, ScriptedModel(["A"]), reviewer, max_attempts=2,
-                     reconciler=ScriptedReconciler(TimeoutError("busy")))
+                     reconciler=ScriptedReconciler(TimeoutError("busy"), TimeoutError("busy")))
     assert result.status == "capped"
     assert f"## Unreconciled lines\n- (attempt 1) {STAIRS}" in reviewer.reviews[1].memory
     first, second = (row for row in logged(tmp_path) if row["event"] == "reconcile")
     assert (first["error"], second["error"]) == ("TimeoutError: busy", None)
+    assert (first["retried"], second["retried"]) == ("TimeoutError: busy", None)
 
 
 class SlowModel(ScriptedModel):

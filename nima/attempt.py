@@ -148,7 +148,7 @@ def review_turns(actor: Actor, reviewer: Reviewer, memory: Memory, log: RunLog,
     if isinstance(result, Review):
         actor.accept_review(input, Progress(input.task, result.progress))
         if (reconciled := memory.learn(result.learned, attempt)) is not None:
-            log.record_reconcile(reconciled, memory.text, memory.last_response)
+            log.record_reconcile(reconciled, memory.text, memory.last_responses)
     return result
 
 

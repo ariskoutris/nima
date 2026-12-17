@@ -16,9 +16,6 @@ if TYPE_CHECKING:
     from nima.session import Observation, Transition
 
 
-REJECTION_SHOWN = 300  # characters of why an answer was rejected, as the model is told
-
-
 class Session(Protocol):
     """The game as the actor sees it: GameplaySession, or RealtimeSession around one."""
 
@@ -107,7 +104,7 @@ class Actor:
             observation = session.observe()
             context = self._short_term.context(self._game_instructions, observation.game_state)
             if isinstance(exc, chat.InvalidAnswer):
-                context = replace(context, rejected=str(exc)[:REJECTION_SHOWN])
+                context = replace(context, rejected=str(exc)[:chat.REJECTION_SHOWN])
             try:
                 reply = self._model.call(context, observation.frame)
             except Exception as again:

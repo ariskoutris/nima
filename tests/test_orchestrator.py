@@ -13,7 +13,6 @@ from nima.orchestrator import (
     GUIDANCE_LENGTH,
     ORCHESTRATOR_MAX_TOKENS,
     RECENT_ATTEMPTS,
-    REJECTION_SHOWN,
     ChatOrchestrator,
     Choice,
     NewTask,
@@ -244,11 +243,11 @@ def test_retry_shows_the_reason_and_records_both_calls(monkeypatch: pytest.Monke
 
 
 def test_two_invalid_answers_end_in_error() -> None:
-    reason = "x" * (REJECTION_SHOWN + 1)
+    reason = "x" * (chat.REJECTION_SHOWN + 1)
     scripted = ScriptedOrchestrator(error=chat.InvalidAnswer(reason))
     results = []
     result = orchestrate(scripted, INPUT, lambda i, r: results.append(r))
-    assert scripted.inputs == [INPUT, replace(INPUT, rejected=reason[:REJECTION_SHOWN])]
+    assert scripted.inputs == [INPUT, replace(INPUT, rejected=reason[:chat.REJECTION_SHOWN])]
     assert result == OrchestratorError(f"InvalidAnswer: {reason}")
     assert results == [result, result]
 

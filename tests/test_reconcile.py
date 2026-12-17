@@ -47,6 +47,10 @@ def test_the_reconciler_sends_what_it_knows_with_the_lines_learned_and_returns_t
     reconciler.reconcile(ReconcileInput("", "", ("Open",), None))
     assert requests[1]["messages"][1]["content"][0]["text"] == (
         "# Memory\n(empty)\n\n# Learned\n- Open")
+    reconciler.reconcile(ReconcileInput("", "", ("Open",), None, rejected="cut off"))
+    assert requests[2]["messages"][1]["content"][0]["text"] == (
+        "# Memory\n(empty)\n\n# Learned\n- Open\n\n"
+        "Your last answer was rejected. cut off\nAnswer again.")
 
 
 @pytest.mark.parametrize(("choice", "message"), [

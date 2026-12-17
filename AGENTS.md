@@ -121,8 +121,9 @@ One term per concept in code, prompts, log fields, flags and docs:
   them. The review says whether the player kept to "What you may do".
 - reconcile: the model request after each review that learned something: it reads the game
   instructions, memory and the learned lines, never the turns, and returns the whole memory
-  rewritten (`Reconciler`, `ChatReconciler`). When it fails, the lines are appended under
-  `## Unreconciled lines`, which the next reconcile folds in.
+  rewritten (`Reconciler`, `ChatReconciler`). An invalid answer or passing endpoint error is
+  asked again once, saying why an answer was rejected. When that fails too, the lines are
+  appended under `## Unreconciled lines`, which the next reconcile folds in.
 - actor: the part of the agent that plays the current task, one action per turn (`Actor`). It
   reads the game instructions; what was learned in play reaches it only through guidance. When
   the task needs something the game instructions don't let it get, it stops as stuck and says

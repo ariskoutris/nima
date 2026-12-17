@@ -10,6 +10,7 @@ from fakes import FRAME, ScriptedReconciler, ScriptedReviewer
 
 from nima import GAME_INSTRUCTIONS
 from nima.actions import Action, Press, Stop
+from nima.chat import InvalidAnswer
 from nima.memory import (
     RECENT_TURNS,
     Memory,
@@ -293,17 +294,39 @@ def test_nothing_learned_makes_no_request_and_an_empty_memory_reads_as_nothing(
 
 def test_failed_rewrites_reach_the_next_request(tmp_path: Path) -> None:
     path = tmp_path / "memory.md"
-    reconciler = ScriptedReconciler(ValueError("bad answer"), TimeoutError("busy"), "## Keys")
+    reconciler = ScriptedReconciler(ValueError("bad answer"), TimeoutError("busy"),
+                                    TimeoutError("still busy"), "## Keys")
     memory = Memory(path, reconciler, text="## Doors")
     assert memory.learn(("Locked", "Key"), 4) == Reconciled(
         ("Locked", "Key"), 4, "ValueError: bad answer")
     first = "## Doors\n\n## Unreconciled lines\n- (attempt 4) Locked\n- (attempt 4) Key"
     assert memory.text == path.read_text() == first
-    assert memory.learn(("Open",), None) == Reconciled(("Open",), None, "TimeoutError: busy")
+    assert memory.learn(("Open",), None) == Reconciled(
+        ("Open",), None, "TimeoutError: still busy", "TimeoutError: busy")
     assert memory.text == path.read_text() == first + "\n- Open"
     assert memory.learn(("Closed",), 6) == Reconciled(("Closed",), 6, None)
-    assert reconciler.calls[2].memory == first + "\n- Open"
+    assert reconciler.calls[3].memory == first + "\n- Open"
     assert memory.text == path.read_text() == "## Keys"
+
+
+def test_an_invalid_rewrite_is_asked_again_with_why_and_only_once(tmp_path: Path) -> None:
+    reconciler = ScriptedReconciler(InvalidAnswer("the rewrite kept 6 of 8000 characters"),
+                                    "## Keys")
+    memory = Memory(tmp_path / "memory.md", reconciler, text="## Doors")
+    assert memory.learn(("Key",), 3) == Reconciled(
+        ("Key",), 3, None, "InvalidAnswer: the rewrite kept 6 of 8000 characters")
+    assert memory.text == "## Keys"
+    assert memory.last_responses == (None, None)  # one for each ask
+    first, second = reconciler.calls
+    assert first.rejected == ""
+    assert second == replace(first, rejected="the rewrite kept 6 of 8000 characters")
+    reconciler = ScriptedReconciler(InvalidAnswer("cut off"), InvalidAnswer("cut off"), "## Keys")
+    memory = Memory(tmp_path / "other.md", reconciler, text="## Doors")
+    assert memory.learn(("Key",), 4).error == "InvalidAnswer: cut off"
+    assert len(reconciler.calls) == 2
+    assert memory.text == "## Doors\n\n## Unreconciled lines\n- (attempt 4) Key"
+    assert memory.learn(("Lock",), 5).retried is None
+    assert len(memory.last_responses) == 1
 
 
 def test_failed_write_preserves_the_file_and_the_text(tmp_path: Path,

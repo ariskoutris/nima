@@ -48,8 +48,9 @@ def replay(run_dir: Path, output: Path, reconciler: Reconciler,
             if result is None:
                 continue
             index += 1
-            row = {"index": index, **asdict(result), "ms": ms,
-                   "tokens": chat.token_usage(reconciler.last_response), "chars": len(memory.text)}
+            tokens = [chat.token_usage(response) for response in memory.last_responses]
+            row = {"index": index, **asdict(result), "ms": ms, "tokens": tokens,
+                   "chars": len(memory.text)}
             (rewrites / f"{index:03}.md").write_text(memory.text, encoding="utf-8")
             print(json.dumps(row, ensure_ascii=False), file=log, flush=True)
             print(f"{index:03} attempt {attempt} | {ms} ms | {len(memory.text)} chars | "
