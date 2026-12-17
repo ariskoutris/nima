@@ -122,15 +122,21 @@ class ScriptedReviewer:
 
 class ScriptedReconciler:
     """Answer with ``answers`` in order, raising those that are exceptions; once they run out,
-    return the memory with each learned line appended. Record each input."""
+    return the memory with each learned line appended. Record each input. With a ``gate``,
+    each reconcile sets ``entered`` and then waits for the gate."""
 
-    def __init__(self, *answers: str | Exception) -> None:
+    def __init__(self, *answers: str | Exception, gate: threading.Event | None = None) -> None:
         self.answers = list(answers)
+        self.gate = gate
+        self.entered = threading.Event()
         self.calls: list[ReconcileInput] = []
         self.last_response: dict | None = None
 
     def reconcile(self, input: ReconcileInput) -> str:
         self.calls.append(input)
+        self.entered.set()
+        if self.gate is not None:
+            assert self.gate.wait(2), "test gate was never released"
         if not self.answers:
             lines = [f"- {line} (attempt {input.attempt})" for line in input.learned]
             return "\n".join([input.memory, *lines]).strip()

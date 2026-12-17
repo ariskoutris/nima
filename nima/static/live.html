@@ -5,145 +5,193 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>nima · Live</title>
   <style>
-
-    :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #101827; color: #f0eddb; --line: #485774; --muted: #b0bdd0; --accent: #f4ce79; }
-    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #667895 #172236; }
+    :root {
+      color-scheme: dark;
+      --night: #101827; --panel: #172236; --window: #1a2a4a; --frame: #c8d4ea; --line: #485774;
+      --text: #f0eddb; --muted: #b0bdd0; --gold: #f4ce79; --bad: #ffb9ad;
+      --actor: #a7dbab; --orchestrator: #f4ce79; --review: #9cc7f0; --reconcile: #c9a7f0; --operator: #f0b48a;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font: 15px/1.6 var(--sans); background: var(--night); color: var(--text);
+    }
+    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #667895 var(--panel); }
     [hidden] { display: none !important; }
     body { margin: 0; min-width: 320px; background-image: linear-gradient(#8eabc205 1px, transparent 1px), linear-gradient(90deg, #8eabc205 1px, transparent 1px); background-size: 24px 24px; }
-    button, textarea { font: inherit; }
+    button, textarea { font: inherit; color: inherit; }
     button, summary { cursor: pointer; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    .shell { max-width: 1680px; margin: auto; padding: 20px clamp(12px, 2.5vw, 40px) 12px; }
-    header, .status, .card-head, .screen-foot, .actions, .view-nav { display: flex; align-items: center; }
-    header { justify-content: space-between; gap: 18px; padding-bottom: 18px; }
-    .brand { min-width: 0; }
-    .eyebrow { color: var(--accent); font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { margin: 0 0 3px; font-size: 1rem; letter-spacing: -.03em; }
-    h2 { margin: 0; font-size: .8rem; font-weight: 700; }
-    .status { min-width: 0; gap: 9px; padding: 7px 10px; border: 1px solid var(--line); color: var(--muted); font-size: .75rem; text-transform: capitalize; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    h1, h2, h3, h4, p { margin: 0; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+
+    .shell { max-width: 1680px; margin: auto; padding: 16px clamp(12px, 2.5vw, 36px) 10px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 14px; }
+    h1 { font: 700 1.05rem/1.2 var(--mono); letter-spacing: -.02em; }
+    .subtitle { color: var(--muted); font-size: .8rem; }
+    .status { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--muted); font-size: .82rem; }
     #status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dot { width: 8px; height: 8px; flex: none; background: #a8b4c2; }
-    .status.running .dot, .status.thinking .dot, .status.choosing .dot, .status.reviewing .dot { background: #a7dbab; box-shadow: 0 0 9px #a7dbab44; }
-    .status.resetting .dot { background: var(--accent); }
-    .status.error .dot { background: #ffb9ad; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-    .thought, .game-column { min-width: 0; border: 3px double var(--line); background: #172236; box-shadow: 4px 4px 0 #080f1c; }
-    .thought { padding: 0 20px 20px; }
-    .view-nav { gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 0 -20px 18px; padding: 8px 10px; background: #1e2c44; }
-    .view-tab { min-height: 40px; border: 1px solid transparent; padding: 8px 12px; background: none; color: var(--muted); font-size: .8rem; }
-    .view-tab[aria-selected="true"] { border-color: var(--accent); background: #f4ce7912; color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
-    .view-tab span { margin-left: 6px; padding: 1px 5px; background: #101827; font-size: .72rem; }
-    .card-head { justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
-    .muted, .detail, .hint { color: var(--muted); font-size: .78rem; }
-    .mono { font-family: inherit; }
-    .turn-feed-head h2, .game .card-head h2 { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .1em; }
-    .detail { margin: 14px 0; overflow-wrap: anywhere; }
-    .reasoning, .reasoning-empty { margin: 0; font-size: 1.08rem; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .reasoning-empty { color: var(--muted); }
-    .turn-feed { min-height: 0; max-height: 65dvh; overflow-y: auto; padding: 0 8px 8px 0; scrollbar-gutter: stable; overflow-anchor: none; overscroll-behavior-y: contain; }
-    .turn-feed-head { margin-bottom: 14px; }
-    .turn-message { padding: 20px 0; border-bottom: 1px dashed var(--line); }
-    .turn-message h3 { margin: 0; color: var(--accent); font-size: .8rem; }
-    .turn-message .action-strip { margin: 14px 0; }
-    .feed-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding-top: 10px; }
-    .feed-foot .thinking-line { padding-top: 0; }
-    .action-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 18px; border: 3px double #8b9baf; padding: 12px 14px; background: #101a2a; }
-    .action-strip .eyebrow { color: var(--muted); }
-    .choice { font-size: 1.5rem; font-weight: 800; line-height: 1.2; color: #a7dbab; overflow-wrap: anywhere; }
-    .choice::before { content: '▶ '; font-size: .75em; }
-    .choice.manual-choice { color: var(--accent); }
-    .observation-details { margin-top: 20px; color: var(--muted); font-size: .78rem; }
-    summary { padding: 10px 0; min-height: 40px; }
-    .observation { display: block; width: min(100%, 240px); margin-top: 8px; border: 1px solid var(--line); image-rendering: pixelated; }
-    .thinking-line { display: flex; gap: 10px; align-items: center; color: var(--accent); font-size: .78rem; padding-top: 14px; }
-    .spinner { flex: none; width: 10px; height: 10px; background: var(--accent); animation: pulse 1.2s steps(2, end) infinite; }
+    .status.busy .dot, .status.running .dot { background: var(--actor); box-shadow: 0 0 9px #a7dbab55; }
+    .status.resetting .dot { background: var(--gold); }
+    .status.error .dot { background: var(--bad); }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: start; }
+    .panel { min-width: 0; border: 3px double var(--line); border-radius: 4px; background: var(--panel); box-shadow: 4px 4px 0 #080f1c; }
+
+    /* Game column: the screen, the controls the operator uses most, then the actor's state. */
+    .game-column { padding: 14px; }
+    .game-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 10px; }
+    .game-head h2, .actor-panel h2 { font-size: .9rem; font-weight: 650; }
+    .tick { color: var(--muted); font: .78rem var(--mono); }
+    .screen-wrap { position: relative; aspect-ratio: 3/2; display: grid; place-items: center; border: 3px solid #080f1c; outline: 1px solid #62708a; background: #080f1c; overflow: hidden; }
+    #screen { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+    .screen-empty { color: var(--muted); font-size: .85rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .controls .push { margin-left: auto; }
+    .button { min-height: 38px; border: 1px solid #8291a8; border-bottom: 3px solid #43516a; border-radius: 3px; padding: 6px 12px; background: #293a54; color: var(--text); font-size: .85rem; font-weight: 650; }
+    .button:hover { background: #354a68; border-color: var(--gold); }
+    .button:active { transform: translateY(1px); }
+    .button.primary { background: var(--gold); border-color: #ffe3a9; border-bottom-color: #a77b35; color: var(--night); }
+    .button.primary:hover { background: #ffe3a9; }
+    .button.small { min-height: 30px; padding: 3px 10px; font-size: .8rem; }
+    .button:disabled { opacity: .5; cursor: default; }
+    #run-button { min-width: 6.5em; }
+    .feedback { min-height: 1.4em; margin-top: 8px; color: var(--bad); font-size: .82rem; overflow-wrap: anywhere; }
+
+    .actor-panel { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .actor-task { margin-top: 4px; font-size: .95rem; overflow-wrap: anywhere; }
+    .actor-task.empty { color: var(--muted); }
+    .actor-details { margin-top: 8px; }
+    .actor-details details { border-top: 1px dashed var(--line); }
+    .actor-details summary { display: flex; gap: 8px; align-items: baseline; padding: 7px 0; font-size: .85rem; color: var(--muted); }
+    .actor-details summary::marker { content: ''; }
+    .actor-details summary::before { content: '▸'; color: var(--gold); }
+    .actor-details details[open] > summary::before { content: '▾'; }
+    .actor-details summary .count { font: .78rem var(--mono); }
+    .actor-details .body { padding: 0 0 10px 16px; max-height: 18em; overflow-y: auto; }
+    .prose { max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+    .notes { margin: 0; padding-left: 1.4em; }
+    .notes li { padding: 2px 0; overflow-wrap: anywhere; }
+    .manual { margin-top: 10px; border-top: 1px solid var(--line); }
+    .manual summary { padding: 8px 0; color: var(--muted); font-size: .85rem; }
+    .pad { display: flex; flex-wrap: wrap; gap: 7px; padding-bottom: 6px; }
+    .pad .button { min-width: 44px; font-family: var(--mono); }
+
+    /* Feed column */
+    .feed-column { display: flex; flex-direction: column; padding: 0 18px 14px; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 -18px 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: #1e2c44; }
+    .tab { min-height: 38px; border: 1px solid transparent; border-radius: 3px; padding: 6px 12px; background: none; color: var(--muted); font-size: .88rem; }
+    .tab[aria-selected="true"] { border-color: var(--gold); background: #f4ce7912; color: var(--gold); }
+    .tab .count { margin-left: 6px; padding: 0 6px; border-radius: 2px; background: var(--night); font: .75rem var(--mono); }
+    .feed { max-height: 70dvh; overflow-y: auto; padding: 6px 8px 8px 2px; scrollbar-gutter: stable; overflow-anchor: none; overscroll-behavior-y: contain; }
+    .empty-state { color: var(--muted); padding: 24px 0; max-width: 52ch; }
+    .feed-foot { display: flex; justify-content: flex-end; min-height: 44px; padding-top: 6px; }
+
+    .speaker { font-weight: 700; font-size: .85rem; }
+    .speaker.actor { color: var(--actor); }
+    .speaker.orchestrator { color: var(--orchestrator); }
+    .speaker.review { color: var(--review); }
+    .speaker.reconcile { color: var(--reconcile); }
+    .speaker.operator { color: var(--operator); }
+
+    /* Actor turns are compact rows; the roles that judge and plan speak in message windows. */
+    .turn { padding: 12px 0; border-bottom: 1px dashed #36445e; }
+    .turn-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 4px; }
+    .turn-number { color: var(--muted); font: .8rem var(--mono); }
+    .press { font: 700 .95rem var(--mono); color: var(--actor); }
+    .press.stop { color: var(--gold); }
+    .press.failed { color: var(--bad); }
+    .turn-head .time { margin-left: auto; color: var(--muted); font: .78rem var(--mono); }
+    .turn.operator { color: var(--muted); }
+    .turn.operator .press { color: var(--operator); }
+    .turn details, .window details { margin-top: 6px; font-size: .85rem; }
+    .turn summary, .window summary { color: var(--muted); padding: 4px 0; }
+    .note { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--gold); color: var(--text); }
+    .observation { display: block; width: min(100%, 240px); margin-top: 6px; border: 1px solid var(--line); image-rendering: pixelated; }
+    .error-text { color: var(--bad); overflow-wrap: anywhere; }
+
+    .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; color: var(--muted); font: .8rem var(--mono); }
+    .divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+    .divider::before { flex: 0 0 14px; }
+    .divider span { max-width: 80%; overflow-wrap: anywhere; }
+
+    .window { position: relative; margin: 22px 0 10px; padding: 16px 16px 12px; border: 4px double var(--frame); border-radius: 6px; background: var(--window); }
+    .window-head { position: absolute; top: -.85em; left: 12px; right: 12px; display: flex; gap: 10px; align-items: baseline; pointer-events: none; }
+    .window-head > * { background: var(--window); padding: 0 6px; }
+    .window-head .meta { color: var(--muted); font: .78rem var(--mono); }
+    .window-head .meta.end { margin-left: auto; }
+    .window .chosen { margin-bottom: 6px; font: 700 .95rem var(--mono); color: var(--gold); overflow-wrap: anywhere; }
+    .window ul { margin: 6px 0 0; padding-left: 1.3em; }
+    .window li { padding: 2px 0; overflow-wrap: anywhere; }
+    .window .actions-row { display: flex; justify-content: flex-end; margin-top: 8px; }
+    .diff { margin-top: 6px; padding: 6px 0; border: 1px solid var(--line); background: var(--night); font: .8rem/1.5 var(--mono); }
+    .diff-line { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .diff-line.add { background: #1d3a2c; color: var(--actor); }
+    .diff-line.del { background: #3a1f26; color: var(--bad); }
+    .diff-line.same { color: var(--muted); }
+    .diff-gap { padding: 0 10px; color: var(--muted); }
+
+    .working { display: flex; align-items: center; gap: 10px; padding: 14px 0 4px; font-size: .9rem; color: var(--muted); }
+    .spinner { flex: none; width: 10px; height: 10px; background: var(--gold); animation: pulse 1.2s steps(2, end) infinite; }
     @keyframes pulse { 50% { opacity: .3; } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-    .game-column { padding: 16px; }
-    .game .card-head { padding-bottom: 12px; }
-    .screen-wrap { position: relative; aspect-ratio: 3/2; display: grid; place-items: center; border: 3px solid #080f1c; outline: 1px solid #62708a; background: #080f1c; overflow: hidden; }
-    #screen { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; image-rendering: pixelated; }
-    .screen-empty { color: var(--muted); font-size: .85rem; }
-    .screen-activity { display: flex; align-items: center; gap: 10px; height: 32px; flex: none; padding: 9px 0 0; overflow: hidden; white-space: nowrap; font-size: .75rem; color: var(--accent); }
-    /* Status changes reserve their space so the game display does not resize. */
-    .screen-activity[hidden] { display: flex !important; visibility: hidden; }
-    .screen-activity strong { font-weight: 500; }
-    .screen-activity small { display: none; }
-    .screen-foot { justify-content: space-between; flex-wrap: nowrap; gap: 4px 12px; min-height: 30px; flex: none; padding: 10px 0 0; font-size: .7rem; color: var(--muted); }
-    #screen-state { min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .controls { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
-    label { display: block; margin: 0 0 7px; font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
-    textarea { display: block; width: 100%; height: 66px; min-height: 66px; max-height: 160px; resize: vertical; padding: 10px 12px; border: 1px solid #71829c; border-radius: 0; background: #101827; color: #f0eddb; font-size: .85rem; }
+
+    /* Tasks */
+    label { display: block; margin: 4px 0 6px; font-size: .85rem; font-weight: 650; color: var(--gold); }
+    textarea { display: block; width: 100%; height: 64px; min-height: 52px; max-height: 160px; resize: vertical; padding: 9px 11px; border: 1px solid #71829c; border-radius: 3px; background: var(--night); color: var(--text); }
     textarea::placeholder { color: #a6b3c5; }
-    .hint { margin: 6px 0 0; font-size: .72rem; }
-    .actions { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    .button { min-height: 40px; border: 1px solid #8291a8; border-bottom: 3px solid #43516a; border-radius: 2px; padding: 7px 11px; background: #293a54; color: #f0eddb; font-size: .78rem; font-weight: 700; }
-    .button:hover { background: #354a68; border-color: var(--accent); }
-    .button:active { transform: translateY(1px); }
-    .button.primary { background: var(--accent); border-color: #ffe3a9; border-bottom-color: #a77b35; color: #24232b; }
-    .button.primary:hover { background: #ffe3a9; }
-    .button:disabled { opacity: .5; cursor: default; }
-    #run-button { width: 7.5em; }
-    .actions .push { margin-left: auto; }
-    .manual { margin-top: 12px; border-top: 1px solid var(--line); }
-    .manual summary { color: var(--muted); font-size: .78rem; }
-    .pad { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
-    .pad .button { min-width: 42px; }
-    .feedback { min-height: 1.5em; margin-top: 10px; color: #ffb9ad; font-size: .78rem; overflow-wrap: anywhere; }
-    .learned-panel .card-head { margin-bottom: 16px; }
-    .learned-body h3 { margin: 24px 0 10px; color: var(--accent); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-    .learned-body ul { margin: 0; padding: 0; list-style: none; }
-    .learned-body li { padding: 14px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; line-height: 1.8; overflow-wrap: anywhere; }
-    .current-task { margin: 0; padding: 10px 12px; border: 1px solid #71829c; background: #101827; font-size: .85rem; overflow-wrap: anywhere; }
-    .current-task.empty { color: var(--muted); }
-    .guidance { margin: 8px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); color: var(--muted); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .task-list { margin: 0; padding: 0; list-style: none; }
-    .task-row { padding: 14px 0; border-bottom: 1px dashed var(--line); }
-    .task-row.playing { box-shadow: inset 3px 0 var(--accent); padding-left: 10px; }
+    .hint { color: var(--muted); font-size: .8rem; }
+    .add-task .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+    .task-list { margin: 14px 0 0; padding: 0; list-style: none; }
+    .task-row { padding: 12px 0; border-bottom: 1px dashed var(--line); }
+    .task-row.playing { box-shadow: inset 3px 0 var(--gold); padding-left: 12px; }
     .task-top { display: flex; align-items: baseline; gap: 10px; }
-    .task-id { color: var(--accent); flex: none; }
-    .task-text { flex: 1; min-width: 0; font-size: .92rem; overflow-wrap: anywhere; }
-    .badge { flex: none; padding: 1px 6px; border: 1px solid var(--line); font-size: .7rem; color: var(--muted); }
-    .task-meta { margin-top: 4px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+    .task-id { color: var(--gold); flex: none; font-family: var(--mono); }
+    .task-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .badge { flex: none; padding: 0 6px; border: 1px solid var(--gold); border-radius: 2px; color: var(--gold); font-size: .75rem; }
+    .task-meta { margin-top: 2px; color: var(--muted); font: .78rem var(--mono); }
+    .task-progress { margin-top: 6px; font-size: .9rem; }
+    .task-progress.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .link { border: 0; padding: 2px 0; background: none; color: var(--gold); font-size: .8rem; text-decoration: underline; }
     .task-buttons { display: flex; gap: 6px; margin-top: 8px; }
-    .task-buttons .button { min-height: 30px; padding: 3px 9px; font-size: .72rem; }
-    .task-edit textarea { height: 52px; min-height: 52px; margin-top: 8px; }
-    .add-task { margin-bottom: 18px; }
-    .add-task .actions { margin-top: 8px; }
-    .orchestrator-view { margin-top: 24px; }
-    .orchestrator-view h3, .pending h3 { margin: 0 0 8px; color: var(--accent); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-    .orchestrator-view p { margin: 0 0 8px; font-size: .85rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .pending { margin-top: 18px; color: var(--muted); font-size: .78rem; }
-    .footer { margin-top: 12px; color: var(--muted); font-size: .68rem; overflow-wrap: anywhere; }
-    /* The feed stays bounded on small screens; the surrounding controls use document scrolling. */
-    @media (min-width: 1000px) and (min-height: 800px) {
+    .task-edit textarea { margin-top: 8px; }
+    .pending { margin-top: 16px; color: var(--muted); font-size: .85rem; }
+    .pending h3 { font-size: .85rem; color: var(--gold); margin-bottom: 4px; }
+    .pending ul { margin: 0; padding-left: 1.2em; }
+
+    /* Memory */
+    .memory-body h3 { margin: 22px 0 6px; font-size: 1rem; color: var(--gold); }
+    .memory-body h4 { margin: 20px 0 6px; font-size: .92rem; color: var(--reconcile); }
+    .memory-body .section.unreconciled { margin-top: 18px; padding: 4px 12px 10px; border: 1px dashed var(--bad); border-radius: 4px; }
+    .memory-body .section.unreconciled h4 { color: var(--bad); }
+
+    .footer { margin-top: 10px; color: var(--muted); font: .72rem var(--mono); overflow-wrap: anywhere; }
+
+    /* Wide screens: both columns fill the window and scroll on their own. */
+    @media (min-width: 1000px) and (min-height: 640px) {
       .shell { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
       .layout { min-height: 0; align-items: stretch; }
-      .thought { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-      .live-feed { display: flex; flex-direction: column; min-height: 0; }
-      .turn-feed { flex: 1; max-height: none; }
-      .learned-panel, .tasks-view { min-height: 0; overflow-y: auto; padding: 4px 8px 8px 0; scrollbar-gutter: stable; overscroll-behavior-y: contain; }
       .game-column { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
-      .game { display: flex; flex-direction: column; flex: 1; min-height: 210px; }
-      .screen-wrap { flex: 1; min-height: 0; aspect-ratio: auto; }
-      #screen-state { min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .controls { flex: none; }
+      .screen-wrap { flex: 0 1 auto; min-height: 180px; aspect-ratio: 3/2; max-height: 62dvh; }
+      .feed-column { min-height: 0; }
+      .view { min-height: 0; flex: 1; }
+      #feed-view { display: flex; flex-direction: column; }
+      #feed-view[hidden] { display: none; }
+      .feed { flex: 1; max-height: none; }
+      #tasks-view, #memory-view { overflow-y: auto; padding-right: 8px; scrollbar-gutter: stable; overscroll-behavior-y: contain; }
     }
     @media (max-width: 999px) {
       .layout { grid-template-columns: 1fr; }
-      .screen-wrap { max-width: 600px; margin-inline: auto; }
+      .screen-wrap { max-width: 640px; margin-inline: auto; }
     }
     @media (max-width: 570px) {
       header { align-items: start; }
-      .status { max-width: 145px; font-size: .68rem; padding: 6px; }
-      .eyebrow { font-size: .62rem; }
-      h1 { font-size: .85rem; }
-      .thought { padding: 0 12px 14px; }
-      .view-nav { margin-inline: -12px; padding-inline: 6px; gap: 0; }
-      .view-tab { padding-inline: 9px; font-size: .75rem; }
-      .game-column { padding: 12px; }
-      .actions .push { margin-left: 0; }
-      .reasoning, .reasoning-empty { font-size: 1rem; }
+      .status { max-width: 170px; font-size: .75rem; padding: 5px 8px; }
+      .game-column { padding: 10px; }
+      .feed-column { padding: 0 12px 12px; }
+      .tabs { margin-inline: -12px; padding-inline: 6px; }
+      .controls .push { margin-left: 0; }
+      .window { padding: 14px 12px 10px; }
     }
   </style>
 </head>
@@ -151,103 +199,130 @@
 <body>
   <div class="shell">
     <header>
-      <div class="brand"><h1>nima</h1><div class="eyebrow">Pokémon Mystery Dungeon</div></div>
-      <div id="status" class="status" role="status"><span class="dot"></span><span id="status-text">Connecting</span></div>
+      <div><h1>nima</h1><p class="subtitle">Pokémon Mystery Dungeon: Red Rescue Team</p></div>
+      <div id="status" class="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status-text">Connecting</span></div>
     </header>
     <main class="layout">
-      <div class="thought">
-        <div class="view-nav" role="tablist" aria-label="Actor view">
-          <button id="live-tab" class="view-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" tabindex="0">Turns</button>
-          <button id="tasks-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tasks-view" tabindex="-1">Tasks <span id="tasks-count">0</span></button>
-          <button id="learned-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="learned-view" tabindex="-1">Learned <span id="learned-count">0</span></button>
+      <div class="panel game-column">
+        <section aria-label="Live game">
+          <div class="game-head"><h2>Live game</h2><span id="tick" class="tick">Tick —</span></div>
+          <div class="screen-wrap"><div id="screen-empty" class="screen-empty">Waiting for the emulator…</div><img id="screen" alt="Live game screen" hidden></div>
+        </section>
+        <div class="controls">
+          <button id="run-button" class="button primary" type="button">Resume</button>
+          <button class="button" type="button" data-command="turn" title="Play one turn, then pause">One turn</button>
+          <button class="button push" type="button" data-command="reset" title="Return to the current save state, start a fresh task list and pause">Reset</button>
+          <button id="load-state-button" class="button" type="button" title="Load a .state or .ss0 save state and start a fresh task list">Load state</button>
+          <input id="state-file" type="file" accept=".state,.ss0" hidden>
         </div>
-        <section id="live-view" class="live-feed" role="tabpanel" aria-labelledby="live-tab" tabindex="0">
-          <div class="card-head turn-feed-head"><h2>Turn feed</h2><span id="turn-count" class="muted">No turns yet</span></div>
-          <div id="turn-feed" class="turn-feed" role="region" aria-label="Recent turns, oldest first" tabindex="0">
-            <p id="feed-empty" class="reasoning-empty">Ready for the next move.<br>Start the actor to see its turns here.</p>
-            <div id="turn-messages" role="log" aria-label="Actor turns" aria-live="off"></div>
-          </div>
-          <div class="feed-foot">
-            <div id="thinking-line" class="thinking-line" role="status" hidden><span class="spinner" aria-hidden="true"></span>Thinking about the next action…</div>
-            <button id="latest-button" class="button" type="button" hidden>Latest turn ↓</button>
+        <div id="feedback" class="feedback" role="status"></div>
+        <section class="actor-panel" aria-labelledby="actor-heading">
+          <h2 id="actor-heading">No task yet</h2>
+          <p id="actor-task" class="actor-task empty">The orchestrator chooses a task once you give one.</p>
+          <div class="actor-details">
+            <details id="guidance-details"><summary>Guidance <span id="guidance-count" class="count muted"></span></summary><div class="body"><p id="actor-guidance" class="prose"></p></div></details>
+            <details id="progress-details"><summary>Progress <span id="progress-count" class="count muted"></span></summary><div class="body"><p id="actor-progress" class="prose"></p></div></details>
+            <details id="notes-details"><summary>Notes since the last review <span id="notes-count" class="count muted"></span></summary><div class="body"><ol id="actor-notes" class="notes"></ol></div></details>
           </div>
         </section>
-        <section id="tasks-view" class="tasks-view" role="tabpanel" aria-labelledby="tasks-tab" tabindex="0" hidden>
-          <div class="card-head"><h2>Task list</h2><span class="muted">The orchestrator chooses which task to play</span></div>
+        <details class="manual"><summary>Manual controls · sending a button pauses the run</summary><div class="pad" id="pad"></div></details>
+      </div>
+
+      <div class="panel feed-column">
+        <div class="tabs" role="tablist" aria-label="Views">
+          <button id="feed-tab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="feed-view" tabindex="0">Feed</button>
+          <button id="tasks-tab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tasks-view" tabindex="-1">Tasks<span id="tasks-count" class="count">0</span></button>
+          <button id="memory-tab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="memory-view" tabindex="-1">Memory</button>
+        </div>
+        <section id="feed-view" class="view" role="tabpanel" aria-labelledby="feed-tab">
+          <div id="feed" class="feed" role="region" aria-label="What the agent did, oldest first" tabindex="0">
+            <p id="feed-empty" class="empty-state">Nothing has happened yet. Give a task in the Tasks tab, then press Resume.</p>
+            <div id="feed-entries" role="log" aria-live="off"></div>
+            <div id="working" class="working" hidden><span class="spinner" aria-hidden="true"></span><span id="working-speaker" class="speaker"></span><span id="working-text"></span></div>
+          </div>
+          <div class="feed-foot"><button id="latest-button" class="button small" type="button" hidden>Jump to latest ↓</button></div>
+        </section>
+        <section id="tasks-view" class="view" role="tabpanel" aria-labelledby="tasks-tab" hidden>
           <form id="add-form" class="add-task">
             <label for="new-task">Give a task</label>
-            <textarea id="new-task" maxlength="1000" placeholder="e.g. Talk to Granbull in the square"></textarea>
-            <div class="actions"><button class="button primary" type="submit">Add task</button><span class="hint">Enter to add · Shift+Enter for a new line</span></div>
+            <textarea id="new-task" maxlength="1000" placeholder="Talk to Granbull in the square"></textarea>
+            <div class="row"><button class="button primary" type="submit">Add task</button><span class="hint">Enter adds it · Shift+Enter starts a new line · the orchestrator chooses which task to play</span></div>
           </form>
           <ul id="task-list" class="task-list"></ul>
-          <div id="pending" class="pending" hidden><h3>Waiting to apply</h3><ul id="pending-list" class="task-list"></ul></div>
-          <div class="orchestrator-view"><h3>Orchestrator's last choice</h3><div id="orchestrator"></div></div>
+          <div id="pending" class="pending" hidden><h3>Waiting to apply</h3><ul id="pending-list"></ul></div>
         </section>
-        <section id="learned-view" class="learned-panel" role="tabpanel" aria-labelledby="learned-tab" tabindex="0" hidden>
-          <div class="card-head"><h2>Learned in the last review</h2><span class="muted">Replaced after each review</span></div>
-          <div class="learned-body"><div id="learned"></div></div>
-        </section>
-      </div>
-      <div class="game-column">
-        <section class="game" aria-label="Live game">
-          <div class="card-head"><h2>Live game</h2><span id="tick" class="muted mono">Tick —</span></div>
-          <div class="screen-wrap"><div id="screen-empty" class="screen-empty">Waiting for emulator…</div><img id="screen" alt="Live game screen" hidden></div>
-          <div id="screen-activity" class="screen-activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span><strong id="activity-title"></strong><small id="activity-detail"></small></span></div>
-          <div class="screen-foot"><span>Latest game view</span><span id="screen-state">Connecting…</span></div>
-        </section>
-        <section class="controls" aria-label="Actor controls">
-          <form id="control-form">
-            <label>Current task</label>
-            <p id="current-task" class="current-task empty">No task being played</p>
-            <p id="guidance" class="guidance" hidden></p>
-            <p class="hint">Give, edit and remove tasks in the Tasks tab · Pause takes effect after the turn in progress</p>
-            <div class="actions">
-              <button id="run-button" class="button primary" type="button">Resume</button>
-              <button class="button" type="button" data-command="turn">One turn</button>
-              <button class="button push" type="button" data-command="reset" title="Return to the current checkpoint, start a fresh task list and pause">Reset</button>
-              <button id="load-state-button" class="button" type="button" title="Load a .state or .ss0 checkpoint and start a fresh task list">Load state</button>
-              <input id="state-file" type="file" accept=".state,.ss0" hidden>
-            </div>
-          </form>
-          <details class="manual"><summary>Manual controls</summary><p class="hint">Sending a move pauses the actor</p><div class="pad" id="pad"></div></details>
-          <div id="feedback" class="feedback" role="status"></div>
+        <section id="memory-view" class="view" role="tabpanel" aria-labelledby="memory-tab" hidden>
+          <div id="memory" class="memory-body"></div>
         </section>
       </div>
     </main>
-    <div id="output" class="footer mono"></div>
+    <div id="output" class="footer"></div>
   </div>
   <script>
     const $ = id => document.getElementById(id);
-    const viewTabs = [...document.querySelectorAll('[role="tab"]')];
+    const BUSY = ['choosing', 'thinking', 'reviewing', 'reconciling'];
+    const STATUS = {
+      connecting: 'Connecting', loading: 'Starting the emulator', running: 'Running', paused: 'Paused',
+      idle: 'Waiting for a task', resetting: 'Loading the save state', error: 'Needs attention',
+      thinking: 'Actor choosing an action', choosing: 'Choosing the next task',
+      reviewing: 'Reviewing the attempt', reconciling: 'Reconciling memory'
+    };
+    const ENDED = {stop: outcome => `stopped as ${outcome}`, limit: () => 'reached its action limit',
+                   model_error: () => 'ended in a model error', interrupted: () => 'was interrupted by a load'};
+    const GOOD = '#a7dbab', BAD = '#ffb9ad', NOTE = '#f4ce79';
+    const FOLLOW_THRESHOLD_PX = 32;
+    const OPEN_DIFF_LINES = 12;  // longer diffs start collapsed
+    const CLAMPED_PROGRESS = 240;  // characters of task progress shown before "Show more"
+    let screenRevision = 0, screenUrl = null, currentState = null, resetCount = 0, followLatest = true;
+    let sending = false, shownTasks = null, shownMemory = null, shownActor = null, editing = null;
+    const expanded = new Set();  // task ids whose progress is shown in full
+
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    const say = (text, color) => { $('feedback').style.color = color; $('feedback').textContent = text; };
+    const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    const actionName = action => action.type === 'press' ? action.button : action.type.toUpperCase();
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function disclosure(summary, ...content) {
+      const details = element('details');
+      details.append(element('summary', summary), ...content);
+      return details;
+    }
+
+    // Tabs
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
     function showView(tab) {
-      for (const item of viewTabs) {
+      for (const item of tabs) {
         const selected = item === tab;
         item.setAttribute('aria-selected', String(selected));
         item.tabIndex = selected ? 0 : -1;
         $(item.getAttribute('aria-controls')).hidden = !selected;
       }
-      if (tab === $('live-tab')) {
-        if (currentState) renderTurns(currentState.history);
+      if (tab === $('feed-tab') && currentState) {
+        renderFeed(currentState.history);
         if (followLatest) scrollToLatest();
       }
     }
-    for (const [index, tab] of viewTabs.entries()) {
+    for (const [index, tab] of tabs.entries()) {
       tab.addEventListener('click', () => showView(tab));
       tab.addEventListener('keydown', event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
-        const next = event.key === 'Home' ? viewTabs[0] : event.key === 'End' ? viewTabs.at(-1) :
-          viewTabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + viewTabs.length) % viewTabs.length];
+        const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) :
+          tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
         showView(next);
         next.focus();
       });
     }
-    const actionName = action => action.type === 'press' ? action.button : action.type.toUpperCase();
-    const GOOD = '#a9d9b8', BAD = '#ffb9ad', NOTE = '#ebcf8c';
-    const say = (text, color) => { $('feedback').style.color = color; $('feedback').textContent = text; };
-    const FOLLOW_THRESHOLD_PX = 32;
-    let screenRevision = 0, screenUrl = null, currentState = null, resetCount = 0, followLatest = true;
-    let sending = false, shownLearned = null, shownTasks = null, editing = null;
+    function openMemory() { showView($('memory-tab')); $('memory-tab').focus(); }
+
+    // Controls
     const newTask = $('new-task');
     function addTask() {
       if (!newTask.value.trim()) return;
@@ -260,7 +335,6 @@
       addTask();
     });
     $('run-button').addEventListener('click', () => send(currentState?.running ? 'pause' : 'start'));
-
     for (const button of document.querySelectorAll('[data-command]')) {
       button.addEventListener('click', () => send(button.dataset.command));
     }
@@ -281,24 +355,12 @@
           method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file
         });
         const state = await response.json();
-        if (!response.ok) throw new Error(state.error || 'Could not load state');
+        if (!response.ok) throw new Error(state.error || 'Could not load the save state');
         render(state);
         say(`Loading ${file.name}…`, GOOD);
       } catch (error) {
         say(error.message, BAD);
       } finally { sending = false; $('load-state-button').disabled = false; }
-    });
-    function scrollToLatest() {
-      followLatest = true;
-      $('turn-feed').scrollTop = $('turn-feed').scrollHeight;
-      $('latest-button').hidden = true;
-    }
-    $('latest-button').addEventListener('click', () => { scrollToLatest(); $('turn-feed').focus({preventScroll: true}); });
-    $('turn-feed').addEventListener('scroll', () => {
-      if ($('live-view').hidden) return;
-      const feed = $('turn-feed');
-      followLatest = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= FOLLOW_THRESHOLD_PX;
-      $('latest-button').hidden = followLatest;
     });
 
     async function send(command, fields = {}) {
@@ -311,12 +373,12 @@
           body: JSON.stringify({command, ...fields})
         });
         const state = await response.json();
-        if (!response.ok) throw new Error(state.error || 'Control failed');
+        if (!response.ok) throw new Error(state.error || 'The run did not accept that');
         render(state);
-        const busy = ['choosing', 'thinking', 'reviewing'].includes(state.status);
-        const sent = {manual: `${fields.action} sent`, pause: busy ? 'Pausing after this turn…' : 'Paused',
-                      turn: 'One turn queued', start: 'Running the task list', reset: 'Resetting game…',
-                      give: 'Task given', edit: 'Task edit sent', remove: 'Task removal sent'};
+        const busy = BUSY.includes(state.status);
+        const sent = {manual: `Sent ${fields.action}`, pause: busy ? 'Pausing after this step…' : 'Paused',
+                      turn: 'Playing one turn', start: 'Running the task list', reset: 'Resetting the game…',
+                      give: 'Task added', edit: 'Task edit sent', remove: 'Task removal sent'};
         say(sent[command], GOOD);
         return true;
       } catch (error) {
@@ -325,150 +387,247 @@
       } finally { sending = false; }
     }
 
-    function render(state) {
-      currentState = state;
-      if (state.reset_count !== resetCount) editing = null;  // the list it edited was replaced
-      $('status').className = `status ${state.status}`;
-      $('thinking-line').hidden = state.status !== 'thinking';
-      $('status-text').textContent = [state.status, state.game_state?.mode,
-        state.game_state?.text_printing ? 'printing' : ''].filter(Boolean).join(' · ');
-      const activity = {
-        loading: ['Starting emulator', 'Preparing the game view'],
-        choosing: ['Orchestrator choosing', 'Updating the task list and choosing the next task'],
-        thinking: ['Waiting for the model', `${state.model} is choosing an action`],
-        reviewing: ['Reviewing the attempt', 'Writing the task\'s progress and what was learned'],
-        resetting: ['Restoring game', 'Loading the selected state']
-      }[state.status];
-      $('screen-activity').hidden = !activity;
-      if (activity) {
-        if ($('activity-title').textContent !== activity[0]) $('activity-title').textContent = activity[0];
-        if ($('activity-detail').textContent !== activity[1]) $('activity-detail').textContent = activity[1];
-      }
-      const busy = ['choosing', 'thinking', 'reviewing'].includes(state.status);
-      $('run-button').textContent = state.running ? 'Pause' : busy ? 'Pausing…' : 'Resume';
-      $('screen-state').textContent = state.status === 'thinking' ? 'Game running while the model responds' :
-        state.status === 'paused' ? 'Paused' : state.status === 'error' ? 'Needs attention' :
-        state.status === 'idle' ? 'Waiting for a task to play' :
-        state.status === 'running' ? 'Running the task list' : activity?.[0] || '';
-      $('output').textContent = `Model: ${state.model} · Session: ${state.output}`;
-      if (!$('pad').childElementCount) {
-        for (const action of state.actions) {
-          const element = document.createElement('button');
-          element.type = 'button'; element.className = 'button'; element.textContent = action;
-          element.addEventListener('click', () => send('manual', {action}));
-          $('pad').append(element);
-        }
-      }
-      $('current-task').textContent = state.playing ? `Task ${state.playing.id}: ${state.playing.text}` : 'No task being played';
-      $('current-task').classList.toggle('empty', !state.playing);
-      const guidance = state.playing && state.orchestrator?.guidance;
-      $('guidance').hidden = !guidance;
-      $('guidance').textContent = guidance || '';
-      renderTasks(state);
-      if (state.error) say(state.error, BAD);
-      else if (state.notice) say(state.notice, NOTE);
-      if (state.reset_count !== resetCount) {
-        resetCount = state.reset_count;
-        $('turn-messages').replaceChildren();
-        $('turn-feed').scrollTop = 0;
-        followLatest = true;
-        $('latest-button').hidden = true;
-      }
-      renderLearned(state.learned);
-      renderTurns(state.history);
+    // Feed
+    function scrollToLatest() {
+      followLatest = true;
+      $('feed').scrollTop = $('feed').scrollHeight;
+      $('latest-button').hidden = true;
     }
+    $('latest-button').addEventListener('click', () => { scrollToLatest(); $('feed').focus({preventScroll: true}); });
+    $('feed').addEventListener('scroll', () => {
+      if ($('feed-view').hidden) return;
+      const feed = $('feed');
+      followLatest = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= FOLLOW_THRESHOLD_PX;
+      $('latest-button').hidden = followLatest;
+    });
 
-    function renderTurns(rows) {
-      // Hidden messages have no measurable height; reconcile after revealing the feed.
-      if ($('live-view').hidden) return;
-      const feed = $('turn-feed'), messages = $('turn-messages');
+    function renderFeed(rows) {
+      // Hidden entries have no measurable height; reconcile after revealing the feed.
+      if ($('feed-view').hidden) return;
+      const feed = $('feed'), entries = $('feed-entries');
       const ids = new Set(rows.map(item => String(item.id)));
       const scrollTop = feed.scrollTop;
       let removedHeight = 0;
-      for (const message of [...messages.children]) {
-        if (ids.has(message.dataset.id)) continue;
-        removedHeight += message.getBoundingClientRect().height;
-        message.remove();
+      for (const node of [...entries.children]) {
+        if (ids.has(node.dataset.id)) continue;
+        removedHeight += node.getBoundingClientRect().height;
+        node.remove();
       }
-      const existing = new Set([...messages.children].map(message => message.dataset.id));
+      const existing = new Set([...entries.children].map(node => node.dataset.id));
       let appended = false;
       for (const item of [...rows].reverse()) {
         if (existing.has(String(item.id))) continue;
-        messages.append(turnMessage(item));
+        const node = entry(item);
+        node.dataset.id = String(item.id);
+        entries.append(node);
         appended = true;
       }
-      $('feed-empty').hidden = rows.length > 0;
-      $('turn-count').textContent = rows.length ? `${rows.length} recent turn${rows.length === 1 ? '' : 's'}` : 'No turns yet';
+      $('feed-empty').hidden = rows.length > 0 || !$('working').hidden;
       if (!appended && !removedHeight) return;
-      if (followLatest && !$('live-view').hidden) scrollToLatest();
+      if (followLatest) scrollToLatest();
       else feed.scrollTop = Math.max(0, scrollTop - removedHeight);
     }
 
-    function turnMessage(item) {
-      const message = element('article', undefined, 'turn-message');
-      message.dataset.id = String(item.id);
-      const header = element('div', undefined, 'card-head');
-      header.append(element('h3', `Turn #${item.id}`),
-        element('span', `${item.source === 'manual' ? 'Manual' : 'Actor'} · ${item.model_ms} ms${item.event === 'stop' ? '' : ` · tick ${item.tick_before}`}`, 'muted'));
-      const action = element('div', undefined, 'action-strip');
-      action.append(element('span', 'Action', 'eyebrow'),
-        element('span', item.event === 'stop' ? `STOP · ${item.outcome.toUpperCase()}` : actionName(item.action) + (item.sent === false ? ' · not sent' : ''), `choice ${item.source === 'manual' ? 'manual-choice' : ''}`));
-      message.append(header);
-      if (item.task) message.append(element('div', `Task: ${item.task}`, 'detail'));
-      message.append(action, element('p', item.reasoning || (item.source === 'manual'
-        ? 'Manual move. No model reasoning for this action.' : 'No reasoning recorded for this action.'), 'reasoning'));
-      const observation = element('details', undefined, 'observation-details');
-      const screenshot = element('img', undefined, 'observation');
-      screenshot.alt = `Screen turn #${item.action_number} was chosen from`;
-      screenshot.loading = 'lazy';
-      screenshot.src = `/api/observation/${item.screenshot.split('/').pop().replace('.png', '')}`;
-      observation.append(element('summary', 'View action observation'), screenshot);
-      message.append(observation);
-      return message;
+    function renderWorking(state) {
+      const role = {thinking: ['actor', 'Actor', 'Choosing an action…'],
+                    choosing: ['orchestrator', 'Orchestrator', 'Choosing the next task…'],
+                    reviewing: ['review', 'Review', `Reviewing ${state.actor?.attempt ? `attempt ${state.actor.attempt}` : 'the attempt'}…`],
+                    reconciling: ['reconcile', 'Reconcile', 'Merging what the review learned into memory…']}[state.status];
+      const wasHidden = $('working').hidden;
+      $('working').hidden = !role;
+      if (role) {
+        $('working-speaker').className = `speaker ${role[0]}`;
+        setText($('working-speaker'), role[1]);
+        setText($('working-text'), role[2]);
+      }
+      if (wasHidden !== $('working').hidden && followLatest && !$('feed-view').hidden) scrollToLatest();
     }
 
-    function element(tag, text, className) {
-      const node = document.createElement(tag);
-      if (text !== undefined) node.textContent = text;
-      if (className) node.className = className;
+    function entry(item) {
+      switch (item.event) {
+        case 'attempt_start': return divider(`Attempt ${item.attempt} · ${item.task}`);
+        case 'attempt_end': return divider(`Attempt ${item.attempt} ${ENDED[item.ended](item.outcome)} · ${item.actions}/${item.limit} actions`);
+        case 'orchestrator': return orchestratorWindow(item);
+        case 'review': return reviewWindow(item);
+        case 'reconcile': return reconcileWindow(item);
+        default: return item.source === 'manual' ? operatorTurn(item) : actorTurn(item);
+      }
+    }
+
+    function divider(text) {
+      const node = element('div', undefined, 'divider');
+      node.append(element('span', text));
       return node;
     }
 
-    function list(items, render) {
-      const container = element('ul');
-      container.replaceChildren(...items.map(item => {
-        const row = element('li'); row.append(...render(item)); return row;
-      }));
-      return container;
+    function screenshot(item, alt) {
+      const image = element('img', undefined, 'observation');
+      image.alt = alt;
+      image.loading = 'lazy';
+      image.src = `/api/observation/${item.screenshot.split('/').pop().replace('.png', '')}`;
+      return image;
     }
 
+    function actorTurn(item) {
+      const node = element('article', undefined, 'turn');
+      const head = element('div', undefined, 'turn-head');
+      const press = item.event === 'stop' ? element('span', `Stop · ${item.outcome}`, 'press stop') :
+        item.event === 'model_error' ? element('span', 'Model error', 'press failed') :
+        element('span', `▶ ${actionName(item.action)}${item.sent === false ? ' · not sent' : ''}`, 'press');
+      head.append(element('span', 'Actor', 'speaker actor'), element('span', `Turn ${item.turn}`, 'turn-number'),
+        press, element('span', `${(item.model_ms / 1000).toFixed(1)} s`, 'time'));
+      node.append(head);
+      if (item.event === 'model_error') node.append(element('p', item.error, 'error-text'));
+      else node.append(element('p', item.reasoning || 'No reasoning recorded.', 'prose'));
+      const more = [];
+      if (item.note) more.push(element('p', item.note, 'note prose'));
+      more.push(screenshot(item, `The screen turn ${item.turn} was chosen from`));
+      node.append(disclosure(item.note ? 'Note and screen' : 'Screen', ...more));
+      return node;
+    }
+
+    function operatorTurn(item) {
+      const node = element('article', undefined, 'turn operator');
+      const head = element('div', undefined, 'turn-head');
+      head.append(element('span', 'You', 'speaker operator'), element('span', 'pressed'),
+        element('span', `${actionName(item.action)}${item.sent === false ? ' · not sent' : ''}`, 'press'));
+      node.append(head, disclosure('Screen', screenshot(item, 'The screen the button was pressed on')));
+      return node;
+    }
+
+    function messageWindow(role, speaker, meta, end) {
+      const node = element('article', undefined, `window ${role}`);
+      const head = element('header', undefined, 'window-head');
+      head.append(element('span', speaker, `speaker ${role}`));
+      if (meta) head.append(element('span', meta, 'meta'));
+      if (end) head.append(element('span', end, 'meta end'));
+      node.append(head);
+      return node;
+    }
+
+    function chosen(choice) {
+      if (choice.next === null) return '■ End: nothing left to play';
+      if (choice.next === 'new') return `+ New task · ${choice.new}`;
+      return `▶ Task ${choice.next}${choice.task ? ` · ${choice.task}` : ''}`;
+    }
+
+    function orchestratorWindow(item) {
+      const node = messageWindow('orchestrator', 'Orchestrator', `Call ${item.call}`);
+      if (item.error) {
+        node.append(element('p', `The call failed: ${item.error}`, 'error-text'));
+        return node;
+      }
+      node.append(element('p', chosen(item.choice), 'chosen'), element('p', item.choice.reasoning, 'prose'));
+      if (item.choice.guidance) node.append(disclosure('Guidance for the actor', element('p', item.choice.guidance, 'prose')));
+      return node;
+    }
+
+    function reviewWindow(item) {
+      const node = messageWindow('review', 'Review', item.attempt ? `Attempt ${item.attempt}` : '');
+      if (item.error) {
+        node.append(element('p', `The review failed: ${item.error}`, 'error-text'));
+        return node;
+      }
+      node.append(element('p', item.progress, 'prose'));
+      if (item.learned.length) {
+        const lines = element('ul');
+        lines.append(...item.learned.map(line => element('li', line)));
+        node.append(disclosure(`${plural(item.learned.length, 'learned line')}`, lines));
+      }
+      return node;
+    }
+
+    function reconcileWindow(item) {
+      const changed = item.added + item.removed;
+      const node = messageWindow('reconcile', 'Reconcile', item.attempt ? `Attempt ${item.attempt}` : '',
+        changed ? `+${item.added} −${item.removed}` : '');
+      const learned = plural(item.learned.length, 'learned line');
+      node.append(item.error
+        ? element('p', `Reconcile failed: ${item.error}. Kept ${learned} under Unreconciled lines.`, 'error-text')
+        : element('p', changed ? `Merged ${learned} into memory.` : `Memory unchanged by ${learned}.`, 'prose'));
+      if (changed) {
+        const diff = disclosure('Memory changes', diffBlock(item.diff));
+        diff.open = changed <= OPEN_DIFF_LINES;
+        node.append(diff);
+      }
+      const row = element('div', undefined, 'actions-row');
+      const open = element('button', 'Open memory', 'button small');
+      open.type = 'button';
+      open.addEventListener('click', openMemory);
+      row.append(open);
+      node.append(row);
+      return node;
+    }
+
+    function diffBlock(hunks) {
+      const block = element('div', undefined, 'diff');
+      hunks.forEach((hunk, index) => {
+        if (index) block.append(element('div', '⋯', 'diff-gap'));
+        for (const [op, line] of hunk) {
+          const kind = {'+': 'add', '-': 'del', ' ': 'same'}[op];
+          block.append(element('div', `${op === '-' ? '−' : op} ${line}`, `diff-line ${kind}`));
+        }
+      });
+      return block;
+    }
+
+    // Actor panel: the details stay mounted, so an open one stays open.
+    function renderActor(state) {
+      const actor = state.actor || {};
+      const key = JSON.stringify([actor, Boolean(state.playing)]);
+      if (key === shownActor) return;
+      shownActor = key;
+      const has = actor.id !== undefined;
+      const attempt = actor.attempt ? ` · attempt ${actor.attempt}` : '';
+      $('actor-heading').textContent = !has ? 'No task yet' :
+        `${state.playing ? 'Playing' : actor.attempt ? 'Last played' : 'Chosen'}: task ${actor.id}${attempt}`;
+      $('actor-task').textContent = has ? actor.text : 'The orchestrator chooses a task once you give one.';
+      $('actor-task').classList.toggle('empty', !has);
+      const notes = actor.notes || [];
+      $('actor-guidance').textContent = actor.guidance || 'None for this task.';
+      $('guidance-count').textContent = actor.guidance ? `${actor.guidance.length} characters` : 'none';
+      $('actor-progress').textContent = actor.progress || 'No review of this task yet.';
+      $('progress-count').textContent = actor.progress ? '' : 'none yet';
+      $('actor-notes').replaceChildren(...notes.map(note => element('li', note)));
+      $('notes-count').textContent = notes.length ? String(notes.length) : 'none';
+    }
+
+    // Tasks
     function renderTasks(state) {
       $('tasks-count').textContent = String(state.tasks.length);
-      const key = JSON.stringify([state.tasks, state.playing?.id, state.pending, state.orchestrator]);
+      const key = JSON.stringify([state.tasks, state.playing?.id, state.pending]);
       // An edit in progress keeps its row until it is saved or cancelled.
       if (key === shownTasks || editing !== null) return;
       shownTasks = key;
       $('task-list').replaceChildren(...(state.tasks.length ? state.tasks.map(item => taskRow(item, state.playing?.id === item.id))
-        : [element('li', 'No tasks yet. Give one above; the orchestrator chooses which to play.', 'muted')]));
+        : [element('li', 'No tasks yet. Give one above; the orchestrator chooses which to play.', 'empty-state')]));
       $('pending').hidden = !state.pending.length;
-      $('pending-list').replaceChildren(...state.pending.map(text => element('li', text, 'task-meta')));
-      const choice = state.orchestrator;
-      $('orchestrator').replaceChildren(...(choice ? [
-        element('p', choice.reasoning),
-        element('p', choice.next === null ? 'Next: end' :
-          typeof choice.next === 'number' ? `Next: task ${choice.next}` : `Next: new task · ${choice.next.text}`, 'task-meta')
-      ] : [element('p', 'No choice yet.', 'muted')]));
+      $('pending-list').replaceChildren(...state.pending.map(text => element('li', text)));
     }
 
     function taskRow(item, playing) {
       const row = element('li', undefined, `task-row${playing ? ' playing' : ''}`);
       const top = element('div', undefined, 'task-top');
       top.append(element('span', `#${item.id}`, 'task-id'), element('span', item.text, 'task-text'));
-      if (playing) top.append(element('span', 'playing', 'badge'));
-      const attempts = `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`;
-      row.append(top, element('div', item.progress ? `${attempts} · ${item.progress}` : attempts, 'task-meta'));
+      if (playing) top.append(element('span', 'Playing', 'badge'));
+      row.append(top, element('div', plural(item.attempts, 'attempt'), 'task-meta'));
+      if (item.progress) {
+        const long = item.progress.length > CLAMPED_PROGRESS;
+        const progress = element('p', item.progress, `task-progress prose${long && !expanded.has(item.id) ? ' clamped' : ''}`);
+        row.append(progress);
+        if (long) {
+          const toggle = element('button', expanded.has(item.id) ? 'Show less' : 'Show more', 'link');
+          toggle.type = 'button';
+          toggle.addEventListener('click', () => {
+            if (expanded.has(item.id)) expanded.delete(item.id); else expanded.add(item.id);
+            progress.classList.toggle('clamped', !expanded.has(item.id));
+            toggle.textContent = expanded.has(item.id) ? 'Show less' : 'Show more';
+          });
+          row.append(toggle);
+        }
+      }
       const buttons = element('div', undefined, 'task-buttons');
-      const edit = element('button', 'Edit', 'button'), remove = element('button', 'Remove', 'button');
+      const edit = element('button', 'Edit', 'button small'), remove = element('button', 'Remove', 'button small');
       edit.type = remove.type = 'button';
       edit.addEventListener('click', () => editTask(row, item));
       remove.addEventListener('click', () => send('remove', {id: item.id, list: resetCount}));
@@ -482,8 +641,9 @@
       const form = element('form', undefined, 'task-edit');
       const text = element('textarea');
       text.maxLength = 1000; text.value = item.text;
+      text.setAttribute('aria-label', `New text for task ${item.id}`);
       const buttons = element('div', undefined, 'task-buttons');
-      const save = element('button', 'Save', 'button primary'), cancel = element('button', 'Cancel', 'button');
+      const save = element('button', 'Save', 'button small primary'), cancel = element('button', 'Cancel', 'button small');
       save.type = 'submit'; cancel.type = 'button';
       const done = () => { editing = null; shownTasks = null; if (currentState) renderTasks(currentState); };
       cancel.addEventListener('click', done);
@@ -503,14 +663,61 @@
       text.focus();
     }
 
-    function renderLearned(lines) {
-      const key = JSON.stringify(lines);
-      if (key === shownLearned) return;
-      shownLearned = key;
-      $('learned-count').textContent = String(lines.length);
-      $('learned').replaceChildren(lines.length
-        ? list(lines, line => [line])
-        : element('div', 'What the last review learned about the game will appear here.', 'muted'));
+    // Memory: headings become headings, everything else stays text as written.
+    function renderMemory(text) {
+      if (text === shownMemory) return;
+      shownMemory = text;
+      if (!text.trim()) {
+        $('memory').replaceChildren(element('p', 'Memory is empty. After each attempt, the review\'s learned lines are reconciled into it here.', 'empty-state'));
+        return;
+      }
+      const nodes = [];
+      let section = element('div', undefined, 'section'), lines = [];
+      const flush = () => { if (lines.join('').trim()) section.append(element('p', lines.join('\n').trim(), 'prose')); lines = []; };
+      for (const line of text.split('\n')) {
+        const heading = /^(#{1,2}) (.*)$/.exec(line);
+        if (!heading) { lines.push(line); continue; }
+        flush();
+        if (section.children.length) nodes.push(section);
+        section = element('div', undefined, `section${heading[2].trim() === 'Unreconciled lines' ? ' unreconciled' : ''}`);
+        section.append(element(heading[1] === '#' ? 'h3' : 'h4', heading[2]));
+      }
+      flush();
+      if (section.children.length) nodes.push(section);
+      $('memory').replaceChildren(...nodes);
+    }
+
+    function render(state) {
+      currentState = state;
+      if (state.reset_count !== resetCount) {
+        resetCount = state.reset_count;
+        editing = null;  // the list it edited was replaced
+        expanded.clear();
+        $('feed-entries').replaceChildren();
+        $('feed').scrollTop = 0;
+        followLatest = true;
+        $('latest-button').hidden = true;
+      }
+      const busy = BUSY.includes(state.status);
+      $('status').className = `status ${state.status}${busy ? ' busy' : ''}`;
+      setText($('status-text'), [STATUS[state.status] || state.status, state.game_state?.mode].filter(Boolean).join(' · '));
+      $('run-button').textContent = state.running ? 'Pause' : busy ? 'Pausing…' : 'Resume';
+      setText($('output'), `Actor model: ${state.model} · Session files: ${state.output}`);
+      if (!$('pad').childElementCount) {
+        for (const action of state.actions) {
+          const button = element('button', action, 'button');
+          button.type = 'button';
+          button.addEventListener('click', () => send('manual', {action}));
+          $('pad').append(button);
+        }
+      }
+      if (state.error) say(state.error, BAD);
+      else if (state.notice) say(state.notice, NOTE);
+      renderActor(state);
+      renderTasks(state);
+      renderMemory(state.memory);
+      renderWorking(state);
+      renderFeed(state.history);
     }
 
     async function watchScreen() {
@@ -539,9 +746,8 @@
         render(await response.json());
       } catch (error) {
         $('status').className = 'status error';
-        $('thinking-line').hidden = true;
-        $('screen-activity').hidden = true;
-        $('status-text').textContent = 'Disconnected';
+        $('working').hidden = true;
+        setText($('status-text'), 'Disconnected from the live server');
       } finally { setTimeout(poll, 400); }
     }
     poll();

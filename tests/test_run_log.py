@@ -124,7 +124,13 @@ def test_stop_and_model_error_rows(tmp_path):
     assert stop["reasoning"] == "Blocked by a wall."
     assert error_row["error"] == "RuntimeError: down" and error_row["task"] == "Find exit"
     assert [call["turn"] for call in model_calls(tmp_path)] == [1, 2]
-    assert log.recent() == [{**stop, "id": 1}]
+    assert log.recent() == [
+        {"id": 2, "event": "model_error", "attempt": None, "source": "actor", "turn": 2,
+         "task": "Find exit", "screenshot": error_row["screenshot"], "model_ms": 0,
+         "error": "RuntimeError: down"},
+        {"id": 1, "event": "stop", "attempt": None, "source": "actor", "turn": 1,
+         "task": "Find exit", "screenshot": stop["screenshot"], "model_ms": 0,
+         "reasoning": "Blocked by a wall.", "note": "", "outcome": "stuck"}]
 
 
 def test_a_game_action_without_its_transition_is_rejected(tmp_path):
@@ -139,12 +145,53 @@ def test_recent_rows_are_newest_first_capped_and_cleared_by_reset(tmp_path):
     for _ in range(RECENT_ROWS + 2):
         log.record_manual(Press("B"), actor.manual(session, Press("B")))
     recent = log.recent()
-    assert len(recent) == 50
-    assert recent[0]["action_number"] == RECENT_ROWS + 2
+    assert len(recent) == RECENT_ROWS
+    assert recent[0]["id"] == RECENT_ROWS + 2
     assert recent[0]["source"] == "manual"
     log.record_reset("frames/000000.png")
     assert log.recent() == []
-    assert all(row["attempt"] is None for row in turns(tmp_path))  # live plays no attempts
+    log.record_manual(Press("B"), actor.manual(session, Press("B")))
+    assert [row["id"] for row in log.recent()] == [1]
+
+
+def test_the_feed_keeps_every_kind_of_entry_in_order_without_log_only_fields(tmp_path):
+    log, actor, session = setup(tmp_path, ScriptedModel(stop=votes(False, True)))
+    tasks = TaskList(("Find exit",))
+    input = OrchestratorInput(tasks.tasks, "", "", session.last_observation)
+    log.record_orchestration(input, Choice("Play.", 1, "North."), USAGE)
+    log.record_attempt_start(1, "Find exit")
+    assert log.attempt == 1
+    log.record_turn(*actor.act(session))
+    log.record_turn(*actor.act(session))
+    log.record_attempt_end("stop", "complete", 1, 30, "frames/000002.png")
+    assert log.attempt is None
+    log.record_review("Find exit", Review("Left.", ("Exit north.",), (1,)), 1, [USAGE])
+    log.record_reconcile(Reconciled(("Exit north.",), 1, None), "", "- Exit north.", [USAGE])
+    tasks.edit(1, "Leave")  # the choice keeps the text it was made on
+    log.record_orchestration(input, Choice("Again.", 1, ""), None)
+    recent = log.recent()[::-1]
+    assert [row["event"] for row in recent] == [
+        "orchestrator", "attempt_start", "action", "stop", "attempt_end", "review",
+        "reconcile", "orchestrator"]
+    assert [row["attempt"] for row in recent] == [None, 1, 1, 1, 1, 1, 1, None]
+    assert recent[0]["choice"]["task"] == recent[-1]["choice"]["task"] == "Find exit"
+    assert recent[5] == {"id": 6, "event": "review", "attempt": 1, "task": "Find exit",
+                         "error": None, "progress": "Left.", "learned": ("Exit north.",)}
+    assert not {"tokens", "time", "memory", "model"} & {key for row in recent for key in row}
+
+
+def test_the_feed_shows_how_reconcile_changed_memory(tmp_path):
+    log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
+    before = "## Square\n- Kecleon shop west\n- Well in the middle\n\n## Dungeons\n- A\n- B"
+    after = "## Square\n- Kecleon shop east\n- Well in the middle\n\n## Dungeons\n- A\n- B\n- C"
+    log.record_reconcile(Reconciled(("East.",), 2, None), before, after, [])
+    log.record_reconcile(Reconciled(("Same.",), 3, None), after, after, [])
+    unchanged, changed = log.recent()
+    assert {"added": 2, "removed": 1, "diff": [
+        [[" ", "## Square"], ["-", "- Kecleon shop west"], ["+", "- Kecleon shop east"],
+         [" ", "- Well in the middle"]],
+        [[" ", "- B"], ["+", "- C"]]]}.items() <= changed.items()
+    assert (unchanged["diff"], unchanged["added"], unchanged["removed"]) == ([], 0, 0)
 
 
 def test_rows_carry_the_attempt_they_belong_to(tmp_path):
@@ -221,9 +268,10 @@ def test_reconcile_rows_carry_the_memory_after_it_its_tokens_and_who_served_it(t
     log = RunLog(tmp_path / "run", ScriptedModel(), {"kind": "test"})
     served = {**USAGE, "model": "vendor/reconciler", "provider": "Novita",
               "choices": [{"finish_reason": "stop"}]}
-    log.record_reconcile(Reconciled(("The door is north.",), 3, None), "## Doors", [served])
+    log.record_reconcile(Reconciled(("The door is north.",), 3, None), "", "## Doors",
+                         [served])
     log.record_reconcile(Reconciled(("Locked.",), 4, "TimeoutError: busy", "URLError: down"),
-                         "## Doors\n\n## Unreconciled lines\n- (attempt 4) Locked.",
+                         "## Doors", "## Doors\n\n## Unreconciled lines\n- (attempt 4) Locked.",
                          [served, None])
     reconciled, failed = turns(tmp_path)
     assert {"event": "reconcile", "attempt": 3, "learned": ["The door is north."], "error": None,

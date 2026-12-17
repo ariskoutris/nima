@@ -46,6 +46,10 @@ class Actor:
         return self._short_term.previous_task
 
     @property
+    def guidance(self) -> str:
+        return self._short_term.guidance
+
+    @property
     def turns(self) -> tuple[Turn, ...]:
         return self._short_term.turns
 

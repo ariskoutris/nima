@@ -21,7 +21,6 @@ from nima.memory import MEMORY_FILE, Memory, Progress
 from nima.model import ChatModel
 from nima.orchestrator import (
     ChatOrchestrator,
-    Choice,
     Orchestrator,
     OrchestratorError,
     OrchestratorInput,
@@ -87,7 +86,6 @@ class TaskRun:
         self._orchestrator, self._reviewer = orchestrator, reviewer
         self._attempts, self._limit = attempts, limit
         self._playing: int | None = None  # the task the actor has
-        self.choice: Choice | None = None  # the orchestrator's latest accepted choice
 
     def choose(self) -> int | None | OrchestratorError:
         """Ask the orchestrator for its choice and apply it; return the task to play, set up
@@ -99,7 +97,6 @@ class TaskRun:
         if isinstance(choice, OrchestratorError):
             return choice
         chosen = self.tasks.apply(choice)
-        self.choice = choice
         if chosen is None:
             return None
         task = self.tasks.task(chosen)

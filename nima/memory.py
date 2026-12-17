@@ -131,6 +131,10 @@ class ShortTermMemory:
         return self._previous_task
 
     @property
+    def guidance(self) -> str:
+        return self._guidance
+
+    @property
     def turns(self) -> tuple[Turn, ...]:
         """The turns since the last accepted review, oldest first."""
         return tuple(self._pending)

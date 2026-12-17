@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import hashlib
 import json
 import time
@@ -26,7 +27,9 @@ if TYPE_CHECKING:
     from nima.session import Observation, Transition
 
 FORMAT_VERSION = 54  # of run and benchmark output; bump when a field changes
-RECENT_ROWS = 50  # turn messages retained in the live feed
+RECENT_ROWS = 100  # entries retained in the live feed
+DIFF_CONTEXT = 1  # unchanged lines shown around each change in a memory diff
+ACTOR_FIELDS = ("source", "turn", "task", "screenshot", "model_ms")  # of the feed's actor rows
 
 
 class LoggedModel:
@@ -57,6 +60,7 @@ class RunLog:
     turns.jsonl holds what happened in the game, with each review and the memory each reconcile
     wrote; model_calls.jsonl holds what the model saw and answered, linked to its turn row by
     ``turn``; ram.jsonl holds the full RAM state between turns, for grading after the run.
+    It also keeps the live feed's recent entries: compact rows of what the page shows.
     """
 
     def __init__(self, output: Path, model: Model, run: Mapping[str, object],
@@ -81,8 +85,15 @@ class RunLog:
     def directory(self) -> Path:
         return self._output
 
+    @property
+    def attempt(self) -> int | None:
+        """The number of the open attempt, None outside attempts."""
+        return self._attempt
+
     def recent(self) -> list[dict]:
-        """Return turns and manual actions since the last reset, newest first, with feed IDs."""
+        """Return the feed's entries since the last reset, newest first, with feed IDs: turns,
+        manual actions, model errors, attempt starts and ends, orchestrator calls, reviews and
+        reconciles."""
         return list(reversed(self._recent))
 
     def record_turn(self, turn: Turn, transition: Transition | None) -> None:
@@ -95,23 +106,25 @@ class RunLog:
             case Stop(outcome):
                 row = self._write_turn("stop", turn.observation, turn.context, {
                     **_reply_fields(turn), "outcome": outcome})
-                self._remember(row)
+                self._remember(row, *ACTOR_FIELDS, "reasoning", "note", "outcome")
             case action if transition is not None:
                 row = self._write_turn("action", turn.observation, turn.context, {
                     **_reply_fields(turn), "action": to_json(action),
                     **_transition_fields(transition)})
-                self._remember(row)
+                self._remember(row, *ACTOR_FIELDS, "reasoning", "note", "action", "tick_before",
+                               "sent")
             case _:
                 raise ValueError("a game action needs the transition it caused")
 
     def record_model_error(self, error: ModelError) -> None:
-        self._write_turn("model_error", error.observation, error.context,
-                         {"error": error.message})
+        row = self._write_turn("model_error", error.observation, error.context,
+                               {"error": error.message})
+        self._remember(row, *ACTOR_FIELDS, "error")
 
     def record_manual(self, action: GameAction, transition: Transition) -> None:
-        self._remember(self._write("action", {
-            "source": "manual", "action": to_json(action), "model_ms": 0,
-            **_transition_fields(transition)}))
+        row = self._write("action", {"source": "manual", "action": to_json(action),
+                                     "model_ms": 0, **_transition_fields(transition)})
+        self._remember(row, "source", "screenshot", "action", "tick_before", "sent")
 
     def record_reset(self, screenshot: str) -> None:
         self._recent.clear()
@@ -129,13 +142,14 @@ class RunLog:
                              f"or {number} was used")
         self._attempts.add(number)
         self._attempt = number
-        self._write("attempt_start", {"task": task})
+        self._remember(self._write("attempt_start", {"task": task}), "task")
 
     def record_attempt_end(self, ended: Ending, outcome: Outcome | None, actions: int,
                            limit: int, screenshot: str) -> None:
         """Record how the attempt ended; outcome is the Stop's, None for any other ending."""
-        self._write("attempt_end", {"ended": ended, "outcome": outcome, "actions": actions,
-                                    "limit": limit, "screenshot": screenshot})
+        row = self._write("attempt_end", {"ended": ended, "outcome": outcome, "actions": actions,
+                                          "limit": limit, "screenshot": screenshot})
+        self._remember(row, "ended", "outcome", "actions", "limit", "screenshot")
         self._attempt = None
 
     def record_task_end(self, task: str, status: TaskStatus) -> None:
@@ -146,7 +160,8 @@ class RunLog:
                              response: dict | None) -> None:
         """Record the orchestrator's choice, or why it failed, in turns.jsonl, and what it was
         shown and answered in orchestrator_calls.jsonl. ``next`` is the chosen task's id,
-        "new" for a new task or None for the end."""
+        "new" for a new task or None for the end. The feed's entry also names a chosen listed
+        task with its text as it was then (``task``)."""
         match result:
             case OrchestratorError(message):
                 fields = {"error": message, "choice": None}
@@ -159,7 +174,11 @@ class RunLog:
             case _:
                 raise TypeError(f"not an orchestrator result: {result!r}")
         self._orchestrations += 1
-        self._write("orchestrator", {"call": self._orchestrations, **fields})
+        row = self._write("orchestrator", {"call": self._orchestrations, **fields})
+        self._remember(row, "call", "error", "choice")
+        if isinstance(result, Choice) and isinstance(result.next, int):
+            listed = {task.id: task.text for task in input.tasks}
+            self._recent[-1]["choice"] = {**row["choice"], "task": listed.get(result.next)}
         _append(self._output / "orchestrator_calls.jsonl",
                 {"call": self._orchestrations, "input": render(input),
                  "screenshot": input.screen.screenshot, "response": response})
@@ -167,33 +186,38 @@ class RunLog:
     def record_review(self, task: str, result: Review | ReviewError, attempt: int | None,
                       responses: Sequence[dict]) -> None:
         """Record the review of a task's turns, or why it failed, with the attempt it follows
-        (None in live, which has no attempts) and the tokens of each of its ``responses``."""
+        and the tokens of each of its ``responses``."""
         tokens = [token_usage(response) for response in responses]
         match result:
             case ReviewError(message):
-                self._write("review", {"task": task, "attempt": attempt, "error": message,
-                                       "progress": None, "learned": None, "shown_turns": None,
-                                       "tool_calls": None, "tokens": tokens})
+                row = self._write("review", {"task": task, "attempt": attempt, "error": message,
+                                             "progress": None, "learned": None,
+                                             "shown_turns": None, "tool_calls": None,
+                                             "tokens": tokens})
             case Review():
-                self._write("review", {"task": task, "attempt": attempt, "error": None,
-                                       **dataclasses.asdict(result), "tokens": tokens})
+                row = self._write("review", {"task": task, "attempt": attempt, "error": None,
+                                             **dataclasses.asdict(result), "tokens": tokens})
             case _:
                 raise TypeError(f"not a review: {result!r}")
+        self._remember(row, "task", "error", "progress", "learned")
 
-    def record_reconcile(self, reconciled: Reconciled, memory: str,
+    def record_reconcile(self, reconciled: Reconciled, before: str, memory: str,
                          responses: Sequence[dict | None]) -> None:
         """Record a reconcile of a review's learned lines with the memory after it:
         the one reconcile wrote or, when it failed, the one the lines were appended to, and the
         tokens of each of its ``responses``. The model, provider and finish reason are the last
-        request's, None when it got no answer."""
+        request's, None when it got no answer. The feed's entry shows how the memory changed
+        from ``before`` (see ``memory_diff``)."""
         response = responses[-1] if responses else None
         choices = (response or {}).get("choices") or [{}]
-        self._write("reconcile", {**dataclasses.asdict(reconciled),
-                                  "tokens": [token_usage(each) for each in responses],
-                                  "model": (response or {}).get("model"),
-                                  "provider": (response or {}).get("provider"),
-                                  "finish_reason": choices[0].get("finish_reason"),
-                                  "memory": memory})
+        row = self._write("reconcile", {**dataclasses.asdict(reconciled),
+                                        "tokens": [token_usage(each) for each in responses],
+                                        "model": (response or {}).get("model"),
+                                        "provider": (response or {}).get("provider"),
+                                        "finish_reason": choices[0].get("finish_reason"),
+                                        "memory": memory})
+        self._remember(row, "learned", "error")
+        self._recent[-1].update(memory_diff(before, memory))
 
     def record_ram(self, state: RamState, ended: Ending | None) -> None:
         """Record the full RAM state as it is now: ``after_turn`` is the ``turn`` of the run's
@@ -203,9 +227,11 @@ class RunLog:
             "attempt": self._attempt, "after_turn": self._turns, "ended": ended,
             "state": dataclasses.asdict(state)})
 
-    def _remember(self, row: dict) -> None:
+    def _remember(self, row: dict, *fields: str) -> None:
+        """Keep the row's event, attempt and ``fields`` as the feed's next entry."""
         self._recent_id += 1
-        self._recent.append({**row, "id": self._recent_id})
+        self._recent.append({"id": self._recent_id, "event": row["event"],
+                             "attempt": row["attempt"], **{key: row[key] for key in fields}})
 
     def _write_turn(self, event: str, observation: Observation, context: Context,
                     fields: dict) -> dict:
@@ -249,6 +275,27 @@ def _snapshot(path: Path, text: str) -> dict | None:
     data = text.encode("utf-8")
     path.write_bytes(data)
     return {"file": path.name, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def memory_diff(before: str, after: str) -> dict:
+    """The lines that changed from ``before`` to ``after``, in hunks of ``[op, line]`` pairs
+    (op "+" added, "-" removed, " " unchanged around a change), with the counts of added and
+    removed lines."""
+    old, new = before.splitlines(), after.splitlines()
+    hunks: list[list[list[str]]] = []
+    added = removed = 0
+    for group in difflib.SequenceMatcher(None, old, new).get_grouped_opcodes(DIFF_CONTEXT):
+        hunk: list[list[str]] = []
+        for tag, i1, i2, j1, j2 in group:
+            if tag == "equal":
+                hunk.extend([" ", line] for line in old[i1:i2])
+                continue
+            hunk.extend(["-", line] for line in old[i1:i2])
+            hunk.extend(["+", line] for line in new[j1:j2])
+            removed += i2 - i1
+            added += j2 - j1
+        hunks.append(hunk)
+    return {"diff": hunks, "added": added, "removed": removed}
 
 
 def _reply_fields(turn: Turn) -> dict:

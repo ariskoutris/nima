@@ -27,7 +27,7 @@ from nima.model import ChatModel, Model
 from nima.orchestrator import ChatOrchestrator, Orchestrator, OrchestratorError, TaskList
 from nima.play_tasks import RunResult, TaskRun, report
 from nima.ram_state import check_rom
-from nima.reconcile import ChatReconciler, Reconciler
+from nima.reconcile import ChatReconciler, ReconcileInput, Reconciler
 from nima.review import ChatReviewer, Review, Reviewer, ReviewError
 from nima.run_log import RunLog
 from nima.session import (
@@ -73,10 +73,14 @@ class RemoveTask:
 
 @dataclass(frozen=True)
 class Published:
-    """What the view shows of the log, copied by the worker when the log and the game
-    aren't changing."""
+    """What the view shows of the run, copied by the worker when the run and the game aren't
+    changing, so one snapshot never mixes two stages of an attempt."""
 
-    history: list[dict]
+    history: list[dict]  # the feed's entries, newest first
+    tasks: list[dict]
+    playing: dict | None  # the task whose attempt is in progress
+    actor: dict  # the task the actor holds, with its attempt and short-term memory
+    memory: str
 
 
 @dataclass(frozen=True)
@@ -88,7 +92,7 @@ TaskChange = GiveTask | EditTask | RemoveTask
 Request = Manual | Load | TaskChange
 Work = Request | Step
 # What the worker is doing, shown as the status while the run isn't paused or in error.
-Phase = Literal["choosing", "thinking", "reviewing"]
+Phase = Literal["choosing", "thinking", "reviewing", "reconciling"]
 
 
 class _ReviewerPhase:
@@ -108,6 +112,25 @@ class _ReviewerPhase:
     def review(self, input: ReviewInput) -> Review:
         self._run.set_phase("reviewing")
         return self._reviewer.review(input)
+
+
+class _ReconcilerPhase:
+    """The reconciler, showing the run as reconciling while it rewrites memory."""
+
+    def __init__(self, reconciler: Reconciler, run: LiveRun) -> None:
+        self._reconciler, self._run = reconciler, run
+
+    @property
+    def last_response(self) -> dict | None:
+        return self._reconciler.last_response
+
+    @last_response.setter
+    def last_response(self, response: dict | None) -> None:
+        self._reconciler.last_response = response
+
+    def reconcile(self, input: ReconcileInput) -> str:
+        self._run.set_phase("reconciling")
+        return self._reconciler.reconcile(input)
 
 
 class LiveRun:
@@ -136,7 +159,8 @@ class LiveRun:
                             "release_ticks": release_ticks, "attempt_limit": ATTEMPT_LIMIT},
                            game_instructions)
         self._game_instructions = game_instructions
-        self._memory = Memory(output / MEMORY_FILE, reconciler, game_instructions)
+        self._memory = Memory(output / MEMORY_FILE, _ReconcilerPhase(reconciler, self),
+                              game_instructions)
         self._actor = Actor(self._log.model, game_instructions)
         self._reviewer = _ReviewerPhase(reviewer, self)
         self._orchestrator = orchestrator
@@ -145,8 +169,11 @@ class LiveRun:
         self._tasks: TaskRun | None = None
         self._played = 0  # attempts of the current list
         self._playing: int | None = None  # the task whose attempt is in progress
-        self._learned: list[str] = []  # from the last review
-        self._published_turns = Published([])
+        # The task the actor holds, as the orchestrator last chose it in this list, and its
+        # attempt's number once the attempt has started.
+        self._attempt_task: dict | None = None
+        self._attempt: int | None = None
+        self._shown = Published([], [], None, {}, "")
         self._condition = threading.Condition()
         self._mode = "paused"  # paused | running | one_turn
         self._idle = False  # the orchestrator chose no task since the list last changed
@@ -164,24 +191,15 @@ class LiveRun:
 
     def snapshot(self) -> dict:
         with self._condition:
-            tasks = self._tasks.tasks.tasks if self._tasks else ()
-            choice = self._tasks.choice if self._tasks else None
-            playing = self._tasks.tasks.task(self._playing) if self._tasks and self._playing \
-                else None
+            shown = self._shown
             return {"status": self._status(), "error": self._error, "notice": self._notice,
                     "running": self._mode != "paused", "idle": self._idle,
                     "reset_count": self._reset_count,  # also the number of the task list
-                    "tasks": [{"id": task.id, "text": task.text,
-                               "attempts": len(task.played), "progress": task.progress()}
-                              for task in tasks],
-                    "playing": None if playing is None else {"id": playing.id,
-                                                              "text": playing.text},
-                    "orchestrator": None if choice is None else asdict(choice),
+                    "tasks": shown.tasks, "playing": shown.playing, "actor": shown.actor,
+                    "memory": shown.memory, "history": shown.history,
                     "pending": [self._describe(request) for request in self._requests
                                 if not isinstance(request, Manual)],
                     "game_state": self._game_state,
-                    "history": self._published_turns.history,
-                    "learned": list(self._learned),
                     "model": self._log.model.name,
                     "actions": list(GAME_ACTIONS), "output": str(self.output)}
 
@@ -273,8 +291,11 @@ class LiveRun:
             self._screen_condition.notify_all()
 
     def set_phase(self, phase: Phase) -> None:
+        """Show what the worker starts doing, with the run as it stands before it. Called on
+        the worker."""
         with self._condition:
             self._phase = phase
+            self._publish()
 
     def run(self) -> None:
         """Run the worker loop until stop(); failures end the loop and show as an error."""
@@ -318,6 +339,10 @@ class LiveRun:
         chosen = self._tasks.choose()
         with self._condition:
             self._phase = None
+            if isinstance(chosen, int):  # the actor holds the chosen task from now on
+                task = self._tasks.tasks.task(chosen)
+                self._attempt_task, self._attempt = {"id": task.id, "text": task.text}, None
+            self._publish()  # the choice shows even when nothing is played after it
             match chosen:
                 case OrchestratorError(message=message):
                     self._error = f"Orchestrator failed: {message}"
@@ -349,9 +374,6 @@ class LiveRun:
                 case HandOff(review=ReviewError(message=message)):
                     self._error = f"Review failed: {message}"
                     self._mode = "paused"
-                    self._learned = []
-                case HandOff(review=Review(learned=learned)):
-                    self._learned = list(learned)
             self._write_report()
         self._after_step()
 
@@ -359,6 +381,8 @@ class LiveRun:
         """Before a turn, hold the attempt while paused, applying operator input meanwhile.
         Raise Interrupted when a load is waiting or the run stops, also once the attempt has
         ended, so the replaced game is not reviewed."""
+        with self._condition:
+            self._attempt = self._log.attempt
         self._after_step()
         if ended is not None:
             with self._condition:
@@ -420,6 +444,7 @@ class LiveRun:
                         self._idle = False
                         self._notice = ""
                     self._write_report()
+                    self._publish()
 
     def _load(self, checkpoint: Checkpoint | None) -> None:
         assert self._session is not None
@@ -440,6 +465,7 @@ class LiveRun:
             self._error = ""
             self._notice = ("Loaded state" if checkpoint is not None else "Reset") + \
                 "; the task list starts afresh."
+            self._publish()  # with the new list's number
         self._after_step()
 
     def _archive_list(self) -> None:
@@ -454,18 +480,37 @@ class LiveRun:
         self._tasks = TaskRun(TaskList(), self._actor, self._game_instructions, self._memory,
                               self._log, self._session, self._orchestrator, self._reviewer,
                               self._attempts)
-        self._played, self._idle, self._learned = 0, False, []
+        self._played, self._idle = 0, False
+        self._attempt_task = self._attempt = None
         self._write_report()
 
     def _write_report(self) -> None:
         if self._tasks is not None:
             report(RunResult(None, None, self._tasks.tasks.tasks, self._played), self.output)
 
+    def _publish(self) -> None:
+        """Copy what the view shows of the run. Called on the worker, holding the lock, when
+        the run isn't changing."""
+        tasks = self._tasks.tasks if self._tasks else None
+        playing = tasks.task(self._playing) if tasks and self._playing else None
+        progress = self._actor.progress
+        actor = {} if self._attempt_task is None else {
+            **self._attempt_task, "attempt": self._attempt,
+            "guidance": self._actor.guidance,
+            "progress": None if progress is None else progress.text,
+            "notes": [turn.note for turn in self._actor.turns if turn.note]}
+        self._shown = Published(
+            self._log.recent(),
+            [{"id": task.id, "text": task.text, "attempts": len(task.played),
+              "progress": task.progress()} for task in (tasks.tasks if tasks else ())],
+            None if playing is None else {"id": playing.id, "text": playing.text},
+            actor, self._memory.text)
+
     def _has_tasks(self) -> bool:
         return self._tasks is not None and bool(self._tasks.tasks.tasks)
 
     def _after_step(self) -> None:
-        """Publish the log, and save and publish the session's state if the game
+        """Publish the run, and save and publish the session's state if the game
         ran since the last call. Called on the worker when neither is changing.
 
         The live screen shows only streamed ticks; screenshots appear with their action.
@@ -473,7 +518,7 @@ class LiveRun:
         session = self._session
         assert session is not None
         with self._condition:
-            self._published_turns = Published(self._log.recent())
+            self._publish()
         # The tick alone repeats after a reset; the image index alone misses idle ticks.
         if (session.image_index, session.tick) == self._published:
             return

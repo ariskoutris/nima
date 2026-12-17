@@ -64,6 +64,11 @@ def start_run(tmp_path, monkeypatch):
         assert not thread.is_alive()
 
 
+def feed(state, event=None):
+    """The feed's entries, oldest first, of one event when given."""
+    return [row for row in reversed(state["history"]) if event in (None, row["event"])]
+
+
 def playing_paused(start_run, **kwargs):
     """A run paused after the first turn of task 1, "Find exit", and its model's stop flag."""
     stop = threading.Event()
@@ -96,8 +101,11 @@ def test_a_given_task_is_chosen_played_reviewed_and_the_run_idles_until_another(
     assert state["tasks"] == [{"id": 1, "text": "Find exit", "attempts": 1,
                                "progress": "Scripted progress 1."}]
     assert state["notice"] == "No task to play: give or edit a task to go on."
-    assert state["orchestrator"] == {"reasoning": "Finished.", "next": None, "guidance": ""}
-    assert [row["source"] for row in state["history"]] == ["actor", "actor"]
+    assert [row["event"] for row in feed(state)] == [
+        "orchestrator", "attempt_start", "action", "stop", "attempt_end", "review",
+        "orchestrator"]
+    assert feed(state)[-1]["choice"] == {"reasoning": "Finished.", "next": None, "new": None,
+                                         "guidance": ""}  # an end shows though nothing follows
     task = json.loads((run.output / "tasks.json").read_text())["tasks"][0]
     assert task["played"][0]["progress"] == "Scripted progress 1."
     run.control({"command": "give", "text": "Talk to Granbull"})
@@ -127,12 +135,13 @@ def test_snapshot_shows_the_latest_reviewed_progress_and_new_task_choice(start_r
                        and state["tasks"][1]["attempts"] == 1)
     assert state["tasks"][0]["progress"] is None
     assert state["tasks"][1]["progress"] == "Scripted progress 1."
-    assert state["orchestrator"] == {"reasoning": "Look around.", "next": {"text": "Find exit"},
-                                     "guidance": "Go north."}
+    assert feed(state, "orchestrator")[-1]["choice"] == {
+        "reasoning": "Look around.", "next": "new", "new": "Find exit", "guidance": "Go north."}
     run.control({"command": "turn"})
     state = wait_until(run, lambda state: state["tasks"][1]["attempts"] == 2)
     assert state["tasks"][1]["progress"] == "Scripted progress 2."
-    assert state["orchestrator"]["next"] == 2
+    assert {"next": 2, "task": "Find exit"}.items() <= \
+        feed(state, "orchestrator")[-1]["choice"].items()
 
 
 def test_edit_wakes_an_idle_run_with_a_fresh_command(start_run):
@@ -142,7 +151,7 @@ def test_edit_wakes_an_idle_run_with_a_fresh_command(start_run):
     run.control({"command": "turn"})
     wait_until(run, lambda state: state["idle"])
     run.control({"command": "edit", "list": 0, "id": 1, "text": "Leave"})
-    state = wait_until(run, lambda state: state["history"])
+    state = wait_until(run, lambda state: feed(state, "action"))
     assert state["playing"] == {"id": 1, "text": "Leave"}
     assert not state["idle"] and not state["notice"]
 
@@ -171,8 +180,12 @@ def test_review_reconciles_memory_and_the_next_list_keeps_it(start_run, command)
     reviewer.last_responses = [{"usage": {"prompt_tokens": 23, "completion_tokens": 5}}]
     run.control({"command": "give", "text": "Find exit"})
     run.control({"command": "turn"})
-    state = wait_until(run, lambda state: state["learned"])
-    assert state["learned"] == ["The exit is north."]
+    state = wait_until(run, lambda state: feed(state, "reconcile"))
+    assert list(feed(state, "review")[-1]["learned"]) == ["The exit is north."]
+    assert {"learned": ("The exit is north.",), "error": None, "added": 1, "removed": 0,
+            "diff": [[["+", "North exit (attempt 1)."]]]}.items() <= \
+        feed(state, "reconcile")[-1].items()
+    assert state["memory"] == "North exit (attempt 1)."
     assert len(reconciler.calls) == 1
     assert reconciler.calls[0].learned == ("The exit is north.",)
     assert (run.output / "memory.md").read_text() == "North exit (attempt 1)."
@@ -183,10 +196,12 @@ def test_review_reconciles_memory_and_the_next_list_keeps_it(start_run, command)
         run.control({"command": "reset"})
     else:
         run.load_state_upload(b"uploaded", "state")
-    wait_until(run, lambda state: state["reset_count"] == 1)
+    state = wait_until(run, lambda state: state["reset_count"] == 1)
+    assert (state["history"], state["actor"]) == ([], {})
+    assert state["memory"] == "North exit (attempt 1)."
     run.control({"command": "give", "text": "Leave"})
     run.control({"command": "turn"})
-    wait_until(run, lambda state: state["learned"])
+    wait_until(run, lambda state: feed(state, "reconcile"))
     assert "North exit (attempt 1)." in orchestrator.inputs[1].memory
     assert model.calls[1][1].game_instructions == "# Game instructions"
 
@@ -198,7 +213,7 @@ def test_pause_lands_after_the_turn_and_resume_continues_the_attempt(start_run):
     assert state["playing"] == {"id": 1, "text": "Find exit"}
     assert len(model.calls) == 1
     run.control({"command": "manual", "action": "RIGHT"})
-    wait_until(run, lambda state: len(state["history"]) == 2)
+    wait_until(run, lambda state: feed(state)[-1].get("source") == "manual")
     stop.set()
     run.control({"command": "start"})
     wait_until(run, lambda state: state["status"] == "idle")
@@ -297,6 +312,36 @@ def test_an_orchestrator_error_pauses_with_the_error(start_run):
     state = wait_until(run, lambda state: state["status"] == "error")
     assert state["error"] == "Orchestrator failed: RuntimeError: down"
     assert not state["running"]
+    assert [(row["error"], row["choice"]) for row in feed(state)] == [
+        ("RuntimeError: down", None)]
+
+
+def test_the_feed_shows_each_stage_of_a_hand_off_while_the_next_one_runs(start_run):
+    reviewed, reconciled = threading.Event(), threading.Event()
+    reviewer = ScriptedReviewer(learned=["The exit is north."], gate=reviewed)
+    reconciler = ScriptedReconciler(gate=reconciled)
+    orchestrator = ScriptedOrchestrator([Choice("Play.", 1, "Go north."),
+                                         Choice("Finished.", None, "")])
+    model = ScriptedModel(stop=votes(False, True), note="Door to the north.")
+    run, _ = start_run(model, reviewer, orchestrator, reconciler)
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "start"})
+    assert reviewer.entered.wait(2)
+    state = wait_until(run, lambda state: state["status"] == "reviewing")
+    assert feed(state)[-1]["event"] == "attempt_end"
+    assert state["actor"] == {"id": 1, "text": "Find exit", "attempt": 1,
+                              "guidance": "Go north.", "progress": None,
+                              "notes": ["Door to the north.", "Door to the north."]}
+    reviewed.set()
+    assert reconciler.entered.wait(2)
+    state = wait_until(run, lambda state: state["status"] == "reconciling")
+    assert feed(state)[-1]["event"] == "review"
+    assert state["actor"]["progress"] == "Scripted progress 1."
+    assert state["actor"]["notes"] == []
+    reconciled.set()
+    state = wait_until(run, lambda state: state["status"] == "idle")
+    assert [row["event"] for row in feed(state)][-2:] == ["reconcile", "orchestrator"]
+    assert state["actor"]["attempt"] == 1 and state["playing"] is None
 
 
 def test_a_model_error_pauses_with_the_error(start_run):
@@ -421,3 +466,26 @@ def test_a_task_changed_while_the_orchestrator_chose_it_is_not_played(start_run)
     gate.set()
     state = wait_until(run, lambda state: state["status"] == "idle")
     assert state["tasks"] == [] and model.calls == []
+
+
+def test_the_actor_panel_shows_the_chosen_task_with_its_own_guidance(start_run):
+    gate = threading.Event()
+
+    class Gated(ScriptedOrchestrator):
+        def choose(self, input):
+            if len(self.inputs) == 1:
+                assert gate.wait(2)
+            return super().choose(input)
+
+    orchestrator = Gated([Choice("First.", 1, ""), Choice("Second.", 2, "Go north."),
+                          Choice("Finished.", None, "")])
+    run, _ = start_run(ScriptedModel(stop=votes(True)), orchestrator=orchestrator)
+    run.control({"command": "give", "text": "Find exit"})
+    run.control({"command": "give", "text": "Talk to Granbull"})
+    run.control({"command": "start"})
+    wait_until(run, lambda state: state["status"] == "choosing" and feed(state, "review"))
+    run.control({"command": "edit", "id": 2, "list": 0, "text": "Talk to Granbull twice"})
+    gate.set()
+    state = wait_until(run, lambda state: state["status"] == "idle")
+    assert {"id": 2, "text": "Talk to Granbull", "attempt": None,
+            "guidance": "Go north."}.items() <= state["actor"].items()
