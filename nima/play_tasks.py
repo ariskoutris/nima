@@ -221,10 +221,10 @@ def main() -> None:
     texts = read_tasks(args.tasks)
     check_rom(args.rom)
     checkpoint = read_checkpoint(args.state)
-    settings = read_settings()
-    model = ChatModel(settings)  # fails on a missing key before any output exists
-    reviewer, reconciler = ChatReviewer(settings), ChatReconciler(settings)
-    orchestrator = ChatOrchestrator(settings)
+    model = ChatModel(read_settings("actor"))  # fails on a missing key before any output exists
+    reviewer = ChatReviewer(read_settings("review"))
+    reconciler = ChatReconciler(read_settings("reconcile"))
+    orchestrator = ChatOrchestrator(read_settings("orchestrator"))
     game_instructions = args.game_instructions.read_text()
     args.output.mkdir(parents=True, exist_ok=False)
     with GbaEmulator(args.rom, args.core) as game:

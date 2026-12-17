@@ -66,7 +66,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.output.exists():
         parser.error(f"output already exists: {args.output}")
     game_instructions = args.game_instructions.read_text(encoding="utf-8")
-    replay(args.run_dir, args.output, ChatReconciler(chat.read_settings()), game_instructions)
+    reconciler = ChatReconciler(chat.read_settings("reconcile"))
+    replay(args.run_dir, args.output, reconciler, game_instructions)
 
 
 if __name__ == "__main__":

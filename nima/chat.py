@@ -22,7 +22,7 @@ IMAGE_SCALE = 2
 
 @dataclass(frozen=True)
 class ChatSettings:
-    """The [model] table of config.toml."""
+    """A role's model table of config.toml: [actor], [review], [orchestrator] or [reconcile]."""
 
     url: str
     name: str
@@ -31,9 +31,9 @@ class ChatSettings:
     request: dict = field(default_factory=dict)  # extra fields sent with every request
 
 
-def read_settings(path: Path = CONFIG) -> ChatSettings:
-    """Read the [model] table of a TOML config."""
-    return ChatSettings(**tomllib.loads(path.read_text())["model"])
+def read_settings(role: str, path: Path = CONFIG) -> ChatSettings:
+    """Read a role's model table of a TOML config."""
+    return ChatSettings(**tomllib.loads(path.read_text())[role])
 
 
 def api_key(settings: ChatSettings) -> str | None:

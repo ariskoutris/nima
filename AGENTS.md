@@ -10,7 +10,7 @@ experiments and deletion over backwards compatibility.
 - Benchmark: `uv run --env-file .env -m nima.benchmark [--case ID | --chain ID]`
 - Task list: `uv run --env-file .env -m nima.play_tasks --tasks FILE [--state PATH]`
 - Probe: `uv run --env-file .env -m scripts.probe [--case ID] [--variant NAME]`
-- `--env-file .env` supplies the API key named by `[model] api_key_env` in `config.toml`.
+- `--env-file .env` supplies the API keys named by `api_key_env` in `config.toml`.
 - Don't start benchmarks, probes or model runs unless asked; give the command instead.
 
 ## Architecture
@@ -121,15 +121,17 @@ One term per concept in code, prompts, log fields, flags and docs:
   them. The review says whether the player kept to "What you may do".
 - reconcile: the model request after each review that learned something: it reads the game
   instructions, memory and the learned lines, never the turns, and returns the whole memory
-  rewritten (`Reconciler`, `ChatReconciler`). An invalid answer or passing endpoint error is
-  asked again once, saying why an answer was rejected. When that fails too, the lines are
-  appended under `## Unreconciled lines`, which the next reconcile folds in.
+  rewritten (`Reconciler`, `ChatReconciler`), configured by `[reconcile]` in `config.toml`. An
+  invalid answer or passing endpoint error is asked again once, saying why an answer was
+  rejected. When that fails too, the lines are appended under `## Unreconciled lines`, which the
+  next reconcile folds in.
 - actor: the part of the agent that plays the current task, one action per turn (`Actor`). It
   reads the game instructions; what was learned in play reaches it only through guidance. When
   the task needs something the game instructions don't let it get, it stops as stuck and says
   what is missing. "agent" names the whole system.
 - model: what the actor calls each turn for an action, its reasoning and a note (`Model`,
-  `ChatModel`), configured by `[model]` in `config.toml`; `name` is its endpoint id.
+  `ChatModel`), configured by `[actor]` in `config.toml`; `name` is its endpoint id. The
+  review and orchestrator are configured by `[review]` and `[orchestrator]`.
 - tool: a function a model may call during a request to see more before it answers, such as
   the review's screenshots (`Tool`, `tools.ask`). The actor has none; its actions are the closed
   set.

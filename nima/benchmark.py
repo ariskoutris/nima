@@ -419,9 +419,10 @@ def main() -> None:
                         help="play one chain of cases in order in one session")
     args = parser.parse_args()
     check_rom(args.rom)
-    settings = read_settings()
+    settings = read_settings("actor")
     model = ChatModel(settings)  # fails on a missing key before any output exists
-    reviewer, reconciler = ChatReviewer(settings), ChatReconciler(settings)
+    reviewer = ChatReviewer(read_settings("review"))
+    reconciler = ChatReconciler(read_settings("reconcile"))
     chain = next((chain for chain in CHAINS if chain.id == args.chain), None)
     selected = (list(chain.cases) if chain else
                 [case for case in CASES if args.case is None or case.id in args.case])

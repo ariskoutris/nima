@@ -30,7 +30,7 @@ uv sync
 
 Then point the `[game]` section of `config.toml` to your own Red Rescue Team ROM, mGBA Libretro core and starting save state. Its `instructions` entry points to the game instructions in `nima/operator/game-instructions.md`, which say how the game works and what the agent may do, such as when it may sell items. Every model request reads them, so edit them to change what the agent knows from the start or is allowed to do.
 
-The `[model]` section selects the vision model and its OpenAI-compatible endpoint. It defaults to GLM-5.3-Flash through OpenRouter, whose API key goes in `.env` as `OPENROUTER_API_KEY`.
+The `[actor]`, `[review]`, `[orchestrator]` and `[reconcile]` sections select the model and OpenAI-compatible endpoint of each role: the actor plays, the review judges each attempt, the orchestrator chooses the next task and reconcile rewrites what the agent learned. They default to Muse Ember 1.1, with GLM-5.3-Flash for reconcile, through OpenRouter, whose API key goes in `.env` as `OPENROUTER_API_KEY`.
 
 ## Run
 

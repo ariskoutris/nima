@@ -403,9 +403,15 @@ def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["benchmark", "--rom", str(rom), "--core", str(core),
                                       "--output", str(tmp_path / "run")])
     model = object()
-    settings = ChatSettings("http://endpoint", "vendor/model")
-    monkeypatch.setattr(benchmark, "read_settings", Mock(return_value=settings))
+    tables = {"actor": ChatSettings("http://endpoint", "vendor/model"),
+              "review": ChatSettings("http://endpoint", "vendor/reviewer"),
+              "reconcile": ChatSettings("http://endpoint", "vendor/reconciler")}
+    monkeypatch.setattr(benchmark, "read_settings", lambda role: tables[role])
+    reviewer = Mock(return_value=object())
+    monkeypatch.setattr(benchmark, "ChatReviewer", reviewer)
     monkeypatch.setattr(benchmark, "ChatModel", Mock(return_value=model))
+    reconciler = Mock(return_value=object())
+    monkeypatch.setattr(benchmark, "ChatReconciler", reconciler)
     monkeypatch.setattr(benchmark, "CHECKPOINTS", tmp_path)
     monkeypatch.setattr(benchmark, "CASES", cases)
     monkeypatch.setattr(benchmark, "GbaEmulator", MagicMock())
@@ -416,6 +422,8 @@ def test_main_runs_every_case_with_one_model(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, "report", Mock())
     benchmark.main()
     assert [call.args[2] for call in run.call_args_list] == [model, model]
+    reviewer.assert_called_once_with(tables["review"])
+    reconciler.assert_called_once_with(tables["reconcile"])
     assert run.call_args_list[0].args[6] == tmp_path / "run/cases/one"
     assert run.call_args_list[1].args[6] == tmp_path / "run/cases/two"
     config = json.loads((tmp_path / "run/config.json").read_text())

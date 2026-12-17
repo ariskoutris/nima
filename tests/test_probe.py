@@ -57,7 +57,7 @@ def test_variants_and_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert [item["variant"] for item in summary["variants"]] == [
         "baseline", "game-instructions", "no-notes"]
     assert all(item["reached"] == item["claimed_reached"] == 1 and
-               item["median_turn_ms"] == 100 and item["model"] == read_settings().name
+               item["median_turn_ms"] == 100 and item["model"] == read_settings("actor").name
                for item in summary["variants"])
 
 
@@ -103,18 +103,19 @@ def test_cost_is_unknown_when_an_endpoint_does_not_report_it(tmp_path: Path) -> 
 
 def test_model_variant_settings_replace_model_and_providers(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    config = read_settings()
+    config = read_settings("actor")
     played = []
-    monkeypatch.setattr(benchmark, "main", lambda: played.append(benchmark.read_settings()))
-    probe.benchmark_with_model("muse-ember-1.1")
+    monkeypatch.setattr(benchmark, "main", lambda: played.append(benchmark.read_settings("actor")))
+    probe.benchmark_with_model("hy4-flash")
     settings, = played
-    assert settings.name == "meta/muse-ember-1.1"
+    assert settings.name == "tencent/hy4-flash"
     assert settings.request["provider"] == {**config.request["provider"],
-                                            "only": ["Meta"]}
+                                            "only": ["Tencent"]}
     assert {key: value for key, value in settings.request.items() if key != "provider"} == {
         key: value for key, value in config.request.items() if key != "provider"}
     assert benchmark.read_settings is chat.read_settings
     assert probe.settings("game-instructions") == config
+    assert probe.settings("hy4-flash", "reconcile") == read_settings("reconcile")
 
 
 def test_probe_stops_after_model_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,7 +191,7 @@ def test_chain_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         probe.main(["--chain", chain.id, "--variant", "game-instructions", "--output", str(output)])
     summary = json.loads((output / "summary.json").read_text())
     assert summary["chain"] == chain.id and summary["selected_cases"] == cases
-    model_name = read_settings().name
+    model_name = read_settings("actor").name
     assert summary["variants"] == [{"variant": "game-instructions", "model": model_name,
                                     "cases": rows, "reached": 1, "model_errors": 1,
                                     "median_turn_ms": 200, "cost_usd": 0}]
@@ -251,7 +252,7 @@ def test_task_lists_play_each_variant_and_compare_how_far_they_got(
     assert calls[0][calls[0].index("--tasks") + 1] == str(tasks)
     assert calls[0][calls[0].index("--state") + 1] == str(probe.STATE)
     first, second = json.loads((output / "summary.json").read_text())["variants"]
-    assert first == {"variant": "game-instructions", "model": read_settings().name,
+    assert first == {"variant": "game-instructions", "model": read_settings("actor").name,
                      "ended": "attempt_cap", "error": None, "attempts": 3, "actions": 2,
                      "first_dungeon_attempt": 2, "deepest_floors": {"1": 3, "0": 1},
                      "ground_maps": 2, "median_turn_ms": 200, "cost_usd": 0.5}
@@ -268,32 +269,19 @@ def test_task_list_run_plays_the_variant_model_with_its_attempt_cap(
 
     monkeypatch.setattr(play_tasks, "play_tasks", play)
     monkeypatch.setattr(play_tasks, "main", lambda: (
-        played.append(play_tasks.read_settings().name), play_tasks.play_tasks()))
+        played.append(play_tasks.read_settings("actor").name), play_tasks.play_tasks()))
     probe.play_tasks_with_model("hy4-flash", 7)
     assert played == ["tencent/hy4-flash", 7]
 
 
-def test_task_list_run_plays_each_role_with_its_variant_model(
+def test_a_model_variant_replaces_every_role_but_reconcile(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    played = {}
-    for role, name in (("review", "ChatReviewer"), ("orchestrator", "ChatOrchestrator"),
-                       ("reconcile", "ChatReconciler")):
-        monkeypatch.setattr(play_tasks, name,
-                            lambda settings, role=role: played.update({role: settings.name}))
-
-    def main():
-        settings = play_tasks.read_settings()
-        played["actor"] = settings.name
-        play_tasks.ChatReviewer(settings)
-        play_tasks.ChatOrchestrator(settings)
-        play_tasks.ChatReconciler(settings)
-
-    monkeypatch.setattr(play_tasks, "main", main)
-    glm, ember = read_settings().name, "meta/muse-ember-1.1"
-    probe.play_tasks_with_model("ember-glm-reconcile", 7)
-    assert played == {"actor": ember, "review": ember, "orchestrator": ember, "reconcile": glm}
-    probe.play_tasks_with_model("ember-actor-glm-rest", 7)
-    assert played == {"actor": ember, "review": glm, "orchestrator": glm, "reconcile": glm}
+    roles = ("actor", "review", "orchestrator", "reconcile")
+    played = []
+    monkeypatch.setattr(play_tasks, "main", lambda: played.extend(
+        play_tasks.read_settings(role).name for role in roles))
+    probe.play_tasks_with_model("hy4-flash", 7)
+    assert played == [*["tencent/hy4-flash"] * 3, read_settings("reconcile").name]
 
 
 def test_without_named_variants_only_the_unpaid_ones_play(

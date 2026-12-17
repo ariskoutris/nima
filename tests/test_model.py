@@ -103,13 +103,16 @@ def test_a_named_key_must_be_set(monkeypatch):
         ChatModel(SETTINGS)
 
 
-def test_settings_come_from_the_model_table(tmp_path):
-    settings = read_settings()  # the repository's config.toml
-    assert settings.url.endswith("/chat/completions") and settings.name
+def test_settings_come_from_each_role_table(tmp_path):
+    for role in ("actor", "review", "orchestrator", "reconcile"):
+        settings = read_settings(role)  # the repository's config.toml
+        assert settings.url.endswith("/chat/completions") and settings.name
     config = tmp_path / "config.toml"
-    config.write_text('[model]\nurl = "http://x"\nname = "m"\ntemperature = 0\n')
+    config.write_text('[actor]\nurl = "http://x"\nname = "m"\n'
+                      '[review]\nurl = "http://x"\nname = "m"\ntemperature = 0\n')
+    assert read_settings("actor", config) == ChatSettings("http://x", "m")
     with pytest.raises(TypeError):
-        read_settings(config)
+        read_settings("review", config)
 
 
 @pytest.mark.parametrize("exc, worth", [

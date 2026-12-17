@@ -36,48 +36,37 @@ from nima.chat import ChatSettings, read_settings  # noqa: E402
 @dataclass(frozen=True)
 class Variant:
     """The game instructions a variant plays with (None: empty) and, for a model variant, the
-    OpenRouter model and providers that replace [model] name and provider.only. A task list
-    run's review, orchestrator and reconcile use the model of the variant each names, or this
-    variant's model when it names none."""
+    OpenRouter model and providers that replace name and provider.only in the tables of the
+    roles in VARIED_ROLES."""
 
     game_instructions: Path | None
     model: str | None = None
     providers: tuple[str, ...] = ()
-    review: str | None = None
-    orchestrator: str | None = None
-    reconcile: str | None = None
 
 
-# Model variants keep the rest of [model]. Providers chosen on 2026-12-15 among OpenRouter
+VARIED_ROLES = ("actor", "review", "orchestrator")
+# Model variants keep the rest of each role's table. Providers chosen on 2026-12-15 among OpenRouter
 # endpoints that take images, tools and structured outputs, preferring the model's maker;
 # "openai" names OpenAI's standard tier, not its flex or priority tier. Measured that day:
-# Google's Muse Ember endpoint wrote prose before the JSON answer, Parasail's MiniMax endpoint
-# filled max_tokens with whitespace, and DeepSeek's own endpoint is excluded by the account's
-# privacy setting against providers that train on paid requests.
+# Parasail's MiniMax endpoint filled max_tokens with whitespace, and DeepSeek's own endpoint is
+# excluded by the account's privacy setting against providers that train on paid requests.
 VARIANTS = {
     "baseline": Variant(None),
     "game-instructions": Variant(GAME_INSTRUCTIONS),
     "no-notes": Variant(GAME_INSTRUCTIONS),
-    "muse-ember-1.1": Variant(GAME_INSTRUCTIONS, "meta/muse-ember-1.1", ("Meta",)),
     "deepseek-v4.1-flash": Variant(GAME_INSTRUCTIONS, "deepseek/deepseek-v4.1-flash-1214",
                                    ("Parasail",)),
     "minimax-m3.1-flash": Variant(GAME_INSTRUCTIONS, "minimax/minimax-m3.1-flash", ("Together",)),
     "mimo-v2.6-flash": Variant(GAME_INSTRUCTIONS, "xiaomi/mimo-v2.6-flash", ("Xiaomi",)),
     "hy4-flash": Variant(GAME_INSTRUCTIONS, "tencent/hy4-flash", ("Tencent",)),
     "gpt-6-luna": Variant(GAME_INSTRUCTIONS, "openai/gpt-6-luna", ("openai",)),
-    "ember-actor-glm-rest": Variant(GAME_INSTRUCTIONS, "meta/muse-ember-1.1", ("Meta",),
-                                    review="game-instructions",
-                                    orchestrator="game-instructions",
-                                    reconcile="game-instructions"),
-    "ember-glm-reconcile": Variant(GAME_INSTRUCTIONS, "meta/muse-ember-1.1", ("Meta",),
-                                   reconcile="game-instructions"),
 }
 
 
-def settings(variant: str) -> ChatSettings:
-    """The [model] settings a variant plays with."""
-    config, chosen = read_settings(), VARIANTS[variant]
-    if chosen.model is None:
+def settings(variant: str, role: str = "actor") -> ChatSettings:
+    """The settings a variant plays a role with."""
+    config, chosen = read_settings(role), VARIANTS[variant]
+    if chosen.model is None or role not in VARIED_ROLES:
         return config
     provider = {**config.request.get("provider", {}), "only": list(chosen.providers)}
     return replace(config, name=chosen.model, request={**config.request, "provider": provider})
@@ -85,28 +74,15 @@ def settings(variant: str) -> ChatSettings:
 
 def benchmark_with_model(variant: str) -> None:
     """Run the benchmark with a model variant's model and providers."""
-    chosen = settings(variant)
-    with patch.object(benchmark, "read_settings", lambda: chosen):
+    with patch.object(benchmark, "read_settings", partial(settings, variant)):
         benchmark.main()
 
 
-def role_settings(variant: str, role: str) -> ChatSettings:
-    """The settings of a variant's review, orchestrator or reconcile."""
-    return settings(getattr(VARIANTS[variant], role) or variant)
-
-
 def play_tasks_with_model(variant: str, attempts: int) -> None:
-    """Play a task list with a variant's models and providers, ending after ``attempts``."""
-    chosen = settings(variant)
+    """Play a task list with a variant's model and providers, ending after ``attempts``."""
     capped = partial(play_tasks.play_tasks, max_run_attempts=attempts)
-    reviewer = partial(play_tasks.ChatReviewer, role_settings(variant, "review"))
-    orchestrator = partial(play_tasks.ChatOrchestrator, role_settings(variant, "orchestrator"))
-    reconciler = partial(play_tasks.ChatReconciler, role_settings(variant, "reconcile"))
-    with (patch.object(play_tasks, "read_settings", lambda: chosen),
-          patch.object(play_tasks, "play_tasks", capped),
-          patch.object(play_tasks, "ChatReviewer", lambda _: reviewer()),
-          patch.object(play_tasks, "ChatOrchestrator", lambda _: orchestrator()),
-          patch.object(play_tasks, "ChatReconciler", lambda _: reconciler())):
+    with (patch.object(play_tasks, "read_settings", partial(settings, variant)),
+          patch.object(play_tasks, "play_tasks", capped)):
         play_tasks.main()
 
 
@@ -308,7 +284,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output", type=Path,
                         help="new run directory (default: timestamped under runs/experiments)")
     args = parser.parse_args(argv)
-    # Model variants are paid and run only when named.
+    # Model variants run only when named.
     defaults = [variant for variant, chosen in VARIANTS.items()
                 if chosen.model is None and not (args.tasks and variant == "no-notes")]
     variants = list(dict.fromkeys(args.variant or defaults))

@@ -633,11 +633,11 @@ def main() -> None:
     if min(args.hold_ticks, args.release_ticks) < 1:
         parser.error("tick counts must be positive")
     check_rom(args.rom)
-    settings = read_settings()
-    model = ChatModel(settings)  # fails on a missing key before any output exists
+    model = ChatModel(read_settings("actor"))  # fails on a missing key before any output exists
     output = args.output or Path("runs/live") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    run = LiveRun(args.rom, args.core, args.state, output, model, ChatReviewer(settings),
-                  ChatReconciler(settings), ChatOrchestrator(settings), args.hold_ticks,
+    run = LiveRun(args.rom, args.core, args.state, output, model,
+                  ChatReviewer(read_settings("review")), ChatReconciler(read_settings("reconcile")),
+                  ChatOrchestrator(read_settings("orchestrator")), args.hold_ticks,
                   args.release_ticks, args.game_instructions.read_text())
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(run))
     worker = threading.Thread(target=run.run, daemon=True)

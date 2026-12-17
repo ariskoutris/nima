@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 53  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 54  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 50  # turn messages retained in the live feed
 
 
@@ -184,12 +184,13 @@ class RunLog:
                          responses: Sequence[dict | None]) -> None:
         """Record a reconcile of a review's learned lines with the memory after it:
         the one reconcile wrote or, when it failed, the one the lines were appended to, and the
-        tokens of each of its ``responses``. The provider and finish reason are the last
+        tokens of each of its ``responses``. The model, provider and finish reason are the last
         request's, None when it got no answer."""
         response = responses[-1] if responses else None
         choices = (response or {}).get("choices") or [{}]
         self._write("reconcile", {**dataclasses.asdict(reconciled),
                                   "tokens": [token_usage(each) for each in responses],
+                                  "model": (response or {}).get("model"),
                                   "provider": (response or {}).get("provider"),
                                   "finish_reason": choices[0].get("finish_reason"),
                                   "memory": memory})
