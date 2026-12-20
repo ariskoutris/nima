@@ -35,6 +35,8 @@ REVIEW_SCHEMA = {
 # The game state's names keep the review from inventing characters it misreads on screen.
 # Earlier progress keeps the actor from repeating searches it has forgotten. The first
 # sentence of progress is what the orchestrator sees of each recent attempt.
+# Checking every turn with the same action keeps a response seen in one situation, such as a
+# press into a wall, from becoming a rule for all of them.
 REVIEW_PROMPT = """\
 You review a player's turns on a task in a video game. You get the task; the previous task with \
 its progress, when there is one; the game instructions; the memory of what was learned in play; \
@@ -59,7 +61,12 @@ characters are (relative to named landmarks), how the game responds to an action
 offer and what things cost. A line may confirm or correct what the memory says; say which. Only \
 what these turns and the final screen show. Leave out what holds only for this visit, such as a \
 dungeon floor's layout, positions, tiles and which moves were blocked, and the player's plans \
-and guesses. Name characters only as the game state names them. [] when there is nothing."""
+and guesses. Name characters only as the game state names them. [] when there is nothing.
+
+Before you write a learned line on how the game responds to an action, find every turn in which \
+that action was taken in that kind of situation and compare the game state before and after it. \
+When those turns disagree, say under which conditions each response happened, or leave the line \
+out if you can't tell."""
 
 
 @dataclass(frozen=True)
