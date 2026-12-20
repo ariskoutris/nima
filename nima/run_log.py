@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from nima.ram_state import RamState
     from nima.session import Observation, Transition
 
-FORMAT_VERSION = 54  # of run and benchmark output; bump when a field changes
+FORMAT_VERSION = 55  # of run and benchmark output; bump when a field changes
 RECENT_ROWS = 100  # entries retained in the live feed
 DIFF_CONTEXT = 1  # unchanged lines shown around each change in a memory diff
 ACTOR_FIELDS = ("source", "turn", "task", "screenshot", "model_ms")  # of the feed's actor rows

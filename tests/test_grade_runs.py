@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nima.benchmark import CASES, CHAINS, CHERI_BERRY, GRANBULL, PLAZA, STORED
-from nima.ram_state import GroundCharacter, Inventory, RamState
+from nima.ram_state import GroundCharacter, Inventory, RamState, TeamMember
 from scripts.grade_runs import decode_snapshot, grade_run, main
 
 TASKS = {case.id: case.task for case in CASES}
@@ -19,7 +19,7 @@ START = RamState(
     mode="ground", textbox_type=None, text_printing=False, speaker_species=None,
     player_position=(30, 40), player_tile=None, player_direction="south", textbox_text="",
     ground_map=1, characters=(GroundCharacter(GRANBULL, (30, 56), "north"),),
-    dungeon_location=None, inventory=INVENTORY,
+    dungeon_location=None, team=(), inventory=INVENTORY,
 )
 
 
@@ -47,7 +47,8 @@ def _run(path: Path, tasks: list[str], *attempts: tuple[str, list[RamState]]) ->
 
 
 def test_a_logged_ram_state_decodes_to_the_state_it_was() -> None:
-    state = replace(START, player_tile=(4, 5), dungeon_location=(6, 1))
+    state = replace(START, player_tile=(4, 5), dungeon_location=(6, 1),
+                    team=(TeamMember(GRANBULL, (4, 5), 30, 34, True),))
     row = {"attempt": 1, "after_turn": 0, "ended": None, "state": asdict(state)}
     assert decode_snapshot(json.loads(json.dumps(row))).state == state
 

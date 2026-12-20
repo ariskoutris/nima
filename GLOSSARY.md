@@ -96,6 +96,10 @@ What the actor's model gets each turn besides the frame.
 **RAM-derived game state**:
 The limited facts read from RAM that the actor's model gets with a frame.
 
+**teammate**:
+A Pokémon on the leader's team in a dungeon other than the leader, whose HP and tile the
+RAM-derived game state carries.
+
 **save state**:
 A saved emulator state.
 

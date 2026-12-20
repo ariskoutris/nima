@@ -90,7 +90,7 @@ def test_model_call_rows_carry_input_and_response_by_turn(tmp_path):
     assert second["internal_reasoning"] == "Thinking."
     assert second["tokens"] == {"prompt": 900, "output": 40, "reasoning": 20, "cost": None}
     unknown = {"position": None, "tile": None, "direction": None, "characters": [],
-               "species": None}
+               "species": None, "hp": None, "team": []}
     assert second["input"] == {
         "task": "Find exit", "guidance": "",
         "screenshot": "frames/000001.png", "game_state": unknown,

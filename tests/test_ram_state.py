@@ -305,3 +305,19 @@ def test_ground_characters_are_named_from_the_rom_and_filtered_to_the_screen(tmp
         assert {"Granbull", "Lombre"} <= names and "Wigglytuff" not in names  # 260 px away
         assert "Quilava" not in names  # the player isn't listed as another character
         assert state.species == "Quilava"
+
+
+def test_dungeon_game_state_carries_the_leaders_hp_and_its_teammates(tmp_path):
+    paths = (ROM, CORE, CHECKPOINTS / "normal-maze.ss0", CHECKPOINTS / "square.ss0")
+    if not all(path.is_file() for path in paths):
+        pytest.skip("local ROM, core, and checkpoints required")
+    with GbaEmulator(ROM, CORE) as game:
+        restore(game, read_ss0(CHECKPOINTS / "normal-maze.ss0"))
+        session = GameplaySession(game, tmp_path)
+        state = session.observe().game_state
+        assert state.tile == (35, 16) and state.hp == (95, 95)  # the header shows HP 95/95
+        assert [(mate.name, mate.tile, mate.hp, mate.max_hp) for mate in state.team] == [
+            ("Teddiursa", (34, 16), 39, 39), ("Poochyena", (36, 16), 42, 42)]
+        session.load(read_ss0(CHECKPOINTS / "square.ss0"))
+        state = session.observe().game_state
+        assert state.hp is None and state.team == ()

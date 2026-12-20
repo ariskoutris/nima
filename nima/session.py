@@ -53,6 +53,16 @@ class Character:
 
 
 @dataclass(frozen=True)
+class Teammate:
+    """A Pokémon on the leader's team on the dungeon floor, positioned like the leader."""
+
+    name: str
+    tile: tuple[int, int]
+    hp: int
+    max_hp: int
+
+
+@dataclass(frozen=True)
 class GameState:
     """What the model may know from RAM besides the frame. Positions are (x, y), y downward."""
 
@@ -61,6 +71,8 @@ class GameState:
     direction: str | None
     characters: tuple[Character, ...] = ()  # on screen, on ground maps
     species: str | None = None  # the player's, on ground maps
+    hp: tuple[int, int] | None = None  # the leader's current and maximum, in dungeons
+    team: tuple[Teammate, ...] = ()  # the leader's teammates on the floor, in dungeons
 
 
 @dataclass(frozen=True)
@@ -200,8 +212,14 @@ class GameplaySession:
             if abs(npc.position[0] - position[0]) <= VISIBLE_X
             and abs(npc.position[1] - position[1]) <= VISIBLE_Y)
         species = self._ram.player_species()
+        team = self._ram.dungeon_team()
+        leader = next((member for member in team if member.leader), None)
         return GameState(position, self._ram.player_tile(), self._ram.player_direction(),
-                         characters, None if species is None else self._ram.species_name(species))
+                         characters, None if species is None else self._ram.species_name(species),
+                         None if leader is None else (leader.hp, leader.max_hp),
+                         tuple(Teammate(self._ram.species_name(member.species), member.tile,
+                                        member.hp, member.max_hp)
+                               for member in team if not member.leader))
 
     def checkpoint(self) -> Checkpoint:
         """Capture the current core state and battery RAM."""

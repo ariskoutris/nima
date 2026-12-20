@@ -58,22 +58,34 @@ def describe(state: GameState) -> str:
         parts.append(f"player tile {state.tile}")
     if state.direction is not None:
         parts.append(f"facing {state.direction}")
+    if state.hp is not None:
+        parts.append(f"HP {state.hp[0]}/{state.hp[1]}")
     return ", ".join(parts) or "unknown"
 
 
 def nearby(state: GameState) -> list[str]:
-    """Describe each on-screen character by its offset from the player."""
-    if state.position is None or not state.characters:
-        return []
-    # Without the unit the model sometimes read offsets as tiles ("1 right, 2 up").
-    lines = ["Characters on screen, offset from you in pixels:"]
-    for character in state.characters:
-        offset = ", ".join(part for part in (
-            _offset(character.position[0] - state.position[0], "right", "left"),
-            _offset(character.position[1] - state.position[1], "down", "up")) if part)
-        lines.append(f"- {character.name}: {offset or 'same position'}, "
-                     f"facing {character.direction}")
+    """Describe each on-screen character by its offset from the player in pixels, and each
+    teammate on a dungeon floor by its HP and offset in tiles."""
+    lines = []
+    if state.position is not None and state.characters:
+        # Without the unit the model sometimes read offsets as tiles ("1 right, 2 up").
+        lines.append("Characters on screen, offset from you in pixels:")
+        for character in state.characters:
+            offset = _offsets(character.position, state.position)
+            lines.append(f"- {character.name}: {offset or 'same position'}, "
+                         f"facing {character.direction}")
+    if state.tile is not None and state.team:
+        lines.append("Your teammates on this floor, offset from you in tiles:")
+        for teammate in state.team:
+            offset = _offsets(teammate.tile, state.tile)
+            lines.append(f"- {teammate.name}: HP {teammate.hp}/{teammate.max_hp}, "
+                         f"{offset or 'same tile'}")
     return lines
+
+
+def _offsets(position: tuple[int, int], origin: tuple[int, int]) -> str:
+    return ", ".join(part for part in (_offset(position[0] - origin[0], "right", "left"),
+                                       _offset(position[1] - origin[1], "down", "up")) if part)
 
 
 def _offset(distance: int, positive: str, negative: str) -> str:

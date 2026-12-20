@@ -15,7 +15,7 @@ from nima.chat import ChatSettings, internal_reasoning, read_settings, scaled, t
 from nima.memory import Context, Progress, RecentTurn
 from nima.model import ChatModel, Reply
 from nima.prompts import ACTOR_PROMPT
-from nima.session import Character, GameState, Observation
+from nima.session import Character, GameState, Observation, Teammate
 
 UNKNOWN = GameState(None, None, None)
 RECENT_TURNS = (RecentTurn(Observation(FRAME, "before.png", UNKNOWN), Press("UP"),
@@ -224,6 +224,18 @@ def test_on_screen_characters_are_described_relative_to_the_player(monkeypatch):
         "Characters on screen, offset from you in pixels:\n"
         "- Granbull: 8 left, 20 down, facing south\n"
         "- Lombre: same position, facing east")
+
+
+def test_teammates_are_described_by_hp_and_tile_offset(monkeypatch):
+    sent = answering(monkeypatch, reply({"reasoning": "Help her.", "note": "", "action": "LEFT"}))
+    state = GameState(None, (35, 16), "south", hp=(30, 34),
+                      team=(Teammate("Treecko", (34, 18), 12, 36),))
+    ChatModel(SETTINGS).call(Context("Explore", "", (), state), FRAME)
+    user = json.loads(sent[0].data)["messages"][1]["content"]
+    assert user[-1]["text"] == (
+        "# Game state\nplayer tile (35, 16), facing south, HP 30/34\n"
+        "Your teammates on this floor, offset from you in tiles:\n"
+        "- Treecko: HP 12/36, 1 left, 2 down")
 
 
 def test_turns_of_an_earlier_task_are_labelled_and_the_previous_task_follows_the_task(

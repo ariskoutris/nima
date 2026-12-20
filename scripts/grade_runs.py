@@ -11,7 +11,7 @@ from typing import Literal, get_args, get_origin, get_type_hints
 
 from nima.attempt import Ending
 from nima.benchmark import CASES, CHAINS, Case, Grader
-from nima.ram_state import GroundCharacter, Inventory, RamState
+from nima.ram_state import GroundCharacter, Inventory, RamState, TeamMember
 
 RAM_FORMAT = 46
 BY_TASK = {case.task.strip(): case for case in CASES}
@@ -66,7 +66,7 @@ def _decode(value, expected):
     args = get_args(expected)
     if type(None) in args:
         return None if value is None else _decode(value, args[0])
-    if expected in (Snapshot, RamState, GroundCharacter, Inventory):
+    if expected in (Snapshot, RamState, GroundCharacter, TeamMember, Inventory):
         fields = _fields(expected)
         if isinstance(value, dict) and value.keys() == fields.keys():
             return expected(**{key: _decode(value[key], kind) for key, kind in fields.items()})

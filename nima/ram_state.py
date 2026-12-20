@@ -47,7 +47,11 @@ DUNGEON_LOCATION = 0x644  # Dungeon.unk644.dungeonLocation
 TEAM_POKEMON, TEAM_SIZE = 0x1357C, 4  # Dungeon.teamPokemon
 ENTITY_MONSTER = 1
 ENTITY_POSITION, ENTITY_INFO = 0x4, 0x70  # Entity.pos (tiles), Entity.axObj.info.monster
+INFO_SPECIES = 0x2  # EntityInfo.id
 INFO_IS_LEADER, INFO_DIRECTION = 0x7, 0x46  # EntityInfo.isTeamLeader, .action.direction
+# EntityInfo.HP and .maxHPStat, measured against the HP the dungeon header shows for the leader
+# and against a partner's HP reaching 0 as its faint message appeared.
+INFO_HP, INFO_MAX_HP = 0xE, 0x10
 # EntityInfo.action.action: set from the leader's input until the game takes input again,
 # after the step, the other Pokémon's turns and the turn's battle messages.
 INFO_ACTION = 0x44
@@ -101,6 +105,17 @@ class GroundCharacter:
 
 
 @dataclass(frozen=True)
+class TeamMember:
+    """A Pokémon of the team on the dungeon floor."""
+
+    species: int
+    tile: tuple[int, int]
+    hp: int
+    max_hp: int
+    leader: bool
+
+
+@dataclass(frozen=True)
 class Inventory:
     """What the team owns."""
 
@@ -125,6 +140,7 @@ class RamState:
     ground_map: int | None
     characters: tuple[GroundCharacter, ...]
     dungeon_location: tuple[int, int] | None
+    team: tuple[TeamMember, ...]  # () outside dungeons
     inventory: Inventory | None  # None while the game has no team inventory
 
 
@@ -147,21 +163,28 @@ class GameRam:
         lives = self._value(GROUND_LIVES, "<I")
         return lives if _ewram(lives, GROUND_LIVE_COUNT * GROUND_LIVE_SIZE) else None
 
-    def _dungeon_leader(self) -> tuple[int, int] | None:
-        """Return the leader's Entity and EntityInfo addresses, or None outside dungeons."""
+    def _team_entities(self) -> list[tuple[int, int]]:
+        """Return the Entity and EntityInfo addresses of the team Pokémon on the floor, in team
+        order, or [] outside dungeons."""
         if self._value(MAIN_LOOP, "<I") != 1:
-            return None
+            return []
         dungeon = self._value(DUNGEON, "<I")
         if not _ewram(dungeon, TEAM_POKEMON + TEAM_SIZE * 4):
-            return None
+            return []
+        team = []
         for slot in range(TEAM_SIZE):
             entity = self._value(dungeon + TEAM_POKEMON + slot * 4, "<I")
             if not _ewram(entity, ENTITY_INFO + 4) or self._value(entity, "<I") != ENTITY_MONSTER:
                 continue
             info = self._value(entity + ENTITY_INFO, "<I")
-            if _ewram(info, INFO_DIRECTION + 1) and self._value(info + INFO_IS_LEADER, "<B"):
-                return entity, info
-        return None
+            if _ewram(info, INFO_DIRECTION + 1):
+                team.append((entity, info))
+        return team
+
+    def _dungeon_leader(self) -> tuple[int, int] | None:
+        """Return the leader's Entity and EntityInfo addresses, or None outside dungeons."""
+        return next(((entity, info) for entity, info in self._team_entities()
+                     if self._value(info + INFO_IS_LEADER, "<B")), None)
 
     def textbox_type(self) -> int | None:
         """Return the open textbox's type (1 dialogue, 4 dialogue with a menu), or None."""
@@ -216,6 +239,17 @@ class GameRam:
             return None
         x, y = struct.unpack("<hh", self._game.read_memory(leader[0] + ENTITY_POSITION, 4))
         return x, y
+
+    def dungeon_team(self) -> tuple[TeamMember, ...]:
+        """Return the team Pokémon on the dungeon floor in team order, or () outside dungeons."""
+        team = []
+        for entity, info in self._team_entities():
+            x, y = struct.unpack("<hh", self._game.read_memory(entity + ENTITY_POSITION, 4))
+            team.append(TeamMember(self._value(info + INFO_SPECIES, "<h"), (x, y),
+                                   self._value(info + INFO_HP, "<h"),
+                                   self._value(info + INFO_MAX_HP, "<h"),
+                                   bool(self._value(info + INFO_IS_LEADER, "<B"))))
+        return tuple(team)
 
     def dungeon_location(self) -> tuple[int, int] | None:
         """Return (dungeon id, floor number) when the leader is on a dungeon floor."""
@@ -303,7 +337,7 @@ class GameRam:
         return RamState(self.mode(), textbox_type, self.text_printing(), speaker,
                         self.player_position(), self.player_tile(), self.player_direction(),
                         self.textbox_text(), self.ground_map(), self.ground_characters(),
-                        self.dungeon_location(), self.inventory())
+                        self.dungeon_location(), self.dungeon_team(), self.inventory())
 
     def inventory(self) -> Inventory | None:
         """Return what the team owns, or None while there is no team inventory."""
